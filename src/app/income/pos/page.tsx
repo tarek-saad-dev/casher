@@ -339,15 +339,6 @@ export default function PosPage() {
   // CUT STORE «آخر زيارة»: products the barber used and a tip, saved after the invoice (never stock).
   const [visitProducts,setVisitProducts]=useState<{clientId:number|null;proIds:number[];tip:string}>({clientId:null,proIds:[],tip:''});
   useEffect(()=>{setStoreOrder(prev=>prev&&!state.items.some(i=>prev.lineIds.includes(i.id))?null:prev);},[state.items]);
-  const loadStoreOrder=useCallback((o:PosStoreOrder)=>{
-    if(editingSaleId!==null){addToast('error','طلب المتجر بيتقفل في فاتورة جديدة بس');return;}
-    const stamp=Date.now();
-    const lines=o.lines.map((l,i)=>({id:`store-${o.orderId}-${l.proId}-${stamp}-${i}`,ProID:l.proId,ProName:l.sizeLabel?`${l.name} ${l.sizeLabel}`:l.name,
-      EmpID:0,EmpName:'بيع تجزئة',SPrice:l.unitPrice,Bonus:0,Qty:l.qty,Dis:0,DisVal:0,SPriceAfterDis:l.unitPrice}));
-    addItems(lines);
-    setStoreOrder({orderId:o.orderId,lineIds:lines.map(l=>l.id)});
-    addToast('success',`طلب ${o.orderNumber} في الفاتورة`);
-  },[editingSaleId,addItems,addToast]);
   const clearStoreOrder=useCallback(()=>{
     if(storeOrder)removeItems(state.items.filter(i=>storeOrder.lineIds.includes(i.id)).map(i=>i.id));
     setStoreOrder(null);
@@ -376,6 +367,19 @@ export default function PosPage() {
     setCutClubVoucherCode('');
     if (!c) setVouchersOpen(false);
   }, [setCustomerBase,cancelCutClubPreview]);
+  const loadStoreOrder=useCallback((o:PosStoreOrder)=>{
+    if(editingSaleId!==null){addToast('error','طلب المتجر بيتقفل في فاتورة جديدة بس');return;}
+    const stamp=Date.now();
+    const lines=o.lines.map((l,i)=>({id:`store-${o.orderId}-${l.proId}-${stamp}-${i}`,ProID:l.proId,ProName:l.sizeLabel?`${l.name} ${l.sizeLabel}`:l.name,
+      EmpID:0,EmpName:'بيع تجزئة',SPrice:l.unitPrice,Bonus:0,Qty:l.qty,Dis:0,DisVal:0,SPriceAfterDis:l.unitPrice}));
+    addItems(lines);
+    // The order's customer goes on the invoice so CUT CLUB coins are earned by the usual sale rule.
+    if(o.clientId&&!state.customer)setCustomer({ClientID:o.clientId,Name:o.customerName,Mobile:o.customerPhone,BirthDate:null,Address:null,
+      RegisterDate:null,Notes:null,CameFrom:null,CameFromDetails:null,ReferralCode:null});
+    else if(o.clientId&&state.customer&&state.customer.ClientID!==o.clientId)addToast('error',`العميل في الفاتورة مش صاحب طلب ${o.orderNumber}`);
+    setStoreOrder({orderId:o.orderId,lineIds:lines.map(l=>l.id)});
+    addToast('success',`طلب ${o.orderNumber} في الفاتورة`);
+  },[editingSaleId,addItems,addToast,state.customer,setCustomer]);
 
   const clearHandoffLoad = useCallback(() => {
     setActiveHandoffId(null);
