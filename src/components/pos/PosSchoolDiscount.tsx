@@ -24,11 +24,12 @@ export type PosSchoolControlProps = {
   onClear: () => void;
 };
 
-const kindAr = (k: Kind) => (k === 'UNIVERSITY' ? 'الجامعة' : 'المدرسة');
+const kindAr = (k: Kind) => (k === 'UNIVERSITY' ? 'جروب الجامعة' : 'المدرسة');
+const memberWord = (k: Kind) => (k === 'UNIVERSITY' ? 'عضو' : 'طالب');
 const fmt = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(n);
 const reasonAr: Record<string, string> = {
   USED_TODAY: 'أخد خصم المدرسة النهارده خلاص.',
-  NOT_OPEN: 'المدرسة لسه ما فتحتش الخصم.',
+  NOT_OPEN: 'لسه العدد ما وصلش للي يفتح الخصم.',
   NO_ELIGIBLE_SERVICE: 'الخصم على الحلاقة أو الشعر والدقن بس.',
   NOT_VERIFIED: 'شوف الكارنيه الأول.',
   CARD_EXPIRED: 'تأكيد السنة اللي فاتت خلص. شوف الكارنيه الجديد.',
@@ -136,12 +137,14 @@ export default function PosSchoolDiscount(p: PosSchoolControlProps & { saving: b
 
       {!p.applied && sch && <>
         <p className="text-xs" data-testid="pos-school-level">
-          {sch.open ? <>الخصم دلوقتي <span className="font-bold tabular-nums">{fmt(sch.percent)}%</span>، و{fmt(sch.activeMembers)} طالب نشط.</>
-            : <>{fmt(sch.activeMembers)} طالب نشط، والخصم بيفتح لما يبقوا {fmt(sch.next?.members ?? 5)}.</>}
+          {sch.open ? <>الخصم دلوقتي <span className="font-bold tabular-nums">{fmt(sch.percent)}%</span>، و{fmt(sch.activeMembers)} {memberWord(sch.kind)} نشط.</>
+            : <>{fmt(sch.activeMembers)} {memberWord(sch.kind)} نشط، والخصم بيفتح لما يبقوا {fmt(sch.next?.members ?? 5)}.</>}
           {sch.open && sch.next && <> فاضل {fmt(sch.next.membersNeeded)} على {fmt(sch.next.percent)}%.</>}
         </p>
         {s.status === 'VERIFIED' && <p className="text-[11px] text-muted-foreground">الكارنيه متأكد لحد {s.expiresOn}.</p>}
-        {s.status === 'PENDING' && <p className="text-xs text-warning">الطالب ضاف مدرسته من الموقع ومستني تشوف الكارنيه.</p>}
+        {s.status === 'PENDING' && <p className="text-xs text-warning">{sch.kind === 'UNIVERSITY'
+          ? 'الطالب دخل الجروب من الموقع، ومستني تشوف كارنيه الجامعة. كل عضو تأكده بيزوّد الجروب 1%.'
+          : 'الطالب ضاف مدرسته من الموقع ومستني تشوف الكارنيه.'}</p>}
         {s.status === 'EXPIRED' && <p className="text-xs text-warning">تأكيد السنة اللي فاتت خلص. شوف الكارنيه الجديد.</p>}
       </>}
 
@@ -164,7 +167,7 @@ export default function PosSchoolDiscount(p: PosSchoolControlProps & { saving: b
                 className={`w-full rounded-md border p-2 text-right text-xs ${pickId === f.id ? 'border-primary bg-primary-soft' : 'border-border'}`}>
                 {f.name} · {f.kind === 'UNIVERSITY' ? 'جامعة' : 'مدرسة'} · {fmt(f.activeMembers)} نشط</button></li>
             ))}</ul>}
-            {q.trim().length >= 2 && found.length === 0 && <p className="text-[11px] text-muted-foreground">مش لاقيين المدرسة. خلي الطالب يضيفها من حسابه في CUT CLUB.</p>}
+            {q.trim().length >= 2 && found.length === 0 && <p className="text-[11px] text-muted-foreground">مش لاقيين المدرسة. خلي الطالب يضيفها من حسابه في CUT CLUB. طالب جامعة؟ يأسس جروب أو يدخل جروب صاحبه من الموقع.</p>}
           </>}
           <input className="w-full rounded-md border border-border bg-background p-2 text-sm" dir="ltr" inputMode="text" autoComplete="off" maxLength={40}
             placeholder="رقم الكارنيه" value={card} onChange={(e) => setCard(e.target.value)} />
