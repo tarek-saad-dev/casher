@@ -44,6 +44,7 @@ import VisitProductsPanel from '@/components/pos/VisitProductsPanel';
 import ClientVouchersModal from '@/components/pos/ClientVouchersModal';
 import type { PosSchoolApplied } from '@/components/pos/PosSchoolDiscount';
 import CutPassPanel from '@/components/pos/CutPassPanel';
+import { fetchSaleWithRecovery } from '@/lib/sales/saleSaveRecovery';
 import StoreOrdersPanel, { type PosStoreOrder } from '@/components/pos/StoreOrdersPanel';
 import { findLineForPassUnit, keepValidChosen, type ChosenPassUnit } from '@/lib/cut-pass/posLines';
 import { computeServiceLineTotals } from '@/lib/sales/service-line-totals';
@@ -1045,11 +1046,14 @@ export default function PosPage() {
       const url = isEditing ? `/api/sales/${editingSaleId}` : '/api/sales';
       const method = isEditing ? 'PUT' : 'POST';
 
-      let res = await fetch(url, {
+      const send = () => fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      // A new sale keeps one requestId, so asking again after a lost answer replays the saved
+      // invoice instead of making a second one.
+      let res = !isEditing && POS_SALE_IDEMPOTENCY_UI_ENABLED ? await fetchSaleWithRecovery(send) : await send();
 
       // Paid invoice whose total changed: the server asks the cashier to confirm the refund / extra
       // collection once, then records the difference itself on the open shift.
