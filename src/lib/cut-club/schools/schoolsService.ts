@@ -145,15 +145,22 @@ export type MemberStanding = Readonly<{
   crew: CrewStanding | null;
 }>;
 
-export type CrewSeat = Readonly<{ memberId: number | null; name: string; checked: boolean; founder: boolean; me: boolean }>;
+/**
+ * COUNTS: card checked and visited lately, so it adds to the crew's percent.
+ * IDLE: card checked but no visit within the active window (doesn't add until the next visit).
+ * WAITING: joined, the cashier hasn't seen the card yet.
+ * RENEW: last year's card check ended; show this year's card.
+ */
+export type CrewSeatState = 'COUNTS' | 'IDLE' | 'WAITING' | 'RENEW';
+export type CrewSeat = Readonly<{ memberId: number | null; name: string; checked: boolean; state: CrewSeatState; founder: boolean; me: boolean }>;
 export type CrewStanding = Readonly<{
   code: string; crewName: string; university: string; isFounder: boolean;
   maxMembers: number; percentPerMember: number; minMembersToOpen: number; milestones: readonly number[];
+  /** Waiting plus currently checked members (the ones that hold a seat). */
+  seatsTaken: number;
   members: readonly CrewSeat[];
 }>;
 
-/** A waiting crew member keeps a seat this many days before the seat frees up. */
-const CREW_PENDING_SEAT_DAYS = 30;
 
 const firstName = (name: unknown) => String(name ?? '').trim().split(/\s+/)[0]?.slice(0, 20) ?? '';
 
@@ -197,17 +204,40 @@ export async function readMemberStanding(tenantId: string, clientId: number, now
   };
 }
 
-/** Everyone holding a seat in a crew: checked members, and waiting ones who joined within CREW_PENDING_SEAT_DAYS. */
-async function crewSeatRows(runner: Runner, tenantId: string, crewId: number, today: string) {
+type CrewRow = { MemberID: number; ClientID: number; Status: string; ClientName: string | null; Checked: number; Active: number };
+
+/**
+ * Everyone in a crew: waiting members, checked ones, and checked ones whose card year ended (they still
+ * belong, they only stop counting). A seat is taken by a waiting or currently checked member.
+ */
+async function crewRows(runner: Runner, tenantId: string, crewId: number, today: string, activeDays: number) {
   const r = await runner.request().input('t', sql.UniqueIdentifier, tenantId).input('s', sql.Int, crewId).input('today', sql.Date, today)
-    .input('pd', sql.Int, CREW_PENDING_SEAT_DAYS)
-    .query<{ MemberID: number; ClientID: number; Status: string; ClientName: string | null }>(`
-      SELECT m.MemberID, m.ClientID, m.Status, c.ClientName
+    .input('days', sql.Int, activeDays)
+    .query<CrewRow>(`
+      SELECT m.MemberID, m.ClientID, m.Status, c.ClientName,
+        CASE WHEN m.Status=N'VERIFIED' AND m.ExpiresOn>=@today THEN 1 ELSE 0 END AS Checked,
+        CASE WHEN m.Status=N'VERIFIED' AND m.ExpiresOn>=@today
+          AND (m.VerifiedAtUtc>=DATEADD(DAY,-@days,SYSUTCDATETIME())
+            OR EXISTS(SELECT 1 FROM dbo.TblinvServHead h WHERE h.ClientID=m.ClientID AND h.invType=N'مبيعات'
+                      AND h.invDate>=DATEADD(DAY,-@days,@today) AND ${companyInvoicePredicate('h')})) THEN 1 ELSE 0 END AS Active
       FROM dbo.CutClubSchoolMember m LEFT JOIN dbo.TblClient c ON c.ClientID=m.ClientID AND c.TenantId=m.TenantId
-      WHERE m.TenantId=@t AND m.SchoolID=@s
-        AND ((m.Status=N'VERIFIED' AND m.ExpiresOn>=@today) OR (m.Status=N'PENDING' AND m.RequestedAtUtc>=DATEADD(DAY,-@pd,SYSUTCDATETIME())))
+      WHERE m.TenantId=@t AND m.SchoolID=@s AND m.Status IN(N'PENDING',N'VERIFIED')
       ORDER BY m.RequestedAtUtc, m.MemberID`);
-  return r.recordset as { MemberID: number; ClientID: number; Status: string; ClientName: string | null }[];
+  return r.recordset as CrewRow[];
+}
+const takesSeat = (m: CrewRow) => m.Status === 'PENDING' || Number(m.Checked) === 1;
+const seatState = (m: CrewRow): CrewSeatState => m.Status === 'PENDING' ? 'WAITING' : Number(m.Checked) !== 1 ? 'RENEW' : Number(m.Active) === 1 ? 'COUNTS' : 'IDLE';
+
+/** When a founder leaves a crew others are still in, the earliest remaining member becomes the founder. */
+async function handOverFounder(runner: Runner, tenantId: string, crewId: number, leavingClientId: number) {
+  await runner.request().input('t', sql.UniqueIdentifier, tenantId).input('s', sql.Int, crewId).input('c', sql.Int, leavingClientId)
+    .query(`
+      UPDATE s SET RequestedByClientID=x.ClientID, UpdatedAtUtc=SYSUTCDATETIME()
+      FROM dbo.CutClubSchool s
+      CROSS APPLY (SELECT TOP (1) m.ClientID FROM dbo.CutClubSchoolMember m
+                   WHERE m.TenantId=s.TenantId AND m.SchoolID=s.SchoolID AND m.Status IN(N'PENDING',N'VERIFIED') AND m.ClientID<>@c
+                   ORDER BY CASE m.Status WHEN N'VERIFIED' THEN 0 ELSE 1 END, m.RequestedAtUtc, m.MemberID) x
+      WHERE s.TenantId=@t AND s.SchoolID=@s AND s.Kind=N'UNIVERSITY' AND s.RequestedByClientID=@c`);
 }
 
 async function readCrew(pool: Db, tenantId: string, crewId: number, clientId: number, config: SchoolConfig, now: Date): Promise<CrewStanding | null> {
@@ -217,16 +247,18 @@ async function readCrew(pool: Db, tenantId: string, crewId: number, clientId: nu
   if (!head || !head.NameKey.startsWith(CREW_KEY_PREFIX)) return null;
   const founderId = head.RequestedByClientID === null ? null : Number(head.RequestedByClientID);
   const isFounder = founderId === clientId;
-  const rows = await crewSeatRows(pool, tenantId, crewId, cairoDay(now));
+  const rows = await crewRows(pool, tenantId, crewId, cairoDay(now), config.activeDays);
   const { crew: crewName, university } = splitCrewName(head.NameAr);
   return {
     code: head.NameKey.slice(CREW_KEY_PREFIX.length).toUpperCase(), crewName, university, isFounder,
     maxMembers: config.crew.maxMembers, percentPerMember: config.crew.percentPerMember,
     minMembersToOpen: config.crew.minMembersToOpen, milestones: config.crew.milestones,
+    seatsTaken: rows.filter(takesSeat).length,
     members: rows.map((m) => ({
       memberId: isFounder && m.Status === 'PENDING' && Number(m.ClientID) !== clientId ? Number(m.MemberID) : null,
       name: firstName(m.ClientName) || 'عضو',
-      checked: m.Status === 'VERIFIED',
+      checked: Number(m.Checked) === 1,
+      state: seatState(m),
       founder: Number(m.ClientID) === founderId,
       me: Number(m.ClientID) === clientId,
     })),
@@ -242,8 +274,11 @@ async function switchMembership(tx: InstanceType<typeof sql.Transaction>, tenant
   const c = cur.recordset[0];
   if (c && Number(c.SchoolID) === schoolId) return false;
   if (c && c.Status === 'VERIFIED' && (c.ExpiresOn ?? '') >= cairoDay(new Date())) throw new SchoolError('CHANGE_AT_CASHIER', 409);
-  if (c) await new sql.Request(tx).input('id', sql.Int, c.MemberID)
-    .query(`UPDATE dbo.CutClubSchoolMember SET Status=N'ENDED', EndedAtUtc=SYSUTCDATETIME(), EndReason=N'CHANGED_SCHOOL', UpdatedAtUtc=SYSUTCDATETIME() WHERE MemberID=@id`);
+  if (c) {
+    await new sql.Request(tx).input('id', sql.Int, c.MemberID)
+      .query(`UPDATE dbo.CutClubSchoolMember SET Status=N'ENDED', EndedAtUtc=SYSUTCDATETIME(), EndReason=N'CHANGED_SCHOOL', UpdatedAtUtc=SYSUTCDATETIME() WHERE MemberID=@id`);
+    await handOverFounder({ request: () => new sql.Request(tx) }, tenantId, Number(c.SchoolID), clientId);
+  }
   await new sql.Request(tx).input('t', sql.UniqueIdentifier, tenantId).input('c', sql.Int, clientId).input('s', sql.Int, schoolId)
     .query(`INSERT dbo.CutClubSchoolMember(TenantId,ClientID,SchoolID) VALUES(@t,@c,@s)`);
   return true;
@@ -302,7 +337,7 @@ export async function crewPreview(tenantId: string, rawCode: unknown, now = new 
   const pool = await getPool();
   const { config } = await readSchoolConfig(tenantId, pool);
   const crew = await findCrewByCode(pool, tenantId, rawCode);
-  const rows = await crewSeatRows(pool, tenantId, crew.crewId, cairoDay(now));
+  const rows = (await crewRows(pool, tenantId, crew.crewId, cairoDay(now), config.activeDays)).filter(takesSeat);
   const counts = await readActiveCounts(tenantId, config.activeDays, now);
   const level = schoolLevelFor('UNIVERSITY', counts.get(crew.crewId) ?? 0, config);
   const founder = rows.find((m) => Number(m.ClientID) === crew.founderId);
@@ -325,7 +360,7 @@ export async function joinCrew(tenantId: string, clientId: number, rawCode: unkn
     const crew = await findCrewByCode(runner, tenantId, rawCode);
     await new sql.Request(tx).input('t', sql.UniqueIdentifier, tenantId).input('s', sql.Int, crew.crewId)
       .query(`SELECT SchoolID FROM dbo.CutClubSchool WITH (UPDLOCK, HOLDLOCK) WHERE TenantId=@t AND SchoolID=@s`);
-    const rows = await crewSeatRows(runner, tenantId, crew.crewId, cairoDay(now));
+    const rows = (await crewRows(runner, tenantId, crew.crewId, cairoDay(now), config.activeDays)).filter(takesSeat);
     const already = rows.some((m) => Number(m.ClientID) === clientId);
     if (!already && rows.length >= config.crew.maxMembers) throw new SchoolError('CREW_FULL', 409);
     const changed = already ? false : await switchMembership(tx, tenantId, clientId, crew.crewId);
@@ -408,8 +443,9 @@ export async function joinSchool(tenantId: string, clientId: number, input: { sc
 export async function leavePendingSchool(tenantId: string, clientId: number): Promise<boolean> {
   const pool = await getPool();
   const r = await pool.request().input('t', sql.UniqueIdentifier, tenantId).input('c', sql.Int, clientId)
-    .query(`UPDATE dbo.CutClubSchoolMember SET Status=N'ENDED', EndedAtUtc=SYSUTCDATETIME(), EndReason=N'LEFT', UpdatedAtUtc=SYSUTCDATETIME()
-      WHERE TenantId=@t AND ClientID=@c AND Status=N'PENDING'`);
+    .query<{ SchoolID: number }>(`UPDATE dbo.CutClubSchoolMember SET Status=N'ENDED', EndedAtUtc=SYSUTCDATETIME(), EndReason=N'LEFT', UpdatedAtUtc=SYSUTCDATETIME()
+      OUTPUT INSERTED.SchoolID WHERE TenantId=@t AND ClientID=@c AND Status=N'PENDING'`);
+  for (const row of r.recordset as { SchoolID: number }[]) await handOverFounder(pool, tenantId, Number(row.SchoolID), clientId);
   invalidateSchoolCaches();
   return (r.rowsAffected[0] ?? 0) > 0;
 }
@@ -451,7 +487,7 @@ export async function verifyAtPos(input: {
     const kindQ = await new sql.Request(tx).input('t', sql.UniqueIdentifier, input.tenantId).input('s', sql.Int, schoolId)
       .query<{ Kind: SchoolKind }>(`SELECT Kind FROM dbo.CutClubSchool WHERE TenantId=@t AND SchoolID=@s`);
     if (kindQ.recordset[0]?.Kind === 'UNIVERSITY') {
-      const seats = await crewSeatRows({ request: () => new sql.Request(tx) }, input.tenantId, schoolId, today);
+      const seats = (await crewRows({ request: () => new sql.Request(tx) }, input.tenantId, schoolId, today, config.activeDays)).filter(takesSeat);
       if (!seats.some((m) => Number(m.ClientID) === input.clientId) && seats.length >= config.crew.maxMembers) throw new SchoolError('CREW_FULL', 409);
     }
     const mine = await new sql.Request(tx).input('t', sql.UniqueIdentifier, input.tenantId).input('u', sql.Int, input.userId).input('today', sql.Date, today)
@@ -463,8 +499,11 @@ export async function verifyAtPos(input: {
     if (Number(used.recordset[0]?.n) > 0) throw new SchoolError('CARD_USED', 409);
     const expires = academicYearEnd(today, config.academicYearEnds);
     const c = cur.recordset[0];
-    if (c) await new sql.Request(tx).input('id', sql.Int, c.MemberID)
-      .query(`UPDATE dbo.CutClubSchoolMember SET Status=N'ENDED', EndedAtUtc=SYSUTCDATETIME(), EndReason=N'RECHECKED', UpdatedAtUtc=SYSUTCDATETIME() WHERE MemberID=@id`);
+    if (c) {
+      await new sql.Request(tx).input('id', sql.Int, c.MemberID)
+        .query(`UPDATE dbo.CutClubSchoolMember SET Status=N'ENDED', EndedAtUtc=SYSUTCDATETIME(), EndReason=N'RECHECKED', UpdatedAtUtc=SYSUTCDATETIME() WHERE MemberID=@id`);
+      if (Number(c.SchoolID) !== schoolId) await handOverFounder({ request: () => new sql.Request(tx) }, input.tenantId, Number(c.SchoolID), input.clientId);
+    }
     await rq().input('s', sql.Int, schoolId).input('h', sql.Char(64), hash).input('u', sql.Int, input.userId)
       .input('b', sql.Int, input.branchId).input('exp', sql.Date, expires)
       .query(`INSERT dbo.CutClubSchoolMember(TenantId,ClientID,SchoolID,Status,CardHash,VerifiedAtUtc,VerifiedByUserID,VerifiedBranchID,ExpiresOn)
