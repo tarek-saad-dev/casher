@@ -948,6 +948,9 @@ export default function PosPage() {
     }
     const decemberZero = !!decemberQuote && totals.grandTotal === 0 && decemberQuote.percent===100;
     const zeroCollection=decemberZero||cutClubApplied;
+    // A 100% discount (CUT PASS visit, full discount) leaves nothing to collect: the invoice
+    // saves at 0 with the chosen payment method on its header and no payment amounts.
+    const plainZeroTotal=!zeroCollection&&Math.round(totals.grandTotal*100)===0;
     if (state.paymentMethodId === null && !zeroCollection) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
 
     if(decemberProposal?.key===decemberKey){setSaveError('راجع خصم ديسمبر وطبّقه أو ألغِ المعاينة قبل الحفظ.');saveLockRef.current=false;setSaving(false);return;}
@@ -967,8 +970,10 @@ export default function PosPage() {
 
     // Determine main payment method (largest amount)
     const sortedAllocations = [...state.paymentAllocations].sort((a, b) => b.amount - a.amount);
-    const mainPayment = sortedAllocations[0] ?? (zeroCollection?{paymentMethodId:0,amount:0}:undefined);
-    if (!mainPayment || (!zeroCollection && mainPayment.amount <= 0)) {
+    const mainPayment = plainZeroTotal&&state.paymentMethodId!==null
+      ? {paymentMethodId:state.paymentMethodId,amount:0}
+      : sortedAllocations[0] ?? (zeroCollection?{paymentMethodId:0,amount:0}:undefined);
+    if (!mainPayment || (!zeroCollection && !plainZeroTotal && mainPayment.amount <= 0)) {
       setSaveError('يجب إدخال مبلغ لطريقة دفع واحدة على الأقل');
       saveLockRef.current = false; setSaving(false);
       return;

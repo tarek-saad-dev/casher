@@ -1,7 +1,7 @@
 import {productTargetReleaseConfig} from '@/lib/sales/productTargetReleasePolicy';
 import { ProductTargetCaptureError } from '@/lib/sales/productTargetCapture';
 import { NextRequest, NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
+import { getPool, sql } from "@/lib/db";
 import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
 import { STAGING_VOUCHER_INVOICE_FLAG, requireCutClubZeroPayment, cutClubReservedPaymentMethod } from "@/lib/cut-club/stagingInvoiceClaim";
 import { ReferralCheckoutError, parseReferralCheckoutRequest, parseReferralRewardVoucherId, priceFirstVisitReferral, priceReferralRewardVoucher } from '@/lib/referrals/referralCheckoutPolicy';
@@ -354,7 +354,24 @@ export async function POST(req: NextRequest) {
 
     if (decemberZeroMethod !== undefined && (rawAllocations.some(pa=>Number(pa.amount)!==0) || Number(body.payCash??0)!==0 || Number(body.payVisa??0)!==0 || decemberZeroMethod===splitCfg.clearingMethodId))
       throw new DecemberCheckoutError('DECEMBER_ZERO_PAYMENT_INVALID',400);
-    if (activeAllocations.length === 0 && decemberZeroMethod === undefined && cutClubZeroMethod === undefined) {
+    // A 100% discount (a CUT PASS visit, a full discount) leaves nothing to collect. Such an invoice
+    // keeps the cashier's chosen method on its header, has no payment rows and no cash movement.
+    let plainZeroMethod: number | undefined;
+    if (activeAllocations.length === 0 && decemberZeroMethod === undefined && cutClubZeroMethod === undefined &&
+        Math.round(grandTotal * 100) === 0 && !decemberClaim) {
+      const chosen = Number(body.paymentMethodId);
+      const reservedCutClub = cutClubReservedPaymentMethod();
+      if (!Number.isSafeInteger(chosen) || chosen <= 0 || chosen === splitCfg.clearingMethodId ||
+          chosen === reservedCutClub || chosen === reservedZeroMethod ||
+          rawAllocations.some(pa => Number(pa.amount) !== 0) || Number(body.payCash ?? 0) !== 0 || Number(body.payVisa ?? 0) !== 0)
+        return NextResponse.json({ error: "اختر طريقة الدفع", code: "ZERO_TOTAL_PAYMENT_METHOD_REQUIRED" }, { status: 400 });
+      const known = await db.request().input("tenant", sql.UniqueIdentifier, String(sessionUser.TenantId)).input("id", sql.Int, chosen)
+        .query<{ ok: number }>(`SELECT COUNT(*) AS ok FROM dbo.TblPaymentMethods WHERE TenantId=@tenant AND PaymentID=@id`);
+      if ((known.recordset[0]?.ok ?? 0) !== 1)
+        return NextResponse.json({ error: "طريقة الدفع المختارة غير موجودة", code: "ZERO_TOTAL_PAYMENT_METHOD_REQUIRED" }, { status: 400 });
+      plainZeroMethod = chosen;
+    }
+    if (activeAllocations.length === 0 && decemberZeroMethod === undefined && cutClubZeroMethod === undefined && plainZeroMethod === undefined) {
       return NextResponse.json(
         { error: "يجب إدخال مبلغ لطريقة دفع واحدة على الأقل" },
         { status: 400 },
@@ -393,7 +410,7 @@ export async function POST(req: NextRequest) {
 
     // For single payment: use the actual payment method
     // For split payment: use the internal clearing account in the header
-    const headerPaymentMethodId = cutClubZeroMethod ?? decemberZeroMethod ?? (isSplitPayment
+    const headerPaymentMethodId = cutClubZeroMethod ?? decemberZeroMethod ?? plainZeroMethod ?? (isSplitPayment
       ? splitCfg.clearingMethodId
       : activeAllocations[0].paymentMethodId);
 

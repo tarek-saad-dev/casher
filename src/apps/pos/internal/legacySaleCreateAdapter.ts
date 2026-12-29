@@ -145,7 +145,8 @@ export async function executeLegacySaleCreateTransaction(
   const notesText = notes || 'مبيعات';
   const payTimeStr = getCairoPayTimeStr(now);
 
-  if (input.postSaleCashMove && !decemberZero && !hasCutClubVoucher) {
+  // Nothing to collect (100% discount): no Treasury post; Treasury refuses a zero amount.
+  if (input.postSaleCashMove && !decemberZero && !hasCutClubVoucher && Math.round(grandTotal * 100) !== 0) {
     await input.postSaleCashMove(transaction, {
       saleInvId: newInvID,
       invType,
