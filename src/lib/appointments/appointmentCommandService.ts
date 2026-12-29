@@ -704,10 +704,11 @@ async function prepareSplitDay(cmd: SplitDayCommand, homeBranchId: number): Prom
     throw new AppointmentCommandError('TRANSFER_BLOCKED', 'تقسيم اليوم بين الفرعين محتاج تشغيل حجز النقل بالساعات الأول', 409);
   }
   const db = await getPool();
-  const [home, dest, names, homeInputs, destInputs] = await Promise.all([
+  const [home, dest, names, destRoster, homeInputs, destInputs] = await Promise.all([
     getBranchById(homeBranchId),
     getBranchById(cmd.toBranchId),
     loadEmpNames(db, [cmd.empId]),
+    listBookableEmployeeIdsForBranch(cmd.toBranchId, cmd.date),
     loadInputsForBranch({ branchId: homeBranchId, empIds: [cmd.empId], businessDate: cmd.date }),
     loadInputsForBranch({ branchId: cmd.toBranchId, empIds: [cmd.empId], businessDate: cmd.date }),
   ]);
@@ -767,7 +768,12 @@ async function prepareSplitDay(cmd: SplitDayCommand, homeBranchId: number): Prom
         ? { ...row, transferOutRanges: [...(row.transferOutRanges ?? []), { start: cmd.away.start, end: cmd.away.end }] }
         : row,
   });
-  const destBefore = simulateDayPlan({ inputs: destInputs, empId: cmd.empId, branchId: cmd.toBranchId, businessDate: cmd.date });
+  // Not on the other branch's team that day: nothing there before the trip,
+  // whatever an older weekly row says.
+  const onDestTeam = destRoster.includes(cmd.empId);
+  const destBefore = onDestTeam
+    ? simulateDayPlan({ inputs: destInputs, empId: cmd.empId, branchId: cmd.toBranchId, businessDate: cmd.date })
+    : null;
   const destAfter = simulateDayPlan({
     inputs: destInputs,
     empId: cmd.empId,
@@ -783,7 +789,7 @@ async function prepareSplitDay(cmd: SplitDayCommand, homeBranchId: number): Prom
 
   // Sanity: the destination must open exactly the hours away.
   const destMinutes = destAfter.effectiveWindows.reduce((n, w) => n + (w.endMs - w.startMs), 0)
-    - destBefore.effectiveWindows.reduce((n, w) => n + (w.endMs - w.startMs), 0);
+    - (destBefore?.isWorking ? destBefore.effectiveWindows.reduce((n, w) => n + (w.endMs - w.startMs), 0) : 0);
   const awayMinutes = plan.awayMs.endMs - plan.awayMs.startMs;
   if (!destAfter.isWorking || destMinutes <= 0 || destMinutes > awayMinutes) {
     throw new AppointmentCommandError('TRANSFER_BLOCKED', `مش قادر أفتح ساعاته في ${dest.shortName || dest.branchName} بالأوقات دي`, 409);
@@ -812,7 +818,12 @@ async function prepareSplitDay(cmd: SplitDayCommand, homeBranchId: number): Prom
     date: cmd.date,
     employees: [
       { empId: cmd.empId, empName: `${name ?? `#${cmd.empId}`} في ${homeName}`, before: summarize(homeBefore), after: summarize(homeAfter) },
-      { empId: cmd.empId, empName: `${name ?? `#${cmd.empId}`} في ${destName}`, before: summarize(destBefore), after: summarize(destAfter) },
+      {
+        empId: cmd.empId,
+        empName: `${name ?? `#${cmd.empId}`} في ${destName}`,
+        before: destBefore ? summarize(destBefore) : { isWorking: false, windows: [], reasonCode: 'NOT_ON_BRANCH_TEAM' },
+        after: summarize(destAfter),
+      },
     ],
     affected,
   };

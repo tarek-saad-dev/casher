@@ -199,6 +199,7 @@ const OWN_REASON_AR: Record<string, string> = {
   OUT_SICK: 'تعبان',
   OUT_LEAVE: 'إجازة',
   LAST_DAY_PASSED: 'بعد آخر يوم ليه',
+  NOT_ON_BRANCH_TEAM: 'مش في الفرع ده',
 };
 
 export function planLineAr(plan: PanelPlan | null, reasonAr: (code: string | null) => string | null): string {
