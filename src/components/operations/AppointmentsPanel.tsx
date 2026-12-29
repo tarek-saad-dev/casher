@@ -30,6 +30,7 @@ import {
   isoDayAr,
   isoTimeAr,
   planLineAr,
+  splitDayFormFor,
   toRequestCommand,
   type BranchForm,
   type PanelAction,
@@ -449,7 +450,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
               {planLineAr(step.member.plan, reasonAr)}
             </p>
             <div className="grid grid-cols-2 gap-2">
-              {PANEL_ACTIONS.filter((a) => a.id !== 'last_day' || day?.canManage).map((a) => (
+              {PANEL_ACTIONS.filter((a) => (a.id !== 'last_day' || day?.canManage) && (a.id !== 'split_day' || multiBranch)).map((a) => (
                 <button
                   key={a.id}
                   type="button"
@@ -457,6 +458,12 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
                   onClick={() => {
                     if (a.id === 'transfer') {
                       onTransfer(transferTarget(step.member));
+                      return;
+                    }
+                    if (a.id === 'split_day') {
+                      const other = branches.find((b) => b.branchId !== step.member.branchId);
+                      setForm(splitDayFormFor(step.member.plan, other?.branchId ?? 0));
+                      goTo({ name: 'form', member: step.member, action: a.id });
                       return;
                     }
                     setForm(EMPTY_FORM);
@@ -474,6 +481,8 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
         {step.name === 'form' && (
           <ActionForm
             action={step.action}
+            homeName={step.member.branchName}
+            others={branches.filter((b) => b.branchId !== step.member.branchId).map((b) => ({ branchId: b.branchId, branchName: b.branchName }))}
             date={date}
             form={form}
             setForm={setForm}
@@ -645,6 +654,8 @@ function NoteField({ value, onChange }: { value: string; onChange: (v: string) =
 
 function ActionForm({
   action,
+  homeName,
+  others,
   date,
   form,
   setForm,
@@ -652,6 +663,8 @@ function ActionForm({
   onSubmit,
 }: {
   action: Exclude<PanelAction, 'transfer'>;
+  homeName: string;
+  others: Array<{ branchId: number; branchName: string }>;
   date: string;
   form: PanelForm;
   setForm: (f: (prev: PanelForm) => PanelForm) => void;
@@ -697,6 +710,44 @@ function ActionForm({
           </label>
           <p className="text-sm text-foreground">
             بعد اليوم ده مش هيظهر في الحجز في أي فرع، وأي حجز ليه بعده هيتعرض عليك قبل التأكيد. بيانات الموظف ومرتبه بتفضل زي ما هي عند الـ HR.
+          </p>
+        </>
+      )}
+
+      {action === 'split_day' && (
+        <>
+          {others.length > 1 && (
+            <div className="grid grid-cols-2 gap-2">
+              {others.map((o) => (
+                <button
+                  key={o.branchId}
+                  type="button"
+                  aria-pressed={form.toBranchId === o.branchId}
+                  onClick={() => set({ toBranchId: o.branchId })}
+                  className={cn(
+                    'min-h-12 rounded-xl border px-2 text-base font-semibold',
+                    form.toBranchId === o.branchId ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground',
+                  )}
+                >
+                  {o.branchName}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="text-sm font-semibold text-foreground">يومه في {homeName}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <TimeField label="من" value={form.start} onChange={(v) => set({ start: v })} />
+            <TimeField label="لحد" value={form.end} onChange={(v) => set({ end: v })} />
+          </div>
+          <p className="text-sm font-semibold text-foreground">
+            في {others.find((o) => o.branchId === form.toBranchId)?.branchName ?? 'الفرع التاني'}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <TimeField label="من" value={form.awayStart} onChange={(v) => set({ awayStart: v })} />
+            <TimeField label="لحد" value={form.awayEnd} onChange={(v) => set({ awayEnd: v })} />
+          </div>
+          <p className="text-sm text-foreground">
+            مثال: في {homeName} من 1 م لحد 2 ص، وفي الفرع التاني من 4 م لحد 12 ص. بيرجع {homeName} بعدها، والحجز في الفرعين بيمشي على الساعات دي، مع وقت للمشوار.
           </p>
         </>
       )}

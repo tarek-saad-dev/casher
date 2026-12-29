@@ -22,6 +22,7 @@ import {
   type EmployeeDayPlanBatchInputs,
 } from '@/lib/availability/resolveEmployeeDayPlan';
 import type { BranchDayHours } from '@/lib/availability/branchDayHours';
+import type { WorkingWindowRow } from '@/lib/availability/loadWorkingWindowsBatch';
 import { salonDateTimeToMs } from '@/lib/publicBookingHelpers';
 
 export type OutReason = 'absence' | 'sick' | 'leave';
@@ -41,6 +42,20 @@ export type AppointmentCommand =
   | { kind: 'block_time'; empId: number; date: string; windows: DailyAdjustmentWindowInput[]; note?: string }
   /** «آخر يوم ليه»: the barber leaves; no bookings after this date at any branch. */
   | { kind: 'last_day'; empId: number; date: string; note?: string }
+  /**
+   * «يومه بين الفرعين»: works here from home.start to home.end, and at toBranchId
+   * from away.start to away.end inside or after it (one trip, there and back).
+   * Times before 04:00 belong to the night after the business date.
+   */
+  | {
+      kind: 'split_day';
+      empId: number;
+      date: string;
+      toBranchId: number;
+      home: { start: string; end: string };
+      away: { start: string; end: string };
+      note?: string;
+    }
   /** «الفرع»: closed for the date, or different hours for the date. */
   | {
       kind: 'branch_day';
@@ -52,7 +67,8 @@ export type AppointmentCommand =
       note?: string;
     };
 
-export type EmployeeCommand = Exclude<AppointmentCommand, { kind: 'branch_day' } | { kind: 'last_day' }>;
+export type EmployeeCommand = Exclude<AppointmentCommand, { kind: 'branch_day' } | { kind: 'last_day' } | { kind: 'split_day' }>;
+export type SplitDayCommand = Extract<AppointmentCommand, { kind: 'split_day' }>;
 
 export const OUT_REASON_CODE: Record<OutReason, string> = {
   absence: 'OUT_ABSENCE',
@@ -69,6 +85,7 @@ export const COMMAND_LABEL_AR: Record<AppointmentCommand['kind'], string> = {
   block_time: 'بريك / فترة مقفولة',
   branch_day: 'ساعات الفرع',
   last_day: 'آخر يوم ليه',
+  split_day: 'يومه بين الفرعين',
 };
 
 export class AppointmentCommandError extends Error {
@@ -82,6 +99,8 @@ export class AppointmentCommandError extends Error {
       | 'PAST_DATE'
       | 'BRANCH_DAY_HOURS_UNAVAILABLE'
       | 'EMPLOYEE_NOT_ASSIGNED'
+      | 'TRANSFER_BLOCKED'
+      | 'FORBIDDEN'
       | 'CHANGED_SINCE_PREVIEW',
     message: string,
     readonly status = 400,
@@ -154,6 +173,20 @@ export function parseAppointmentCommand(raw: unknown): AppointmentCommand {
   }
 
   switch (r.kind) {
+    case 'split_day': {
+      const toBranchId = Number(r.toBranchId);
+      if (!Number.isInteger(toBranchId) || toBranchId <= 0) {
+        throw new AppointmentCommandError('INVALID_COMMAND', 'اختار الفرع التاني');
+      }
+      const pair = (v: unknown) => {
+        const o = (v ?? {}) as Record<string, unknown>;
+        if (typeof o.start !== 'string' || typeof o.end !== 'string' || !HHMM_RE.test(o.start) || !HHMM_RE.test(o.end) || o.start === o.end) {
+          throw new AppointmentCommandError('INVALID_WINDOW', 'الأوقات غير صالحة');
+        }
+        return { start: o.start, end: o.end };
+      };
+      return { kind: 'split_day', empId, date, toBranchId, home: pair(r.home), away: pair(r.away), note: note(r.note) };
+    }
     case 'last_day':
       return { kind: 'last_day', empId, date, note: note(r.note) };
     case 'mark_out': {
@@ -308,33 +341,44 @@ export function simulateDayPlan(args: {
   branchId: number;
   businessDate: string;
   adjustment?: PlannedAdjustment | null;
+  /** More planned adjustments, applied after `adjustment` in this order. */
+  moreAdjustments?: PlannedAdjustment[];
+  /** Change this barber's schedule row for the day (a transfer not saved yet). */
+  patchWindowsRow?: (row: WorkingWindowRow | undefined) => WorkingWindowRow | undefined;
   branchDayHours?: BranchDayHours | null;
   nowIso?: string;
 }): EmployeeDayPlan {
   const { inputs, empId, branchId, businessDate } = args;
   let dailyAdjustmentsMap = inputs.dailyAdjustmentsMap;
-  if (args.adjustment) {
-    const windows = args.adjustment.windows.map((w) => {
-      const m = materializeAdjustmentWindow(businessDate, w, inputs.timezone);
-      if (!m) throw new AppointmentCommandError('INVALID_WINDOW', 'الوقت غير صالح');
-      return m;
-    });
-    const synthetic: EmployeeDailyAdjustment = {
-      adjustmentId: Number.MAX_SAFE_INTEGER,
+  const planned = [...(args.adjustment ? [args.adjustment] : []), ...(args.moreAdjustments ?? [])];
+  if (planned.length) {
+    const synthetic: EmployeeDailyAdjustment[] = planned.map((adj, i) => ({
+      adjustmentId: Number.MAX_SAFE_INTEGER - (planned.length - 1 - i),
       branchId,
       employeeId: empId,
       businessDate,
-      adjustmentType: args.adjustment.adjustmentType,
-      reasonCode: args.adjustment.reasonCode,
-      reasonText: args.adjustment.reasonText,
+      adjustmentType: adj.adjustmentType,
+      reasonCode: adj.reasonCode,
+      reasonText: adj.reasonText,
       source: 'operations',
-      windows,
+      windows: adj.windows.map((w) => {
+        const m = materializeAdjustmentWindow(businessDate, w, inputs.timezone);
+        if (!m) throw new AppointmentCommandError('INVALID_WINDOW', 'الوقت غير صالح');
+        return m;
+      }),
       createdBy: null,
       createdAt: args.nowIso ?? new Date().toISOString(),
       version: 1,
-    };
+    }));
     dailyAdjustmentsMap = new Map(inputs.dailyAdjustmentsMap);
-    dailyAdjustmentsMap.set(empId, [...(inputs.dailyAdjustmentsMap.get(empId) ?? []), synthetic]);
+    dailyAdjustmentsMap.set(empId, [...(inputs.dailyAdjustmentsMap.get(empId) ?? []), ...synthetic]);
+  }
+  let windowsMap = inputs.windowsMap;
+  if (args.patchWindowsRow) {
+    windowsMap = new Map(inputs.windowsMap);
+    const row = args.patchWindowsRow(inputs.windowsMap.get(empId));
+    if (row) windowsMap.set(empId, row);
+    else windowsMap.delete(empId);
   }
   return buildEmployeeDayPlanFromInputs({
     empId,
@@ -342,6 +386,7 @@ export function simulateDayPlan(args: {
     businessDate,
     inputs: {
       ...inputs,
+      windowsMap,
       dailyAdjustmentsMap,
       ...(args.branchDayHours !== undefined ? { branchDayHours: args.branchDayHours } : {}),
     },
@@ -405,4 +450,64 @@ export function canRunAppointmentCommand(
   if (manager) return true;
   if (cmd.kind === 'branch_day' || cmd.kind === 'last_day') return false;
   return cmd.date === today;
+}
+
+/** A clock time on the operating day: before 04:00 is the night after. */
+export function operatingDayMs(businessDate: string, hhmm: string, timezone: string): number {
+  const [h] = hhmm.split(':').map(Number);
+  return salonDateTimeToMs(h < 4 ? nextDate(businessDate) : businessDate, hhmm, timezone);
+}
+
+/**
+ * «يومه بين الفرعين»: what the home branch writes for the day.
+ * - span: the day's hours at home, from the first start to the last end;
+ * - trip: the time away plus the travel buffer each way, closed at home.
+ * The booking engine also cuts a timed transfer out of the home hours, but only
+ * on a day the weekly schedule says he works there; the closed trip keeps a day
+ * off (opened by the span) from selling the hours he is away.
+ * A daily-adjustment window must start on the business date (from 04:00), so
+ * the home day may not start after midnight.
+ */
+export function splitDayPlan(args: {
+  businessDate: string;
+  home: { start: string; end: string };
+  away: { start: string; end: string };
+  bufferMinutes: number;
+  timezone: string;
+}): {
+  span: DailyAdjustmentWindowInput;
+  trip: DailyAdjustmentWindowInput;
+  awayMs: { startMs: number; endMs: number };
+  homeMs: { startMs: number; endMs: number };
+} {
+  const { businessDate, timezone } = args;
+  const dayStart = salonDateTimeToMs(businessDate, '04:00', timezone);
+  const nextStart = salonDateTimeToMs(nextDate(businessDate), '04:00', timezone);
+  const hs = operatingDayMs(businessDate, args.home.start, timezone);
+  const he = operatingDayMs(businessDate, args.home.end, timezone);
+  const as = operatingDayMs(businessDate, args.away.start, timezone);
+  const ae = operatingDayMs(businessDate, args.away.end, timezone);
+  if (hs >= salonDateTimeToMs(nextDate(businessDate), '00:00', timezone)) {
+    throw new AppointmentCommandError('INVALID_WINDOW', 'يومه في الفرع الأساسي لازم يبدأ قبل نص الليل');
+  }
+  if (he <= hs) throw new AppointmentCommandError('INVALID_WINDOW', 'في الفرع الأساسي: النهاية لازم تبقى بعد البداية');
+  if (ae <= as) throw new AppointmentCommandError('INVALID_WINDOW', 'في الفرع التاني: النهاية لازم تبقى بعد البداية');
+  if (as <= hs) throw new AppointmentCommandError('INVALID_WINDOW', 'الفرع التاني لازم يبدأ بعد ما يبدأ في الفرع الأساسي');
+  if (ae > nextStart || he > nextStart || hs < dayStart) {
+    throw new AppointmentCommandError('INVALID_WINDOW', 'الأوقات لازم تبقى جوه يوم الشغل (لحد 4 الصبح)');
+  }
+  const buf = Math.max(0, args.bufferMinutes) * 60_000;
+  const tripStart = Math.max(hs, as - buf);
+  const tripEnd = Math.min(Math.max(he, ae), ae + buf);
+  if (tripStart >= salonDateTimeToMs(nextDate(businessDate), '00:00', timezone)) {
+    throw new AppointmentCommandError('INVALID_WINDOW', 'الفرع التاني لازم يبدأ قبل نص الليل');
+  }
+  const leftBefore = tripStart - hs;
+  const leftAfter = he - tripEnd;
+  if (leftBefore <= 0 && leftAfter <= 0) {
+    throw new AppointmentCommandError('NOTHING_LEFT_TO_WORK', 'مفيش وقت فاضل في الفرع الأساسي. لو هيقضي اليوم كله هناك استخدم «انقل».');
+  }
+  const [span] = toWindowInputs(businessDate, [{ startMs: hs, endMs: Math.max(he, tripEnd) }], timezone);
+  const [trip] = toWindowInputs(businessDate, [{ startMs: tripStart, endMs: tripEnd }], timezone);
+  return { span, trip, awayMs: { startMs: as, endMs: ae }, homeMs: { startMs: hs, endMs: he } };
 }
