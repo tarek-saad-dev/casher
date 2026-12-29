@@ -1,14 +1,6 @@
 {
-  "action": "APPLY",
+  "action": "PLAN",
   "requested_by": "tarek-saad-dev",
-  "pr_number": 909,
-  "target_sha": "9a2caf90241bfe21ffbb780d092859a3a80fc3a8",
-  "manifest_digest": "d0eb4498fda938b66ab21438dd222362599d03de9523e0c488367bf2642f8f44",
-  "migrations": [
-    "category-bilingual-names",
-    "booking-recommendation-rank",
-    "booking-barber-display-names"
-  ],
-  "backup_reference": "",
-  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
+  "pr_number": 953,
+  "target_sha": "5dbeaaf96281228ac8b3f6d87888cd4a4594e7d4"
 }
