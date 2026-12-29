@@ -8,13 +8,18 @@ name: CUT STORE
 #                    product with a price and no store page yet), and the tenant's admin users.
 #   drafts-apply   : owner's yes 2026-12-28 ("جهّزها"). Adds those pages as DRAFT through the admin API
 #                    as run_as_user_id (an admin). Never publishes and never changes an existing page.
-# Nothing here switches the store on. Switch actions are added later, after the owner's yes.
+#   publish-plan   : read only. Each DRAFT page as it would be published, with stock per store branch.
+#   publish-apply  : owner's yes 2026-12-29 ("المتجر اطلقه على طول وحط فيه المنتجات بتاعتنا"). Saves every
+#                    DRAFT page as PUBLISHED through the admin API as run_as_user_id (an admin).
+#   switch-on/off  : writes only CUT_STORE_ENABLED to /home/casher/app/.env.local (backup first), restarts
+#                    through the deploy workflow and checks readiness. Off = the public store API answers 404
+#                    again; orders already placed stay and the POS still hands them over.
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'catalog-report / drafts-plan (read only), drafts-apply (adds DRAFT pages)'
+        description: 'catalog-report / drafts-plan / publish-plan (read only), drafts-apply, publish-apply, switch-on, switch-off'
         required: true
         default: catalog-report
         type: choice
@@ -22,13 +27,18 @@ on:
           - catalog-report
           - drafts-plan
           - drafts-apply
+          - publish-plan
+          - publish-apply
+          - switch-on
+          - switch-off
       run_as_user_id:
-        description: 'drafts-apply only: admin UserID the drafts are saved as'
+        description: 'drafts-apply / publish-apply: admin UserID the pages are saved as'
         required: false
         default: ''
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: cut-store
@@ -124,3 +134,98 @@ jobs:
             npx tsx scripts/commerce/draft-listings-admin.ts --mode=plan
           fi
           REMOTE
+
+      - name: Publish store pages
+        if: inputs.action == 'publish-plan' || inputs.action == 'publish-apply'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          ACTION: ${{ inputs.action }}
+          RUN_AS: ${{ inputs.run_as_user_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" == "publish-apply" ]]; then
+            [[ "$RUN_AS" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "invalid run_as_user_id" >&2; exit 1; }
+          else
+            RUN_AS=""
+          fi
+          remote_dir="/home/casher/migration-runs/cut-store-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' ACTION='$ACTION' RUN_AS='$RUN_AS' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .cut-store-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          if [[ "$ACTION" == "publish-apply" ]]; then
+            npx tsx scripts/commerce/publish-listings-admin.ts --mode=apply --run-as="$RUN_AS"
+          else
+            npx tsx scripts/commerce/publish-listings-admin.ts --mode=plan
+          fi
+          REMOTE
+
+      - name: Set CUT_STORE_ENABLED
+        if: inputs.action == 'switch-on' || inputs.action == 'switch-off'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          case "$ACTION" in switch-on) value=true ;; switch-off) value=false ;; *) echo "invalid action" >&2; exit 1;; esac
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME=CUT_STORE_ENABLED bash -s" <<'REMOTE'
+          set -euo pipefail
+          ENV_FILE=/home/casher/app/.env.local
+          [[ -e "$ENV_FILE" && -w "$ENV_FILE" ]] || { echo "ERROR: $ENV_FILE missing or not writable by $(id -un)." >&2; exit 1; }
+          echo "Value before:"; grep -E "^$NAME=" "$ENV_FILE" || echo "(not set)"
+          BACKUP="$ENV_FILE.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+          cp -a "$ENV_FILE" "$BACKUP"
+          echo "Backup written: $BACKUP"
+          tmp="$(mktemp)"
+          grep -vE "^$NAME=" "$ENV_FILE" > "$tmp" || true
+          echo "$NAME=$VALUE" >> "$tmp"
+          install -m 600 "$tmp" "$ENV_FILE"
+          rm -f "$tmp"
+          echo "Value now:"; grep -E "^$NAME=" "$ENV_FILE"
+          REMOTE
+
+      - name: Restart through the deploy workflow
+        if: inputs.action == 'switch-on' || inputs.action == 'switch-off'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          gh workflow run deploy-vps.yml --repo "$REPO" --ref main
+          run_id=""
+          for attempt in $(seq 1 30); do
+            run_id="$(gh run list --repo "$REPO" --workflow deploy-vps.yml --event workflow_dispatch \
+              --limit 5 --json databaseId,createdAt \
+              --jq "[.[] | select(.createdAt >= \"$since\")] | sort_by(.createdAt) | .[0].databaseId // empty" 2>/dev/null || true)"
+            [[ -n "$run_id" ]] && break
+            sleep 6
+          done
+          [[ -n "$run_id" ]] || { echo "ERROR: the deploy run was not found after triggering it." >&2; exit 1; }
+          echo "Deploy run: https://github.com/$REPO/actions/runs/$run_id"
+          gh run watch "$run_id" --repo "$REPO" --interval 10 --exit-status
+
+      - name: Verify production readiness
+        if: inputs.action == 'switch-on' || inputs.action == 'switch-off'
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 20); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://ops.cutsaloon.com/api/health/ready || true)"
+            [[ "$code" == "200" ]] && break
+            sleep 4
+          done
+          [[ "${code:-}" == "200" ]] || { echo "ERROR: production readiness never returned 200 (last: ${code:-none})" >&2; exit 1; }
+          echo "Production health: OK (HTTP 200)"
+          # Without the website's token the public store answers 401 when open and 404 when closed.
+          store="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://ops.cutsaloon.com/api/public/store/products || true)"
+          echo "Public store API without a token: HTTP $store"
