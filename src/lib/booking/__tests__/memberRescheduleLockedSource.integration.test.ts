@@ -1304,4 +1304,33 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }
   },30000);
 
+  it('scoped linked queue completion and invoice conversion commute with exact invoice and actual service proof, releasing claims once',async()=>{
+    const {mutateScopedQueueInTx}=await import('../claims/scopedQueueLifecycle');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const repository=await import('@/apps/booking/internal/bookingRepository');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    try{
+      await inTransaction(async tx=>{
+        await readyScopedTest(tx);
+        const day=shiftBusinessDate(getCairoBusinessDate(),3);
+        const begin=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'12:00',calendarDayOffset:0}));
+        for(const [i,bookingId] of [9046,9047].entries()){
+          const startAt=new Date(begin.getTime()+i*3600000),endAt=new Date(startAt.getTime()+1800000);
+          await putScopedBooking(tx,bookingId,{...strictInterval,businessDate:day,startAt,endAt});
+          await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId,startAt,endAt});
+          await tx.request().input('id',mssql.Int,bookingId).input('start',mssql.DateTime2,startAt).input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET Status=N'in_service',QueueTicketID=@id WHERE BookingID=@id;INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,BookingID,ClientID,ServiceStartedAt) VALUES(@id,N'FIX-BILL',8,N'in_service',9,@start,@day,SYSUTCDATETIME(),30,1,@id,7,DATEADD(minute,-5,SYSUTCDATETIME()));INSERT dbo.TblinvServHead(BranchID,ClientID,invDate,invType,invID) VALUES(1,7,@day,N'service',@id)");
+          const args={ticketId:bookingId,branchId:1,tenantId:tenant,userId:1,action:'done'};
+          const inv={bookingId,legacyInvId:bookingId,legacyInvType:'service'};
+          if(i===0){await repository.markBookingConverted(tx,inv);expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'done'});}
+          else{expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'done'});await repository.markBookingConverted(tx,inv);}
+          expect((await bindBookingSlotClaimTx(tx).listByBookingId(bookingId)).length).toBe(0);
+          const p=await tx.request().input('id',mssql.Int,bookingId).query("SELECT Status,ConvertedInvID,ConvertedInvType FROM dbo.Bookings WHERE BookingID=@id;SELECT Status FROM dbo.QueueTickets WHERE QueueTicketID=@id");
+          const sets=p.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'completed',ConvertedInvID:bookingId,ConvertedInvType:'service'});expect(sets[1][0].Status).toBe('done');
+        }
+      });
+    }finally{if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
+  });
+
 });
