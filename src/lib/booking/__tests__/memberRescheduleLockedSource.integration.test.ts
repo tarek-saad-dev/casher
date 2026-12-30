@@ -113,7 +113,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.TblBranchExceptionalHours(ExceptionID INT,BranchID INT,BusinessDate DATE,IsClosed BIT,OpenTime TIME,CloseTime TIME,EndDayOffset INT,IsActive BIT,CancelledAt DATETIME2);
       CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT);
       CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT);
-      CREATE TABLE dbo.TblBookingHold(HoldID INT,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200));
+      CREATE TABLE dbo.TblBookingHold(HoldID BIGINT IDENTITY PRIMARY KEY,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200) UNIQUE,BusinessDate DATE,SessionKey NVARCHAR(120),ClientRequestId NVARCHAR(80),ConsumedAt DATETIME2,ReleasedAt DATETIME2);
       CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(80),BookingID INT,OwnerKey NVARCHAR(120),ExpiresAtUtc DATETIME2,CreatedAtUtc DATETIME2 DEFAULT SYSUTCDATETIME(),UNIQUE(EmpID,AbsoluteSlotStartUtc));
       IF OBJECT_ID(N'dbo.TenantAppEntitlement',N'U') IS NULL CREATE TABLE dbo.TenantAppEntitlement(TenantId UNIQUEIDENTIFIER,AppCode NVARCHAR(64),Status NVARCHAR(20),Source NVARCHAR(20),InstalledAt DATETIME2,DisabledAt DATETIME2);
       IF NOT EXISTS(SELECT 1 FROM dbo.TenantAppEntitlement WHERE AppCode=N'booking' AND TenantId='413d433e-f36b-1410-8820-009ec495c7e1') INSERT dbo.TenantAppEntitlement(TenantId,AppCode,Status,Source,InstalledAt) VALUES('413d433e-f36b-1410-8820-009ec495c7e1',N'booking',N'installed',N'fixture',SYSUTCDATETIME());
@@ -364,7 +364,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         const input=await prepareCanonicalMove(tx);
         if(obstruction==='schema')await tx.request().query('DROP TABLE dbo.TblEmpScheduleOverrides');
         else await tx.request().input('start',mssql.DateTime2,new Date(input.approvedOffer.startMs)).input('end',mssql.DateTime2,new Date(input.approvedOffer.endMs))
-          .query("INSERT dbo.TblBookingHold VALUES(1,1,9,@start,@end,N'active',DATEADD(MINUTE,10,SYSUTCDATETIME()),N'fixture-other-hold')");
+          .query("INSERT dbo.TblBookingHold(BranchID,EmpID,StartAt,EndAt,Status,ExpiresAt,HoldKey) VALUES(1,9,@start,@end,N'active',DATEADD(MINUTE,10,SYSUTCDATETIME()),N'fixture-other-hold')");
         await expect(moveRegularMemberBookingInTx(tx,input)).rejects.toThrow();
         const pending=await tx.request().query("SELECT COUNT(*) n FROM dbo.TblPublicBookingRescheduleRequest WHERE BookingCode='BK-AAAABB' AND Status='COMPLETED'");
         expect(pending.recordset[0].n).toBe(0);
@@ -771,6 +771,68 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         expect(rows).toHaveLength(3);expect(rows.every(r=>r.empId===906&&r.branchId===3)).toBe(true);
       });
     }finally{await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID IN(9004,9005)");}
+  });
+
+  const strictHolder={tenantId:tenant,holderDigest:'a'.repeat(64)};
+  const strictInterval={branchId:1,empId:9,businessDate:'2027-01-20',startAt:new Date('2027-01-20T17:01:00Z'),endAt:new Date('2027-01-20T17:13:00Z')};
+  async function readyScopedTest(tx:mssql.Transaction){
+    await tx.request().query("UPDATE dbo.TblBranch SET BranchCode=N'CAMP_CAESAR',IsActive=1 WHERE BranchID=3; UPDATE dbo.Location SET Status=N'active' WHERE LegacyBranchId=3;");
+  }
+  async function putScopedBooking(tx:mssql.Transaction,bookingId:number,interval=strictInterval,clientId=7){
+    await tx.request().input('id',mssql.Int,bookingId).input('code',mssql.NVarChar(32),'BK-FIXTURE-'+bookingId)
+      .input('emp',mssql.Int,interval.empId).input('br',mssql.Int,interval.branchId).input('client',mssql.Int,clientId)
+      .input('start',mssql.DateTime2,interval.startAt).input('end',mssql.DateTime2,interval.endAt)
+      .query("INSERT dbo.Bookings(BookingID,BookingCode,ClientID,BranchID,AssignedEmpID,Status,AbsoluteStartUtc,AbsoluteEndUtc) VALUES(@id,@code,@client,@br,@emp,N'confirmed',@start,@end)");
+  }
+  it('strict scoped hold create and release are tied to one server-issued token, trusted holder, exact interval and canonical tenant',async()=>{
+    const api=await import('../claims/strictScopedClaimHold');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const h=await api.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval);
+      expect(h.holdToken).toMatch(/^t:[0-9a-f-]{36}:sc1_[0-9a-f]{32}$/);expect(h.holdToken.length).toBeLessThanOrEqual(80);
+      const claims=bindBookingSlotClaimTx(tx);
+      const n=(await claims.listByHoldToken(h.holdToken)).length;expect(n).toBe(3);
+      const req={...strictInterval,holdToken:h.holdToken};
+      await expect(api.releaseStrictScopedClaimHoldInTx(tx,{...strictHolder,holderDigest:'b'.repeat(64)},req)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      await expect(api.releaseStrictScopedClaimHoldInTx(tx,strictHolder,{...req,startAt:new Date('2027-01-20T17:02:00Z')})).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      expect((await claims.listByHoldToken(h.holdToken)).length).toBe(n);
+      expect(await api.releaseStrictScopedClaimHoldInTx(tx,strictHolder,req)).toBe('released');
+      expect(await api.releaseStrictScopedClaimHoldInTx(tx,strictHolder,req)).toBe('replay');
+      expect((await claims.listByHoldToken(h.holdToken)).length).toBe(0);
+    });
+  });
+  it('strict consume verifies exact canonical booking and holder, consumes once, refuses release after conversion, and preserves committed state on mismatch',async()=>{
+    const api=await import('../claims/strictScopedClaimHold');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const h=await api.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval);
+      const req={...strictInterval,holdToken:h.holdToken,bookingId:9006,expectedClientId:7};
+      const claims=bindBookingSlotClaimTx(tx);
+      await putScopedBooking(tx,9006,{...strictInterval,endAt:new Date('2027-01-20T17:12:00Z')});
+      await expect(api.consumeStrictScopedClaimHoldInTx(tx,strictHolder,req)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      expect((await claims.listByHoldToken(h.holdToken)).length).toBe(3);
+      await tx.request().input('end',mssql.DateTime2,strictInterval.endAt).query('UPDATE dbo.Bookings SET AbsoluteEndUtc=@end WHERE BookingID=9006');
+      expect(await api.consumeStrictScopedClaimHoldInTx(tx,strictHolder,req)).toBe('consumed');
+      expect(await api.consumeStrictScopedClaimHoldInTx(tx,strictHolder,req)).toBe('replay');
+      await expect(api.releaseStrictScopedClaimHoldInTx(tx,strictHolder,req)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      expect((await claims.listByHoldToken(h.holdToken)).length).toBe(0);
+      expect((await claims.listByBookingId(9006)).length).toBe(3);
+    });
+  });
+  it('strict scoped hold refuses foreign, noncanonical, unapproved holder and ambiguous mapping before writing',async()=>{
+    const api=await import('../claims/strictScopedClaimHold');
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      await expect(api.createStrictScopedClaimHoldInTx(tx,{...strictHolder,tenantId:foreign},strictInterval)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      await expect(api.createStrictScopedClaimHoldInTx(tx,strictHolder,{...strictInterval,branchId:2})).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      await expect(api.createStrictScopedClaimHoldInTx(tx,{...strictHolder,holderDigest:'raw caller session'},strictInterval)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      await tx.request().query("INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES('"+tenant+"',1,N'active')");
+      await expect(api.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      const n=await tx.request().query("SELECT COUNT(*) AS n FROM dbo.TblBookingHold WHERE HoldKey LIKE N'%:sc1[_]%'");
+      expect(n.recordset[0].n).toBe(0);
+    });
   });
 
 });
