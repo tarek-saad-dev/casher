@@ -1539,7 +1539,8 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';process.env.BOOKING_V2_SLOT_CLAIMS_MODE='off';
     // Disposable fixture only: install columns already used by canonical writer; explicit IDs in earlier tests are unchanged.
     await pool!.request().query(`ALTER TABLE dbo.TblBranch ADD BranchName NVARCHAR(80),ShortName NVARCHAR(80),Address NVARCHAR(80),Phone NVARCHAR(40),TimeZone NVARCHAR(50),BusinessDayCutoffTime TIME,DefaultOpenTime TIME,DefaultCloseTime TIME,CreatedAt DATETIME2,UpdatedAt DATETIME2,ExternalNotificationsEnabled BIT;`);
-    await pool!.request().query(`UPDATE dbo.TblBranch SET BranchName=N'Fixture branch',TimeZone=N'Africa/Cairo',BusinessDayCutoffTime='04:00',DefaultOpenTime='09:00',DefaultCloseTime='23:00',CreatedAt=SYSUTCDATETIME(),ExternalNotificationsEnabled=0;
+    await pool!.request().query(`ALTER TABLE dbo.Location ADD BranchCode NVARCHAR(32),Timezone NVARCHAR(50);`);
+    await pool!.request().query(`UPDATE dbo.Location SET BranchCode=CASE LegacyBranchId WHEN 1 THEN N'GLEEM' WHEN 3 THEN N'CAMP_CAESAR' ELSE N'FOREIGN' END,Timezone=N'Africa/Cairo';UPDATE dbo.TblBranch SET BranchName=N'Fixture branch',TimeZone=N'Africa/Cairo',BusinessDayCutoffTime='04:00',DefaultOpenTime='09:00',DefaultCloseTime='23:00',CreatedAt=SYSUTCDATETIME(),ExternalNotificationsEnabled=0;
       UPDATE dbo.TblBranch SET BranchCode=N'CAMP_CAESAR',IsActive=1 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'active' WHERE LegacyBranchId=3;
       CREATE SEQUENCE dbo.FixtureNewBookingId AS INT START WITH 11000 INCREMENT BY 1; ALTER TABLE dbo.Bookings ADD DEFAULT NEXT VALUE FOR dbo.FixtureNewBookingId FOR BookingID;
       ALTER TABLE dbo.Bookings ADD CreatedByUserID INT NULL,PlanFingerprint NVARCHAR(128) NULL,IdempotencyRequestID BIGINT NULL;
