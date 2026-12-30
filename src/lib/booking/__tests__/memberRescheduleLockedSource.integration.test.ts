@@ -1163,6 +1163,10 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       // Derive a future-ish live interval from SQL's real UTC instant; fixture expands today's
       // canonical schedule as needed without overriding any production policy.
       const now=(await tx.request().query('SELECT SYSUTCDATETIME() n')).recordset[0].n as Date;
+      const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(now));
+      const from=hour<4?'23:00':hour>=22?'21:00':'00:00',to=hour<4?'06:00':hour>=22?'03:00':'23:59';
+      await tx.request().input('from',mssql.VarChar(5),from).input('to',mssql.VarChar(5),to)
+        .query('UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime=@from,EndTime=@to WHERE EmpID=9 AND BranchID=1');
       const date=getCairoBusinessDate(now),start=new Date(Math.ceil(now.getTime()/300000)*300000);
       const end=new Date(start.getTime()+15*60000);
       const interval={...strictInterval,businessDate:date,startAt:start,endAt:end};
