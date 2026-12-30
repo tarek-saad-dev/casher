@@ -89,7 +89,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20),invID INT NULL);
       CREATE TABLE dbo.TblBookingCashierHandoff(HandoffID INT IDENTITY PRIMARY KEY,BookingID INT,Status NVARCHAR(20) NULL);
       CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
-      CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20));
+      CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20),TenantId NVARCHAR(100),BranchID INT,OriginalEmpID INT,ProID INT,OperationalDate DATE,BookingServiceID INT,UpdatedAt DATETIME2);
       ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL, CancelledAt DATETIME2 NULL, CancelReason NVARCHAR(500) NULL;
       ALTER TABLE dbo.TblBranch ADD IsActive BIT,PublicBookingEnabled BIT,LifecycleStatus NVARCHAR(30);
       CREATE TABLE dbo.QueueBookingSettings(BranchID INT,SalonName NVARCHAR(50),Timezone NVARCHAR(50),Currency NVARCHAR(10),BookingEnabled BIT,AllowSpecificBarber BIT,AllowNearestBarber BIT,DefaultMode NVARCHAR(30),SlotIntervalMinutes INT,MaxBookingDaysAhead INT,MinNoticeMinutes INT,DefaultServiceDurationMinutes INT,DefaultServiceMinutes INT);
@@ -1183,5 +1183,35 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('done');expect(sets[0][0].ServiceStartedAt).toBeTruthy();expect(sets[0][0].ServiceEndedAt).toBeTruthy();expect(sets[1][0].Status).toBe('completed');expect(sets[2][0].n).toBe(2);expect((await claims.listByBookingId(9035)).length).toBe(0);
     });
   });
+
+  it('scoped cross-employee add-on assignment refuses an orphan target claim and keeps source claims unchanged',async()=>{
+    const {assignAddonTransfer}=await import('@/lib/booking/addonTransfer');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let start:Date;
+    try{
+      await readyScopedTest(seed);await prepareCanonicalMove(seed);
+      const row=await seed.request().query('SELECT AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=100');start=new Date(row.recordset[0].AbsoluteEndUtc);
+      await seed.request().query("INSERT dbo.TblEmp VALUES(29,'"+tenant+"',N'Fixture',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.TblEmpBranchAssignment VALUES(29,1,1,1,'2020-01-01',NULL);INSERT dbo.TblEmpBranchWorkSchedule(EmpID,BranchID,DayOfWeek,IsWorking,StartTime,EndTime,IsActive,EffectiveFrom) SELECT 29,1,d,1,'09:00','23:00',1,'2020-01-01' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d);INSERT dbo.TblBookingAddonTransferRequest(BookingID,RequestID,TenantId,BranchID,OriginalEmpID,ProID,Status) VALUES(100,9040,'"+tenant+"',1,9,77,N'pending');");
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:29,branchId:1,bookingId:9041,startAt:start,endAt:new Date(start.getTime()+1800000)});
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      const args={requestId:9040,assignedEmpId:29,proposedStartAt:start.toISOString(),tenantId:tenant,branchId:1};
+      await expect(assignAddonTransfer(args)).rejects.toThrow('SCOPED_ADDON_TRANSFER_UNPROVEN');
+      const before=await pool!.request().query('SELECT Status FROM dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100');
+      let sets=before.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('pending');expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(6);
+      await pool!.request().query('DELETE dbo.TblBookingSlotClaim WHERE BookingID=9041');
+      const success=await assignAddonTransfer(args);expect(success.assignedEmpId).toBe(29);
+      const after=await pool!.request().query('SELECT Status,AssignedEmpID,StartAtUtc,EndAtUtc FROM dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100');
+      sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'assigned',AssignedEmpID:29});expect(new Date(String(sets[0][0].StartAtUtc)).getTime()).toBe(start.getTime());expect(new Date(String(sets[0][0].EndAtUtc)).getTime()).toBe(start.getTime()+1800000);expect(sets[1][0].n).toBe(2);expect(sets[2][0].n).toBe(6);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9041;DELETE dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;DELETE dbo.BookingServices WHERE BookingID=100 AND EmpID=29;DELETE dbo.TblEmpBranchWorkSchedule WHERE EmpID=29;DELETE dbo.TblEmpBranchAssignment WHERE EmpID=29;DELETE dbo.TblEmp WHERE EmpID=29;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
 
 });
