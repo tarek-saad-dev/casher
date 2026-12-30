@@ -14,6 +14,8 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   const __auth = await requireDevelopmentAdmin();
   if (!isAuthResult(__auth)) return __auth;
+  const {cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(cutScopedClaimsModeConfigured())return NextResponse.json({ok:false,code:'SCOPED_BULK_CLEANUP_UNAVAILABLE'},{status:409});
 
   try {
     const body = await req.json().catch(() => ({}));
