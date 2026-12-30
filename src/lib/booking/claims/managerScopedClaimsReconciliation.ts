@@ -19,7 +19,7 @@ function fixedAggregate(value:Aggregate){
   return emptyScopedManagerReport(reason);
  }
  if(counts.some(k=>!Number.isSafeInteger(value[k])||value[k]<0))return emptyScopedManagerReport('READ_UNAVAILABLE');
- if(counts.some(k=>value[k]>500000))return emptyScopedManagerReport('ROW_LIMIT');
+ if(counts.some(k=>value[k]>500000))return emptyScopedManagerReport('SOURCE_EVIDENCE_UNPROVEN');
  const report=emptyScopedManagerReport('NONE');report.scopeVerified=true;report.complete=true;
  for(const k of counts)report[k]=value[k];
  report.structuralReady=value.ready&&report.bookingClaimMismatches===0&&report.holdClaimMismatches===0&&report.expiredActiveHolds===0&&report.orphanClaims===0&&report.queueTimingMismatches===0&&report.addonTimingMismatches===0&&report.conflictingIntervals===0;
@@ -31,7 +31,7 @@ export async function readManagerReconciliationFromProvenPool(db:ConnectionPool,
  const unavailable=(reason:ReconciliationReason='READ_UNAVAILABLE')=>({denied:false as const,report:emptyScopedManagerReport(reason)});
  if(!validReconciliationActor(actor,tenant))return {denied:true};
  if(getCurrentDbTarget()!=='local'||!expectedDb||!expectedLogin)return unavailable('LOCAL_IDENTITY_UNPROVEN');
- const started=Date.now();const tx=new sql.Transaction(db);let begun=false,bounded=false;let output:ManagerReconciliationResult=unavailable();
+ const started=Date.now();const tx=new sql.Transaction(db);let begun=false,bounded=false,sourceReadStarted=false;let output:ManagerReconciliationResult=unavailable();
  try{
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);begun=true;
   const timeout=await tx.request().query<{LockTimeout:number}>('SELECT @@LOCK_TIMEOUT AS LockTimeout');
@@ -56,12 +56,12 @@ export async function readManagerReconciliationFromProvenPool(db:ConnectionPool,
       WHERE a.UserID=@user AND a.IsActive=1 AND a.CanViewReports=1 AND a.ValidFrom<=@at AND (a.ValidTo IS NULL OR a.ValidTo>@at)
        AND b.IsActive=1 AND b.BranchID IN(1,3))=2 THEN 1 ELSE 0 END Allowed`);
   if(grant.recordset.length!==1||grant.recordset[0].Allowed!==1){output={denied:true};}
-  else if(Date.now()-started<=MAX_MS)output={denied:false,report:fixedAggregate(await readScopedClaimsReconciliationInTx(tx,tenant,started+MAX_MS))};
- }catch(error){output=unavailable(reconciliationFailureReason(error,started+MAX_MS));}
+  else if(Date.now()-started<=MAX_MS){sourceReadStarted=true;output={denied:false,report:fixedAggregate(await readScopedClaimsReconciliationInTx(tx,tenant,started+MAX_MS))};}
+ }catch(error){output=unavailable(sourceReadStarted?'SOURCE_EVIDENCE_UNPROVEN':reconciliationFailureReason(error,started+MAX_MS));}
  finally{
    if(bounded)try{await tx.request().batch('SET LOCK_TIMEOUT -1');const check=await tx.request().query<{LockTimeout:number}>('SELECT @@LOCK_TIMEOUT AS LockTimeout');if(check.recordset.length!==1||check.recordset[0].LockTimeout!==-1)output=unavailable('TRANSACTION_UNPROVEN');}catch{output=unavailable('TRANSACTION_UNPROVEN');}
    if(begun)try{await tx.rollback();}catch{output=unavailable('TRANSACTION_UNPROVEN');}
  }
  if(getCurrentDbTarget()!=='local')return unavailable('LOCAL_IDENTITY_UNPROVEN');
- return Date.now()-started<=MAX_MS?output:unavailable('BUDGET_EXCEEDED');
+ return Date.now()-started<=MAX_MS?output:unavailable(sourceReadStarted?'SOURCE_EVIDENCE_UNPROVEN':'BUDGET_EXCEEDED');
 }
