@@ -2,7 +2,7 @@ import sql from 'mssql';
 import assert from 'node:assert/strict';
 import { beforeAll, afterAll, describe, it, vi } from 'vitest';
 vi.mock('server-only',()=>({}));
-vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>db}));
+vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>db,allocateInvID:async()=>990001}));
 import { executeUnifiedEmployeeExpenseSqlDraft, UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '../unifiedEmployeeExpenseSqlDraft';
 import { executeUnifiedOrdinaryCreditRevisionDraft } from '../unifiedEmployeeOrdinaryCreditSqlDraft';
 import { readVersionedOrdinaryCreditEvidence } from '../unifiedEmployeeOrdinaryCreditEvidenceDraft';
@@ -15,6 +15,7 @@ import { executeUnifiedExpenseReversalDraft } from '../unifiedEmployeeExpenseRev
 import { executeUnifiedCarryoverDraft, executeUnifiedCarryoverReversalDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
 import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
+import {postLegacyCapturedIncomeReturnDraft} from '@/apps/treasury/internal/reverseLegacyCapturedIncomeDraft';
 import {executeUnifiedCashCreditReversalDraft} from '../unifiedEmployeeCashCreditReversalDraft';
 import {readUnifiedPartnerProjectionProofDraft} from '../unifiedPartnerReportProofDraft';
 import {projectUnifiedPartnerBucketsDraft} from '../unifiedPartnerProjectionMapperDraft';
@@ -820,6 +821,7 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
  });
 
  it('linked cash credit compensation retires funding and tip exactly once, restores debt, never adds employee debit',async()=>{
+   await query("ALTER TABLE dbo.TblCashMove ADD invTime nvarchar(50) NULL,ClientID int NULL,Notes nvarchar(max) NULL");
    const linked=await query("SELECT ID,EmpID FROM dbo.TblCashMove WHERE EmpID=44 AND inOut=N'in' UNION ALL SELECT c.ID,c.EmpID FROM dbo.TblCashMove c JOIN dbo.TblEmpLedgerEntry l ON l.CashMoveID=c.ID WHERE c.EmpID=40 AND l.EntryReason=N'tip'");
    assert.equal(linked.recordset.length,2);
    async function inTx<T>(fn:(tx:sql.Transaction)=>Promise<T>){const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);try{const r=await fn(tx);await tx.commit();return r;}catch(e){try{await tx.rollback()}catch{}throw e;}}
@@ -827,6 +829,7 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
     const before=await totals();
     const input={tenantId:tenant,branchId:3,cashMoveId:Number(row.ID),actorUserId:7,idempotencyKey:'fixture-credit-return:'+row.ID,reason:'fixture exact income reversal',authorize:async()=>{},verifyOperationalContext:async()=>{}};
     const result=await inTx(tx=>executeUnifiedCashCreditReversalDraft(tx,{...input,postCanonicalReverse:async()=>{
+     if(Number(row.EmpID)===40)return postLegacyCapturedIncomeReturnDraft(tx,input);
      const e=await new sql.Request(tx).input('cash',sql.Int,row.ID).query(`
        INSERT dbo.TblCashMove(BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,GrandTolal,invDate,invType,inOut,invID,ReversalOfCashMoveId)
        SELECT BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,-GrandTolal,invDate,invType,inOut,invID+30000,ID FROM dbo.TblCashMove WHERE ID=@cash;

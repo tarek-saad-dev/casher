@@ -172,6 +172,7 @@ export async function executeEmployeeFunding(params: {
   try {
     const expenseScope=()=>({tenantId,branchId:params.branchId,employeeId:params.empId,payrollMonth:payrollMonthFromWorkDate(params.date)});
     if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+      if(!Number.isSafeInteger(params.businessDayId)||!params.businessDayId||params.businessDayId<=0)throw Error('تسجيل مصدر الموظف يتطلب يوم عمل مثبت');
       const {lockUnifiedExpenseCreditScope}=await import('@/lib/reports/unifiedEmployeeExpenseCreditDraft');
       await lockUnifiedExpenseCreditScope(transaction,expenseScope());
     }

@@ -215,36 +215,43 @@ export async function deleteIncome(
       WHERE TenantId = @tenantId AND CashMoveId = @cashMoveId AND Kind <> 'reverse'
     `);
 
-  if (owned.recordset.length > 0) {
-    const ports = await buildTreasuryWritePorts(actor);
-    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
-      const {executeUnifiedCashCreditReversalDraft}=await import('@/lib/reports/unifiedEmployeeCashCreditReversalDraft');
-      const idempotencyKey=options.idempotencyKey??`income.reverse:${id}`;
-      const linked=await executeUnifiedCashCreditReversalDraft(transaction,{
-       tenantId,branchId:Number(existing.BranchID),cashMoveId:id,actorUserId:options.userId,idempotencyKey,reason:'delete',
-       authorize:async()=>{
+
+  const original=existing;
+  const registryOwned=owned.recordset.length>0;
+  if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+    const ports=await buildTreasuryWritePorts(actor);
+    const {executeUnifiedCashCreditReversalDraft}=await import('@/lib/reports/unifiedEmployeeCashCreditReversalDraft');
+    const idempotencyKey=options.idempotencyKey??`income.reverse:${id}`;
+    const linked=await executeUnifiedCashCreditReversalDraft(transaction,{
+      tenantId,branchId:Number(original.BranchID),cashMoveId:id,actorUserId:options.userId,idempotencyKey,reason:'delete',
+      authorize:async()=>{
         const {loadCashMoveOwnership,authorizeFinancialMutation}=await import('@/lib/branch/financialOwnership');
         const current=await loadCashMoveOwnership(id,transaction);
-        if(!current||current.branchId!==Number(existing.BranchID)||!(await authorizeFinancialMutation(options.userId,current)).ok)
-          throw Error('صلاحية تصحيح الإيراد غير متاحة');
-       },
-       verifyOperationalContext:async()=>{
-        const c=await ports.calendar.resolveFinancialWriteContext(transaction,ports.actor,{locationId:Number(existing.BranchID)});
-        const date=existing.invDate instanceof Date?existing.invDate.toISOString().slice(0,10):String(existing.invDate).slice(0,10);
-        if(c.scope!=='SHIFT'||c.businessDayId!==existing.BusinessDayID||c.shiftInstanceId!==existing.ShiftMoveID||c.businessDate!==date)
-          throw Object.assign(new Error('تصحيح تمويل الموظف يتطلب نفس اليوم والوردية المفتوحة'),{statusCode:409});
-       },
-       postCanonicalReverse:()=>reverseTreasuryOwnedMovement(transaction,ports,{cashMoveId:id,idempotencyKey,reason:'delete',unifiedEvidenceHandled:true}),
-      });
-      if(linked)return {deleted:true,ledgerDeletedCount:linked.ledgerVoidedCount};
-    }
-    if(!wasLive)throw Error('تعذر إثبات طلب عكس الإيراد السابق');
-    const reversed = await reverseTreasuryOwnedMovement(transaction, ports, {
-      cashMoveId: id,
-      idempotencyKey: options.idempotencyKey ?? `income.reverse:${id}`,
-      reason: 'delete',
+        if(!current||current.branchId!==Number(original.BranchID)||!(await authorizeFinancialMutation(options.userId,current)).ok)throw Error('صلاحية تصحيح الإيراد غير متاحة');
+      },
+      verifyOperationalContext:async()=>{
+        const c=await ports.calendar.resolveFinancialWriteContext(transaction,ports.actor,{locationId:Number(original.BranchID)});
+        const date=original.invDate instanceof Date?original.invDate.toISOString().slice(0,10):String(original.invDate).slice(0,10);
+        // Existing direct employee funding/tip intentionally has no shift.
+        // Preserve it only for same open day; never invent an original shift.
+        const exactShift=original.ShiftMoveID==null&&!registryOwned||(c.scope==='SHIFT'&&c.shiftInstanceId===original.ShiftMoveID);
+        if(!exactShift||c.businessDayId!==original.BusinessDayID||c.businessDate!==date)throw Object.assign(new Error('تصحيح تمويل الموظف يتطلب نفس اليوم والوردية التي نشأت فيها الحركة'),{statusCode:409});
+      },
+      postCanonicalReverse:async()=>{
+        if(registryOwned)return reverseTreasuryOwnedMovement(transaction,ports,{cashMoveId:id,idempotencyKey,reason:'delete',unifiedEvidenceHandled:true});
+        const {postLegacyCapturedIncomeReturnDraft}=await import('@/apps/treasury/internal/reverseLegacyCapturedIncomeDraft');
+        return postLegacyCapturedIncomeReturnDraft(transaction,{tenantId,branchId:Number(original.BranchID),cashMoveId:id,actorUserId:options.userId,idempotencyKey,reason:'delete'});
+      },
     });
-    return { deleted: true, ledgerDeletedCount: reversed.ledgerVoidedCount };
+    if(linked)return {deleted:true,ledgerDeletedCount:linked.ledgerVoidedCount};
+    const unknown=await new sql.Request(transaction).input('cash',sql.Int,id).query(`SELECT TOP(1) ID FROM dbo.TblEmpLedgerEntry WITH(UPDLOCK,HOLDLOCK) WHERE (CashMoveID=@cash OR(RefType=N'TblCashMove' AND RefID=@cash)) AND EntryReason IN(N'employee_funding',N'tip',N'advance_repayment')`);
+    if(unknown.recordset.length)throw Object.assign(new Error('يحتاج مراجعة: الإيراد مرتبط بموظف بدون مصدر تصحيح مثبت'),{statusCode:409});
+  }
+  if(registryOwned){
+    if(!wasLive)throw Error('تعذر إثبات طلب عكس الإيراد السابق');
+    const ports=await buildTreasuryWritePorts(actor);
+    const reversed=await reverseTreasuryOwnedMovement(transaction,ports,{cashMoveId:id,idempotencyKey:options.idempotencyKey??`income.reverse:${id}`,reason:'delete'});
+    return{deleted:true,ledgerDeletedCount:reversed.ledgerVoidedCount};
   }
 
   if(!wasLive)throw Error('تعذر إثبات طلب عكس الإيراد السابق');
