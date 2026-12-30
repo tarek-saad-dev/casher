@@ -1,5 +1,4 @@
 import 'server-only';
-import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { readProductWithdrawalPurpose } from '@/lib/services/productTargetWithdrawalPurpose';
 import { getPool, sql } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -23,16 +22,12 @@ export async function assertProductCarryoverPurposeClear(tx:sql.Transaction,p:{t
       throw new MonthCarryoverError('شهر '+month+' يتضمن مستحق أو تسوية تارجت المنتجات لم تُقفل؛ يلزم ترحيل منتجات مستقل قبل تنفيذ الترحيل العادي.');
   }
 }
-/** With reviewed typed rollover enabled, ordinary withdrawal capacity excludes
- * the funded product claim instead of blocking an unrelated ordinary balance. */
-export async function ordinaryMonthCarryoverCapacity(tx:sql.Transaction,p:{tenantId:string;userId:number;empId:number;branchId:number;sourceMonth:string;destinationMonth:string}){
- if(!productTargetFeatureScope({tenantId:p.tenantId,branchId:p.branchId})||process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED!=='true'){
-  await assertProductCarryoverPurposeClear(tx,{...p,months:[p.sourceMonth,p.destinationMonth]});
-  return null;
- }
- const current=await readProductWithdrawalPurpose(tx,{tenantId:p.tenantId,actorUserId:p.userId,branchId:p.branchId},p.empId,p.sourceMonth,true);
- if(!current.available)throw new MonthCarryoverError('تعذر إثبات فصل تارجت المنتجات');
- return current.capacity.ordinaryCapacityMinor/100;
+/** Carryover limit: none beyond the balance itself.
+ */
+export async function ordinaryMonthCarryoverCapacity(_tx:sql.Transaction,_p:{tenantId:string;userId:number;empId:number;branchId:number;sourceMonth:string;destinationMonth:string}):Promise<number|null>{
+ // Product target is part of the employee's one balance (owner 2026-12-30):
+ // the whole balance carries over, no separate product carryover required.
+ return null;
 }
 export type MonthCarryoverCommand = {
   tenantId:string; userId:number; empId:number; branchId:number;

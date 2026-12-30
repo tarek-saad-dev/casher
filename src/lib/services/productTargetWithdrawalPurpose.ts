@@ -82,11 +82,10 @@ export async function readProductWithdrawalPurpose(tx:Transaction,scope:ProductT
 export type EmployeeWithdrawalPurpose={kind:'ordinary'}|{kind:'product';creditPostingId:number;requestId:string};
 export async function authorizeEmployeeWithdrawalPurpose(tx:Transaction,scope:ProductTargetScope,empId:number,month:string,amountMinor:number,purpose:EmployeeWithdrawalPurpose){
   if(!Number.isSafeInteger(amountMinor)||amountMinor<=0)return invalid('Invalid withdrawal amount');
+  // Product target is part of the employee's one balance (owner 2026-12-30), so an
+  // ordinary withdrawal is never split against product-target money.
+  if(purpose.kind==='ordinary')return;
   const current=await readProductWithdrawalPurpose(tx,scope,empId,month);
-  if(purpose.kind==='ordinary'){
-    if(current.available&&current.capacity.outstandingMinor>0&&amountMinor>current.capacity.ordinaryCapacityMinor)return invalid('المبلغ يتجاوز الرصيد العادي المتاح؛ اختار صرف تارجت المنتجات بشكل مستقل.');
-    return;
-  }
   if(process.env.PRODUCT_TARGET_LEDGER_ENABLED!=='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED!=='true')return invalid('صرف تارجت المنتجات غير مفعل');
   if(!current.available||!uuid(purpose.requestId)||!positiveId(purpose.creditPostingId))return invalid('اختيار تارجت المنتجات غير مؤكد');
   const option=current.options.find(p=>p.postingId===purpose.creditPostingId);

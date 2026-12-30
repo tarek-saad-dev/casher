@@ -5,7 +5,6 @@ import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
 import { getMonthDateRange, roundMoney } from '@/lib/reportMonthUtils';
 import { ensureEmployeeAdvanceMapping } from '@/lib/hr/employee-hr-advance';
 import { assertEmployeeExpenseAllowed, EmployeeExpensePolicyError } from '@/lib/hr/employeeExpensePolicy';
-import { assertNoUntypedProductObligation } from '@/lib/services/productPayoutCashMutationGuard';
 import { resolveLegacyBranchTenantId } from '@/platform/masterData/tenantScope';
 import {
   EmployeeLedgerDualWriteError,
@@ -279,7 +278,6 @@ export async function executeEmployeeDuesSettlement(params: {
     }
 
     await assertEmployeeExpenseAllowed(transaction,tenantId,params.empId);
-    await assertNoUntypedProductObligation(transaction,{tenantId,branchId:params.branchId,employeeId:params.empId,payrollMonth:params.payrollMonth});
     const previousMonthlyBalance = await getEmployeeMonthlyBranchBalance(
       params.empId,
       params.branchId,

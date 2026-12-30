@@ -1,5 +1,4 @@
 'use client';
-import { employeeBalanceWithProductTarget } from '@/lib/hr/productTargetLedgerRead';
 
 import { useSession } from '@/hooks/useSession';
 
@@ -719,7 +718,7 @@ export default function EmployeeLedgerPanel() {
 
       {summary?.productTarget && <p className="text-sm text-muted-foreground">
         {summary.productTarget.available
-          ? 'تارجت المنتجات الموثّق منفصل عن الراتب والتارجت العادي. الرصيد بعده للعرض فقط، مش حد الصرف ولا من مصروفات الشركاء.'
+          ? 'تارجت المنتجات بيتضاف لرصيد الموظف أوتوماتيك، وأي سلفة أو مصروف عليه بيتخصم من نفس الرصيد. عمود «تارجت منتجات» بيوضح جزء الرصيد اللي جه من المنتجات.'
           : 'تارجت المنتجات غير متاح أو لم يكتمل توثيقه؛ مش معروض كصفر.'}
       </p>}
 
@@ -759,11 +758,6 @@ export default function EmployeeLedgerPanel() {
               {summaryRows.map((row) => {
                 const selected = empId === String(row.empId);
                 const overall = row.overallBalance ?? row.balance;
-                const projection=summary?.productTarget;
-                const finalBalance=projection?.available && tableBranches.length>0 &&
-                  tableBranches.every(b=>projection.authorizedBranchIds.includes(b.branchId))
-                  ? employeeBalanceWithProductTarget(overall,tableBranches.reduce((amount,b)=>amount+(projection.netMinorByEmployeeBranch[row.empId+':'+b.branchId]??0),0))
-                  : undefined;
                 const rowSpan = Math.max(tableBranches.length, 1);
                 return tableBranches.map((tb, idx) => {
                   const code = tb.branchCode;
@@ -836,10 +830,6 @@ export default function EmployeeLedgerPanel() {
                       <td role="cell" data-label="تسويات / ترحيل" className={cn("px-4 py-2.5 font-mono",balanceTone(br.settlementNet))}>{fmt(br.settlementNet)}</td>
                       <td role="cell" data-label="رصيد الفرع" className={cn('px-4 py-2.5 font-mono font-bold', balanceTone(br.balance))}>
                         {fmt(br.balance)}
-                        {summary?.productTarget?.available && summary.productTarget.authorizedBranchIds.includes(br.branchId) && (() => {
-                          const amount=employeeBalanceWithProductTarget(br.balance,summary.productTarget.netMinorByEmployeeBranch[row.empId+':'+br.branchId] ?? 0);
-                          return amount!==undefined ? <div className="text-xs font-normal">بعد تارجت المنتجات: {fmt(amount)}</div> : null;
-                        })()}
                       </td>
                       {idx === 0 && (
                         <td role="cell" data-label="الرصيد الإجمالي" data-full="true"
@@ -850,7 +840,6 @@ export default function EmployeeLedgerPanel() {
                           )}
                         >
                           {fmt(overall)}
-                          {finalBalance!==undefined && <div className="text-xs font-normal">بعد تارجت المنتجات: {fmt(finalBalance)}</div>}
                         </td>
                       )}
                       <td role="cell" data-label="إجراء" data-full="actions" className="px-4 py-3 align-middle">
