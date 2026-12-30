@@ -105,7 +105,8 @@ export async function POST(req: NextRequest) {
       const {gate,blocked}=gatePublicBookingRoute(req,'create');
       if(blocked)return blocked;
       const tenancy=await requirePublicBookingRouteTenancy(req,gate,{branchCode});
-      if(!tenancy||tenancy.tenantId.toLowerCase()!==ctx.tenantId.toLowerCase())return finalizePublicBookingError(req,gate,'BRANCH_NOT_FOUND');
+      if(tenancy instanceof NextResponse)return tenancy;
+      if(tenancy.tenantId.toLowerCase()!==ctx.tenantId.toLowerCase())return finalizePublicBookingError(req,gate,'BRANCH_NOT_FOUND');
       const {validateHoldAgainstBookingPolicy}=await import('@/lib/booking/claims/holdPolicyValidation');
       try{await validateHoldAgainstBookingPolicy({empId,branchId:ctx.branchId,businessDate,startAt,endAt,includeBusyCheck:true,requireEnforcement:true});}
       catch{return finalizePublicBookingError(req,gate,'HOLD_CONFLICT');}
