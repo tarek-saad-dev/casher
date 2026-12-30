@@ -725,6 +725,11 @@ export async function cancelPublicBooking(
     }
 
     if (member) await assertMemberCancellationAdmission(transaction, member, row.BookingID, code);
+    const {resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    const binding={tenantId:input.tenantId??null,branchId:Number(row.BranchID),empId:Number(row.AssignedEmpID)};
+    const scopedMode=await resolveCutScopedClaimModeInTx(transaction,binding);
+    if(scopedMode==='cut_enforce')await assertExactScopedBookingClaimsInTx(transaction,{...binding,bookingId:row.BookingID,
+      startAt:new Date(row.AbsoluteStartUtc??NaN),endAt:new Date(row.AbsoluteEndUtc??NaN)});
 
     // Payment / deposit — no public payment columns in create path; InvoiceID stubbed null.
     if (row.InvoiceID != null) {
@@ -882,7 +887,7 @@ export async function cancelPublicBooking(
         claimTxFromBookingTransaction,
         enforceReleaseBookingInTx,
       } = await import('@/lib/booking/claims/slotClaimIntegration');
-      if (member) {
+      if (member || scopedMode==='cut_enforce') {
         const { txReleaseBookingClaims } = await import('@/lib/booking/claims/slotClaimOps');
         await txReleaseBookingClaims(claimTxFromBookingTransaction(transaction), row.BookingID);
       } else {
@@ -904,7 +909,7 @@ export async function cancelPublicBooking(
       const { shadowReleaseBooking } = await import(
         '@/lib/booking/claims/slotClaimIntegration'
       );
-      if (!member) await shadowReleaseBooking(row.BookingID);
+      if (!member && scopedMode!=='cut_enforce') await shadowReleaseBooking(row.BookingID);
     } catch {
       /* shadow-safe */
     }

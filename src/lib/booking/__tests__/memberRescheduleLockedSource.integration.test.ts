@@ -892,4 +892,13 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     });
   });
 
+  it('server hold capabilities have canonical cryptographic entropy and exact digest, never accept malformed input',async()=>{
+    const api=await import('../claims/cutScopedClaimsPolicy');
+    const a=api.mintScopedHolderCapability(),b=api.mintScopedHolderCapability();
+    expect(a.proof).not.toBe(b.proof);expect(a.proof).toHaveLength(43);expect(a.holderDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(api.scopedHolderDigest(a.proof)).toBe(a.holderDigest);
+    expect(api.scopedHolderDigest(b.proof)).not.toBe(a.holderDigest);
+    expect(()=>api.scopedHolderDigest('a'.repeat(42))).toThrow('SCOPED_CLAIMS_UNPROVEN');
+  });
+
 });

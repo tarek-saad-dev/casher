@@ -263,6 +263,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === 'cancel-booking') {
+    const {cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutScopedClaimsRequested(branch.tenantId))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
     const bookingId = Number(body.bookingId);
     const contact = await loadBookingCustomerContact(bookingId);
     if (!contact) {
