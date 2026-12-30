@@ -20,6 +20,7 @@ import {
 import { requireBranchOperationAccess, isActiveBranchContext } from "@/lib/branch/context";
 import { bookingQueueNotFoundResponse } from "@/lib/branch/bookingQueueOwnership";
 import { userCanManageOpsBranchRecord } from "@/lib/branch/opsWriteBranch";
+import {readStoredArrivalInterval} from '@/lib/booking/arrivalDuration';
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
@@ -131,6 +132,17 @@ export async function POST(req: NextRequest, { params }: Ctx) {
 
     const db = await getPool();
 
+    // Explicit installed metadata only; no schema repair in this route.
+    const canonicalMetadata=await db.request().query(`
+      SELECT CASE WHEN COL_LENGTH(N'dbo.Bookings',N'AbsoluteStartUtc') IS NOT NULL
+        AND COL_LENGTH(N'dbo.Bookings',N'AbsoluteEndUtc') IS NOT NULL
+        AND COL_LENGTH(N'dbo.Bookings',N'PublicWorkDate') IS NOT NULL
+        AND COL_LENGTH(N'dbo.Bookings',N'PublicDayOffset') IS NOT NULL THEN 1 ELSE 0 END AS Ready
+    `);
+    const hasCanonical=canonicalMetadata.recordset[0]?.Ready===1;
+    const canonicalProjection=hasCanonical
+      ? 'b.AbsoluteStartUtc,b.AbsoluteEndUtc,b.PublicWorkDate,b.PublicDayOffset,'
+      : 'CAST(NULL AS DATETIME2) AS AbsoluteStartUtc,CAST(NULL AS DATETIME2) AS AbsoluteEndUtc,CAST(NULL AS DATE) AS PublicWorkDate,CAST(NULL AS TINYINT) AS PublicDayOffset,';
     // 1. Load booking details
     const bookingRes = await db
       .request()
@@ -143,6 +155,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           b.BookingDate,
           b.StartTime,
           b.EndTime,
+          ${canonicalProjection}
           b.Status,
           b.Notes AS BookingNotes,
           b.BranchID,
@@ -268,8 +281,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     });
 
     // Build Cairo-local DateTimes for start and end
-    const bookingStart = startHHMM ? buildSalonDateTime(bookingDateStr, startHHMM) : null;
-    const bookingEnd   = endHHMM   ? buildSalonDateTime(bookingDateStr, endHHMM)   : null;
+    const initialInterval=readStoredArrivalInterval(booking);
+    const bookingStart = initialInterval?new Date(initialInterval.startMs):startHHMM ? buildSalonDateTime(bookingDateStr, startHHMM) : null;
+    const bookingEnd = initialInterval?new Date(initialInterval.endMs):endHHMM ? buildSalonDateTime(bookingDateStr, endHHMM) : null;
 
     console.log('[arrive] computed datetime', {
       computedEstStart: bookingStart?.toISOString() ?? null,
@@ -297,9 +311,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     if (booking.AssignedEmpID) {
       const defaultDur = await getDefaultDuration(db);
 
-      const bookingDuration = (bookingEnd && bookingStart)
+      const bookingDuration = initialInterval?.durationMinutes ?? ((bookingEnd && bookingStart)
         ? Math.max(1, Math.round((bookingEnd.getTime() - bookingStart.getTime()) / 60000))
-        : defaultDur;
+        : defaultDur);
 
       // Build timeline for the barber on the booking's date (filter stale queue tickets)
       const qIvs = await buildQueueIntervals(
@@ -354,6 +368,37 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     let ticketNumber: number;
 
     try {
+      // Booking identity and persisted interval are re-read inside the same
+      // serializable transaction before any queue insert. Scope and status drift
+      // fail closed; a competing arrival serializes on the booking row.
+      const lockedResult=await transaction.request()
+        .input('bid',sql.Int,bookingId).input('branchId',sql.Int,Number(booking.BranchID))
+        .input('tenantId',sql.UniqueIdentifier,branch.tenantId)
+        .query(`
+          SELECT b.BookingID,b.BranchID,b.ClientID,b.AssignedEmpID,b.BookingDate,b.StartTime,b.EndTime,
+                 ${canonicalProjection} b.Status
+          FROM dbo.Bookings b WITH (UPDLOCK,HOLDLOCK)
+          WHERE b.BookingID=@bid AND b.BranchID=@branchId
+            AND EXISTS(SELECT 1 FROM dbo.Location l WITH(HOLDLOCK) WHERE l.LegacyBranchId=b.BranchID AND l.TenantId=@tenantId AND l.Status=N'active')
+            AND (SELECT COUNT(*) FROM dbo.Location l WITH(HOLDLOCK) WHERE l.LegacyBranchId=b.BranchID AND l.Status=N'active')=1
+        `);
+      const locked=lockedResult.recordset[0];
+      const same=(a:unknown,b:unknown)=>a instanceof Date&&b instanceof Date?a.getTime()===b.getTime():a===b;
+      const unchanged=['BookingID','BranchID','ClientID','AssignedEmpID','BookingDate','StartTime','EndTime','Status','AbsoluteStartUtc','AbsoluteEndUtc','PublicWorkDate','PublicDayOffset'].every(k=>same(locked?.[k],booking[k]));
+      if(lockedResult.recordset.length!==1||!locked||!unchanged||!validStatuses.includes(locked.Status)){
+        await transaction.rollback();
+        return NextResponse.json({error:'الحجز اتغير، راجع بياناته وحاول تاني'}, {status:409});
+      }
+      const lockedInterval=readStoredArrivalInterval(locked);
+      const duplicate=await transaction.request().input('bid',sql.Int,bookingId).query(`
+        SELECT TOP 1 QueueTicketID FROM dbo.QueueTickets WITH(UPDLOCK,HOLDLOCK)
+        WHERE BookingID=@bid AND Status NOT IN ('cancelled','skipped','done')
+      `);
+      if(duplicate.recordset.length){
+        await transaction.rollback();
+        return NextResponse.json({error:'تم استقبال صاحب الحجز مسبقاً'},{status:409});
+      }
+
       // Generate ticket number — scoped to (BranchID, QueueDate) of the booking's branch
       const ticketBranchId = Number(booking.BranchID);
       const numRes = await transaction
@@ -372,8 +417,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       // Check for estimate columns
       const colCheck = await transaction.request().query(`
         SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_NAME = 'QueueTickets'
-          AND COLUMN_NAME IN ('EstimatedStartTime','EstimatedWaitMinutes','WaitingCountAtCreation','BranchID')
+        WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME = 'QueueTickets'
+          AND COLUMN_NAME IN ('EstimatedStartTime','EstimatedWaitMinutes','WaitingCountAtCreation','BranchID','DurationMinutes')
       `);
       const existingCols = new Set(
         colCheck.recordset.map((r: { COLUMN_NAME: string }) => r.COLUMN_NAME)
@@ -383,6 +428,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const hasWait = existingCols.has("EstimatedWaitMinutes");
       const hasWCount = existingCols.has("WaitingCountAtCreation");
       const hasBranchID = existingCols.has("BranchID");
+      const hasDuration=existingCols.has('DurationMinutes');
 
       // Count waiting tickets before this one
       const waitingCountRes = await transaction
@@ -407,6 +453,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
            ${hasEst ? ", EstimatedStartTime" : ""}
            ${hasWait ? ", EstimatedWaitMinutes" : ""}
            ${hasWCount ? ", WaitingCountAtCreation" : ""}
+           ${hasDuration ? ', DurationMinutes' : ''}
            ${hasBranchID ? ", BranchID" : ""})
         OUTPUT INSERTED.QueueTicketID
         VALUES
@@ -415,6 +462,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
            ${hasEst ? ", @estStart" : ""}
            ${hasWait ? ", @estWait" : ""}
            ${hasWCount ? ", @waitCount" : ""}
+           ${hasDuration ? ', @durationMinutes' : ''}
            ${hasBranchID ? ", @branchId" : ""})
       `;
 
@@ -440,6 +488,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         insReq.input("waitCount", sql.Int, waitingCountAtCreation);
       if (hasBranchID)
         insReq.input("branchId", sql.Int, ticketBranchId);
+      // Unknown legacy timing stays NULL. The strict member move engine rejects
+      // active unknown durations; never substitute the estimate/default value.
+      if(hasDuration)insReq.input('durationMinutes',sql.Int,lockedInterval?.durationMinutes??null);
 
       const insertRes = await insReq.query(insertSql);
       newTicketId = insertRes.recordset[0].QueueTicketID;
