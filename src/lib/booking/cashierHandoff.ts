@@ -535,7 +535,9 @@ export async function markHandoffCharged(input: {
 }): Promise<boolean> {
   if (!Number.isSafeInteger(input.handoffId) || input.handoffId <= 0 ||
       !Number.isSafeInteger(input.invId) || input.invId <= 0) return false;
-  await ensureBookingCashierHandoffTable();
+  const scope=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  const scopeConfigured=scope.cutScopedClaimsModeConfigured();
+  if(!scopeConfigured)await ensureBookingCashierHandoffTable();
   const pool = await getPool();
   const tx = pool.transaction();
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -558,10 +560,54 @@ export async function markHandoffCharged(input: {
           PayloadJson:string;ClientID:number|null;BookingStatus:string;ConvertedInvID:number|null }
       | undefined;
     if (!row) { await tx.rollback(); return false; }
+    let scoped=false,scopedClaimCount=0,scopedConverted=false;
+    let scopedClaims:ReturnType<typeof import('./claims/BookingSlotClaimSqlStore').bindBookingSlotClaimTx>|null=null;
+    const invType=input.invType||'مبيعات';
+    if(scopeConfigured){
+      const proof=await tx.request().input('id',sql.Int,row.BookingID).input('handoff',sql.Int,input.handoffId).query<{
+        BranchID:number;AssignedEmpID:number;HandoffEmpID:number;TenantId:string;Status:string;ConvertedInvID:number|null;ConvertedInvType:string|null;
+        AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;QueueTicketID:number|null;
+      }>(`SELECT b.BranchID,b.AssignedEmpID,h.EmpID HandoffEmpID,c.TenantId,b.Status,b.ConvertedInvID,b.ConvertedInvType,
+          b.AbsoluteStartUtc,b.AbsoluteEndUtc,b.QueueTicketID
+          FROM dbo.Bookings b WITH(UPDLOCK,HOLDLOCK) JOIN dbo.TblClient c WITH(HOLDLOCK) ON c.ClientID=b.ClientID
+          JOIN dbo.TblBookingCashierHandoff h WITH(UPDLOCK,HOLDLOCK) ON h.BookingID=b.BookingID
+          WHERE b.BookingID=@id AND h.HandoffID=@handoff`);
+      const s=proof.recordset[0];if(proof.recordset.length!==1||!s){await tx.rollback();return false;}
+      const binding={tenantId:input.tenantId,branchId:s.BranchID,empId:s.AssignedEmpID};
+      scoped=await scope.resolveCutScopedClaimModeInTx(tx,binding)==='cut_enforce';
+      if(scoped){
+        if(s.BranchID!==input.branchId||s.HandoffEmpID!==s.AssignedEmpID||String(s.TenantId).toLowerCase()!==input.tenantId.toLowerCase()||
+          !s.AbsoluteStartUtc||!s.AbsoluteEndUtc||!invType||invType.length>20){await tx.rollback();return false;}
+        const invoiceIdentity=await tx.request().input('inv',sql.Int,input.invId).input('type',sql.NVarChar(20),invType)
+          .query<{BranchID:number;ClientID:number}>(`SELECT BranchID,ClientID FROM dbo.TblinvServHead WITH(UPDLOCK,HOLDLOCK) WHERE invID=@inv AND invType=@type`);
+        if(invoiceIdentity.recordset.length!==1||invoiceIdentity.recordset[0].BranchID!==s.BranchID||
+          invoiceIdentity.recordset[0].ClientID!==row.ClientID){await tx.rollback();return false;}
+        const {bindBookingSlotClaimTx}=await import('./claims/BookingSlotClaimSqlStore');
+        scopedClaims=bindBookingSlotClaimTx(tx);scopedClaimCount=(await scopedClaims.listByBookingId(row.BookingID)).length;
+        scopedConverted=s.ConvertedInvID===input.invId&&s.ConvertedInvType===invType&&s.Status==='completed';
+        if(scopedConverted){
+          if(scopedClaimCount!==0){await tx.rollback();return false;}
+        }else{
+          if(s.ConvertedInvID!==null||s.ConvertedInvType!==null||row.Status==='charged'){await tx.rollback();return false;}
+          if(s.Status==='completed'){
+            // Service can finish before the cashier posts. Only exact linked terminal queue evidence permits a missing claim.
+            const done=await tx.request().input('id',sql.Int,s.QueueTicketID).input('booking',sql.Int,row.BookingID)
+              .query<{BranchID:number;EmpID:number;ClientID:number;ServiceStartedAt:Date;ServiceEndedAt:Date}>(`
+               SELECT BranchID,EmpID,ClientID,ServiceStartedAt,ServiceEndedAt FROM dbo.QueueTickets WITH(UPDLOCK,HOLDLOCK)
+               WHERE QueueTicketID=@id AND BookingID=@booking AND Status=N'done'`);
+            const q=done.recordset[0];if(scopedClaimCount!==0||done.recordset.length!==1||!q||q.BranchID!==s.BranchID||q.EmpID!==s.AssignedEmpID||q.ClientID!==row.ClientID||
+             !q.ServiceStartedAt||!q.ServiceEndedAt||new Date(q.ServiceEndedAt)<new Date(q.ServiceStartedAt)){await tx.rollback();return false;}
+          }else{
+            if(!['confirmed','pending','rescheduled','arrived','queued','in_service'].includes(s.Status)){await tx.rollback();return false;}
+            await scope.assertExactScopedBookingClaimsInTx(tx,{...binding,bookingId:row.BookingID,startAt:new Date(s.AbsoluteStartUtc),endAt:new Date(s.AbsoluteEndUtc)});
+          }
+        }
+      }
+    }
 
     // Repair retries must never create another sale, and a different invoice
     // cannot take over a handoff already charged to another invoice.
-    if (row.Status === 'charged') {
+    if (!scoped && row.Status === 'charged') {
       const same = row.ChargedInvID === input.invId &&
         row.ConvertedInvID === input.invId;
       await tx.rollback();
@@ -576,7 +622,7 @@ export async function markHandoffCharged(input: {
 
     // Verify that the invoice is real, paid, belongs to the same
     // branch/tenant, and still belongs to this appointment customer.
-    const invType = input.invType || 'مبيعات';
+
     const invoice = await new sql.Request(tx)
       .input('invId', sql.Int, input.invId)
       .input('invType', sql.NVarChar(50), invType)
@@ -591,6 +637,7 @@ export async function markHandoffCharged(input: {
         "WHERE h.invID=@invId AND h.invType=@invType AND h.BranchID=@branchId " +
         "AND l.TenantId=TRY_CONVERT(UNIQUEIDENTIFIER,@tenantId)"
       );
+    if(scoped&&invoice.recordset.length!==1){await tx.rollback();return false;}
     const paid = invoice.recordset[0] as
       | { invID:number;ClientID:number|null;GrandTotal:number;PayDue:number;Paid:number;Notes2:string|null }
       | undefined;
@@ -642,6 +689,10 @@ export async function markHandoffCharged(input: {
       return false;
     }
 
+    if(scoped&&row.Status==='charged'){
+      const exact=scopedConverted&&row.ChargedInvID===input.invId;
+      await tx.rollback();return exact;
+    }
     const charged = await new sql.Request(tx)
       .input('handoffId', sql.Int, input.handoffId)
       .input('invId', sql.Int, input.invId)
@@ -664,6 +715,7 @@ export async function markHandoffCharged(input: {
         "AND Status NOT IN (N'cancelled',N'no_show')"
       );
     if (booking.rowsAffected[0] !== 1) { await tx.rollback(); return false; }
+    if(scoped&&scopedClaims&&scopedClaimCount>0&&await scopedClaims.deleteByBookingId(row.BookingID)!==scopedClaimCount){await tx.rollback();return false;}
     await tx.commit();
     return true;
   } catch (err) {
