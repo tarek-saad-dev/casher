@@ -4,6 +4,7 @@ import { sql } from '@/lib/db';
 import { createHash } from 'node:crypto';
 import { createUnifiedExpenseDraft, type ImmutableExpenseReceipt } from './unifiedEmployeeExpenseDraftTransaction';
 import { type EmployeeExpenseScope, type ExpenseSourceSlice, type UnifiedExpenseIntent, type UnifiedExpensePlan } from './unifiedEmployeeExpenseAllocation';
+import {verifyInitialCreditDebt} from './unifiedEmployeeInitialCreditDebtDraft';
 import { readVersionedOrdinaryCreditEvidence, type OrdinaryCreditRevisionProof } from './unifiedEmployeeOrdinaryCreditEvidenceDraft';
 import { proveCrossBranchSettlementIncomingSource } from './unifiedEmployeeCrossBranchSettlementEvidenceDraft';
 import { proveCarryoverIncomingSource } from './unifiedEmployeeCarryoverEvidenceDraft';
@@ -49,7 +50,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
       String(row.RefType??'').startsWith('ProductTargetClaimRollover:'))))return fail('Retail claim lifecycle adapter is not ready');
   const r=await bind(tx,s).query(`
     SELECT TOP(1001) x.SourceSliceID,x.CreditLedgerEntryID,x.CreditMinor,x.OriginalSliceMinor,x.SourceKind,x.CostCenter,
-      x.OriginCreditEntryID,x.OriginBranchID,x.OriginPayrollMonth,x.ParentTransferLineID,
+      x.OriginCreditEntryID,x.OriginBranchID,x.OriginPayrollMonth,x.ParentTransferLineID,x.InitialBalanceBeforeMinor,x.InitialBalanceAfterMinor,x.InitialDebtAbsorbedMinor,
       c.ID AS LedgerCreditID,c.EntryDirection,c.EntryReason,c.IsVoided,c.Amount*100 AS ActualCreditMinor,
       COALESCE(a.Reduced,0)+COALESCE(d.Reduced,0) AS Reduced,COALESCE(a.Consumed,0) AS Consumed
     FROM dbo.EmployeeExpenseAllocationSource x WITH(UPDLOCK,HOLDLOCK)
@@ -91,7 +92,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     const legacyUnknown=(kind==='settlement'||kind==='carryover')&&center==='unknown';
     if(!revision&&((legacyUnknown||pairedCarryover||pairedSettlement)?row.EntryReason!=='settlement':(!directReasons.has(kind)&&kind!=='product_target')||row.EntryReason!==kind))
       return fail('Expense source ledger reason mismatch');
-    const reduced=exactInt(row.Reduced),consumed=exactInt(row.Consumed);
+    const reduced=exactInt(row.Reduced),consumed=exactInt(row.Consumed),initialDebt=verifyInitialCreditDebt({before:row.InitialBalanceBeforeMinor,after:row.InitialBalanceAfterMinor,debt:row.InitialDebtAbsorbedMinor,creditMinor:originalSliceMinor});
     if(reduced>originalSliceMinor||consumed>originalSliceMinor)return fail('Expense source consumption exceeds original slice');
     if(pairedCarryover){
       await proveCarryoverIncomingSource(tx,s,{sourceSliceId:id(row.SourceSliceID),sourceLedgerId:id(row.CreditLedgerEntryID),parentLineId:id(row.ParentTransferLineID),creditMinor,
@@ -107,8 +108,8 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     }
     sources.push({scope:s,sourceSliceId:id(row.SourceSliceID),creditEntryId:id(row.CreditLedgerEntryID),
       creditDirection:'credit',kind:kind as ExpenseSourceSlice['kind'],creditMinor,originalSliceMinor,
-      netCapacityMinor:revision?Math.max(0,originalSliceMinor-creditReduced-reduced):row.IsVoided?0:originalSliceMinor-reduced,consumedMinor:consumed,
-      ...(revision&&creditReduced>0?{creditAdjustmentDeficitMinor:Math.max(0,consumed+reduced-(originalSliceMinor-creditReduced))}:{}),
+      netCapacityMinor:revision?Math.max(0,originalSliceMinor-creditReduced-reduced-initialDebt):row.IsVoided?0:Math.max(0,originalSliceMinor-reduced-initialDebt),consumedMinor:consumed,
+      ...((revision&&creditReduced>0)||row.IsVoided?{creditAdjustmentDeficitMinor:Math.max(0,consumed+reduced+initialDebt-(row.IsVoided&&!revision?0:originalSliceMinor-creditReduced))}:{}),
       costCenter:center as ExpenseSourceSlice['costCenter'],originCreditEntryId:row.OriginCreditEntryID===null?null:id(row.OriginCreditEntryID),
       originScope:row.OriginCreditEntryID===null?null:{...s,branchId:id(row.OriginBranchID),payrollMonth:String(row.OriginPayrollMonth)},
     });

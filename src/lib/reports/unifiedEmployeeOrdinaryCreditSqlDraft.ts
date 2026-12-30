@@ -2,6 +2,7 @@ import 'server-only';
 import type { Transaction } from 'mssql';
 import {sql} from '@/lib/db';
 import type {EmployeeExpenseScope} from './unifiedEmployeeExpenseAllocation';
+import {initialCreditDebt} from './unifiedEmployeeInitialCreditDebtDraft';
 import {lockUnifiedExpenseCreditScope} from './unifiedEmployeeExpenseCreditDraft';
 import {readUnifiedEmployeeExpenseDraftBalance} from './unifiedEmployeeExpenseSqlDraft';
 import {assertOrdinaryCreditFact,readVersionedOrdinaryCreditEvidence} from './unifiedEmployeeOrdinaryCreditEvidenceDraft';
@@ -71,12 +72,14 @@ export async function executeUnifiedOrdinaryCreditRevisionDraft<T>(tx:Transactio
    VALUES(@tenant,@branch,@emp,@month,@ledger,@refType,@ref,@kind,@day,@version,@previous,@before,@after,@balanceBefore,@balanceAfter,@actorKind,@actor);`);
  const revisionId=id(revision.recordset[0]?.RevisionID);
  if(delta>0){
+   const initial=initialCreditDebt(balanceBefore,balanceAfter,delta);
    const ordinal=prior?Math.max(...[...prior.slices.values()].map(x=>x.ordinal))+1:1;
    const s=await bind(tx,c.scope).input('ledger',sql.Int,ledgerId).input('kind',sql.NVarChar(32),c.kind).input('amount',sql.BigInt,delta)
-      .input('ordinal',sql.Int,ordinal).input('actorKind',sql.NVarChar(24),c.actor.kind).input('actor',sql.Int,c.actor.userId).query(`
+      .input('ordinal',sql.Int,ordinal).input('actorKind',sql.NVarChar(24),c.actor.kind).input('actor',sql.Int,c.actor.userId)
+      .input('before',sql.BigInt,initial.beforeMinor).input('after',sql.BigInt,initial.afterMinor).input('debt',sql.BigInt,initial.debtAbsorbedMinor).query(`
       INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
-       OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorKind,ActorUserID) OUTPUT INSERTED.SourceSliceID
-      VALUES(@tenant,@branch,@emp,@month,@ledger,@amount,@ordinal,@amount,@kind,N'ordinary-payroll',@ledger,@branch,@month,@actorKind,@actor);`);
+       OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorKind,ActorUserID,InitialBalanceBeforeMinor,InitialBalanceAfterMinor,InitialDebtAbsorbedMinor) OUTPUT INSERTED.SourceSliceID
+      VALUES(@tenant,@branch,@emp,@month,@ledger,@amount,@ordinal,@amount,@kind,N'ordinary-payroll',@ledger,@branch,@month,@actorKind,@actor,@before,@after,@debt);`);
    await addLine(tx,c.scope,revisionId,ledgerId,id(s.recordset[0]?.SourceSliceID),delta,1,'issue');
  }else{
    if(!prior)return fail('Credit reduction has no original issued source');

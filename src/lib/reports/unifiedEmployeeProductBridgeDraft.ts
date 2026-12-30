@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import { readProductPostingById, type ProductTargetScope, type ProductPosting } from '@/lib/services/productTargetLedgerService';
+import {readFreshCreditInitialDebt} from './unifiedEmployeeInitialCreditDebtDraft';
 import { lockUnifiedExpenseCreditScope } from './unifiedEmployeeExpenseCreditDraft';
 import { readProductClaimBalances, productClaimSchemaAvailable } from '@/lib/services/productTargetClaimRolloverService';
 import { allocateProductTargetPayout } from '@/lib/services/productTargetPayoutAllocationService';
@@ -38,14 +39,16 @@ export async function captureNewProductExpenseSource(tx:Transaction,scope:Produc
  const p=await readProductPostingById(tx,scope,created.PostingID);
  assertDirectProductClaimAgreement({scope:employeeScope,posting:p,originalMinor:created.EarnedMinor,reducedMinor:0,consumedMinor:0,activeMoves:0,remainingMinor:created.EarnedMinor});
  if(p.LedgerEntryID!==created.LedgerEntryID||p.PayrollMonth<'2026-12'||p.ActorUserID!==scope.actorUserId)return fail('New product credit identity changed');
+ const initial=await readFreshCreditInitialDebt(tx,employeeScope,p.EarnedMinor);
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId)
   .input('emp',sql.Int,p.SellerEmpID).input('month',sql.Char(7),p.PayrollMonth).input('ledger',sql.Int,p.LedgerEntryID)
-  .input('amount',sql.BigInt,p.EarnedMinor).input('actor',sql.Int,scope.actorUserId).query(`
+  .input('amount',sql.BigInt,p.EarnedMinor).input('actor',sql.Int,scope.actorUserId)
+  .input('before',sql.BigInt,initial.beforeMinor).input('after',sql.BigInt,initial.afterMinor).input('debt',sql.BigInt,initial.debtAbsorbedMinor).query(`
   IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51486,'Product expense source requires existing transaction',1;
   INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
-    OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+    OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID,InitialBalanceBeforeMinor,InitialBalanceAfterMinor,InitialDebtAbsorbedMinor)
   OUTPUT INSERTED.SourceSliceID
-  VALUES(@tenant,@branch,@emp,@month,@ledger,@amount,1,@amount,N'product_target',N'retail-product',@ledger,@branch,@month,@actor);
+  VALUES(@tenant,@branch,@emp,@month,@ledger,@amount,1,@amount,N'product_target',N'retail-product',@ledger,@branch,@month,@actor,@before,@after,@debt);
   `);
  if(r.recordset.length!==1||!pos(Number(r.recordset[0].SourceSliceID)))return fail('Missing immutable product source receipt');
 }

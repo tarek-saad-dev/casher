@@ -60,6 +60,7 @@ export async function readProductClaimBalances(tx:Transaction,scope:ProductTarge
   ? await (await import('@/lib/reports/unifiedEmployeeProductClaimMovesDraft')).readUnifiedProductClaimMovementEvidence(tx,scope,credit):[];
  if(moves.length&&unifiedMoves.length)return reject('Legacy and unified product claim movements require reviewed reconciliation');
  const noncashDebtOffsets=new Map<string,number>();
+ if(includeUnifiedDraft||UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){const initial=await (await import('@/lib/reports/unifiedEmployeeInitialCreditDebtDraft')).readProvenInitialProductDebt(tx,scope,credit);if(initial)noncashDebtOffsets.set(credit.PayrollMonth,initial);}
  for(const move of unifiedMoves){
   if(move.reversed)continue;
   if(move.kind==='carryover'){add(move.sourceMonth,-move.amountMinor);add(move.destinationMonth,move.amountMinor);}

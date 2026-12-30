@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
+import {readFreshCreditInitialDebt} from './unifiedEmployeeInitialCreditDebtDraft';
 import type { EmployeeExpenseScope } from './unifiedEmployeeExpenseAllocation';
 const reject=(message:string):never=>{throw new Error(message);};
 /** New credits must take the same product/employee locks in the same order
@@ -35,15 +36,17 @@ export async function captureNewCashCreditSource(tx:Transaction,s:EmployeeExpens
  if(!Number.isSafeInteger(amountMinor)||amountMinor<=0||Math.abs(input.amount*100-amountMinor)>1e-6||
   !Number.isSafeInteger(input.actorUserId)||!input.actorUserId||input.actorUserId<=0)return reject('Invalid exact new employee credit');
  const center=input.kind==='employee_funding'?'employee-funding':'tip';
+ const initial=await readFreshCreditInitialDebt(tx,s,amountMinor);
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,s.tenantId).input('branch',sql.Int,s.branchId)
    .input('emp',sql.Int,s.employeeId).input('month',sql.Char(7),s.payrollMonth).input('ledger',sql.Int,input.ledgerEntryId)
    .input('cash',sql.Int,input.cashMoveId).input('amount',sql.BigInt,amountMinor).input('kind',sql.NVarChar(32),input.kind)
-   .input('center',sql.NVarChar(32),center).input('actor',sql.Int,input.actorUserId).query(`
+   .input('center',sql.NVarChar(32),center).input('actor',sql.Int,input.actorUserId)
+   .input('before',sql.BigInt,initial.beforeMinor).input('after',sql.BigInt,initial.afterMinor).input('debt',sql.BigInt,initial.debtAbsorbedMinor).query(`
    IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51491,'New employee credit requires existing transaction',1;
    INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
-     OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+     OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID,InitialBalanceBeforeMinor,InitialBalanceAfterMinor,InitialDebtAbsorbedMinor)
    OUTPUT INSERTED.SourceSliceID
-   SELECT @tenant,@branch,@emp,@month,l.ID,@amount,1,@amount,@kind,@center,l.ID,@branch,@month,@actor
+   SELECT @tenant,@branch,@emp,@month,l.ID,@amount,1,@amount,@kind,@center,l.ID,@branch,@month,@actor,@before,@after,@debt
    FROM dbo.TblEmpLedgerEntry l WITH(UPDLOCK,HOLDLOCK)
    JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=l.EmpID AND e.TenantId=@tenant
    JOIN dbo.TblCashMove c WITH(UPDLOCK,HOLDLOCK) ON c.ID=l.CashMoveID AND c.BranchID=l.BranchID AND c.EmpID=l.EmpID
@@ -68,9 +71,11 @@ export async function captureNewMonthlySalarySource(tx:Transaction,s:EmployeeExp
  const amountMinor=Math.round(input.amount*100);
  if(!Number.isSafeInteger(amountMinor)||amountMinor<=0||Math.abs(input.amount*100-amountMinor)>1e-6||
     !Number.isSafeInteger(input.actorUserId)||!input.actorUserId||input.actorUserId<=0)return reject('Invalid exact salary source');
+ const initial=await readFreshCreditInitialDebt(tx,s,amountMinor);
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,s.tenantId).input('branch',sql.Int,s.branchId)
   .input('emp',sql.Int,s.employeeId).input('month',sql.Char(7),s.payrollMonth).input('date',sql.Date,input.postingDate)
-  .input('amount',sql.BigInt,amountMinor).input('actor',sql.Int,input.actorUserId).query(`
+  .input('amount',sql.BigInt,amountMinor).input('actor',sql.Int,input.actorUserId)
+  .input('before',sql.BigInt,initial.beforeMinor).input('after',sql.BigInt,initial.afterMinor).input('debt',sql.BigInt,initial.debtAbsorbedMinor).query(`
   IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51493,'New salary source requires existing transaction',1;
   DECLARE @entry int;
   IF (SELECT COUNT_BIG(*) FROM dbo.TblEmpLedgerEntry l WITH(UPDLOCK,HOLDLOCK)
@@ -85,9 +90,9 @@ export async function captureNewMonthlySalarySource(tx:Transaction,s:EmployeeExp
      AND l.CreatedByUserID=@actor AND l.CashMoveID IS NULL AND l.AttendanceID IS NULL;
   IF @entry IS NULL THROW 51495,'Salary credit lacks exact noncash posting proof',1;
   INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
-   OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+   OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID,InitialBalanceBeforeMinor,InitialBalanceAfterMinor,InitialDebtAbsorbedMinor)
   OUTPUT INSERTED.SourceSliceID
-  VALUES(@tenant,@branch,@emp,@month,@entry,@amount,1,@amount,N'monthly_salary',N'ordinary-payroll',@entry,@branch,@month,@actor);
+  VALUES(@tenant,@branch,@emp,@month,@entry,@amount,1,@amount,N'monthly_salary',N'ordinary-payroll',@entry,@branch,@month,@actor,@before,@after,@debt);
   `);
  if(r.recordset.length!==1)return reject('Salary source receipt missing');
 }

@@ -80,7 +80,7 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
       Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID bigint NULL,CashMoveID int NULL,IsVoided bit DEFAULT 0,CreatedByUserID int NULL,AttendanceID int NULL,Notes nvarchar(500),CreatedAt datetime2 NULL,UpdatedAt datetime2 NULL,VoidReason nvarchar(500) NULL);
     INSERT dbo.Location VALUES(3,'${tenant}'),(1,'${other}');
     INSERT dbo.TblBranch VALUES(3,1),(1,1);
-    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}'),(29,'${tenant}'),(30,'${tenant}'),(31,'${tenant}'),(32,'${tenant}'),(33,'${tenant}'),(34,'${tenant}'),(35,'${tenant}'),(36,'${tenant}'),(37,'${tenant}'),(38,'${tenant}'),(39,'${tenant}');
+    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}'),(29,'${tenant}'),(30,'${tenant}'),(31,'${tenant}'),(32,'${tenant}'),(33,'${tenant}'),(34,'${tenant}'),(35,'${tenant}'),(36,'${tenant}'),(37,'${tenant}'),(38,'${tenant}'),(39,'${tenant}'),(40,'${tenant}'),(41,'${tenant}'),(42,'${tenant}'),(43,'${tenant}');
     INSERT dbo.FixtureDayShift VALUES(81,6,1);
     INSERT dbo.TblExpINCat VALUES(5,'${tenant}',N'مصروفات'),(6,'${tenant}',N'ايرادات');INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
     INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
@@ -608,5 +608,101 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
   const historical=await query("SELECT Amount FROM dbo.TblEmpLedgerEntry WHERE EmpID=39");assert.equal(Number(historical.recordset[0].Amount),2);
   const after=await totals();assert.equal(Number(after.cash),Number(before.cash)+2);
   await assert.rejects(()=>query("UPDATE dbo.EmployeeExpenseOrdinaryCreditRevision SET AfterMinor=AfterMinor"));
+ });
+ it('new direct credits first absorb exact existing debt; negative, zero and later positive availability without extra ledger',async()=>{
+  await query(`
+    INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
+     VALUES(3,40,'2026-12-30',N'debit',N'advance',10,'2026-12',N'LegacyDebt',40),
+           (3,42,'2026-12-30',N'debit',N'advance',4,'2026-12',N'LegacyDebt',42),
+           (3,43,'2026-12-30',N'debit',N'advance',3,'2026-12',N'LegacyDebt',43);
+    INSERT dbo.TblEmpDailyTarget VALUES(503,43,3,'2026-12-30',0);
+  `);
+  async function cashCredit(emp:number,kind:'employee_funding'|'tip',amount:number){
+    const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    const s=req(40,emp).scope;
+    try{
+      await lockUnifiedExpenseCreditScope(tx,s);
+      const r=await new sql.Request(tx).input('emp',sql.Int,emp).input('kind',sql.NVarChar(40),kind).input('amount',sql.Decimal(12,2),amount).query(`
+        INSERT dbo.TblCashMove(BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,EmpID,GrandTolal,invDate,invType,inOut,invID)
+        VALUES(3,6,1,81,6,@emp,@amount,'2026-12-30',N'ايرادات',N'in',1000);
+        DECLARE @cash int=CONVERT(int,SCOPE_IDENTITY());
+        INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided,CreatedByUserID)
+        VALUES(3,@emp,'2026-12-30',N'credit',@kind,@amount,'2026-12',N'TblCashMove',@cash,@cash,0,7);
+        SELECT @cash CashID,CONVERT(int,SCOPE_IDENTITY()) LedgerID;`);
+      await captureNewCashCreditSource(tx,s,{ledgerEntryId:r.recordset[0].LedgerID,cashMoveId:r.recordset[0].CashID,kind,amount,actorUserId:7});await tx.commit();
+    }catch(e){try{await tx.rollback()}catch{}throw e;}
+  }
+  await cashCredit(40,'employee_funding',3);await cashCredit(40,'tip',7);
+  const creditProof=await query("SELECT SourceKind,InitialBalanceBeforeMinor,InitialBalanceAfterMinor,InitialDebtAbsorbedMinor FROM dbo.EmployeeExpenseAllocationSource WHERE EmpID=40 ORDER BY SourceSliceID");
+  assert.deepEqual(creditProof.recordset.map(x=>[x.SourceKind,Number(x.InitialBalanceBeforeMinor),Number(x.InitialBalanceAfterMinor),Number(x.InitialDebtAbsorbedMinor)]),
+    [['employee_funding',-1000,-700,300],['tip',-700,0,700]]);
+  await cashCredit(40,'employee_funding',5);
+  const taken=await run(req(40,40,500));
+  const takenProof=await query(`SELECT s.SourceKind,s.InitialDebtAbsorbedMinor,l.AmountMinor,e.BalanceAfterMinor FROM dbo.EmployeeExpenseAllocationEvent e JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID
+    JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID WHERE e.CashMoveID=${taken.cashMoveId};`);
+  assert.deepEqual(takenProof.recordset.map(x=>[x.SourceKind,Number(x.InitialDebtAbsorbedMinor),Number(x.AmountMinor),Number(x.BalanceAfterMinor)]),[['employee_funding',0,500,0]]);
+  let tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+   const s=req(41,42).scope;await lockUnifiedExpenseCreditScope(tx,s);await new sql.Request(tx).query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CreatedByUserID) VALUES(3,42,'2026-12-30',N'credit',N'monthly_salary',10,'2026-12',N'MonthlySalary:2026-12',42,7)");
+   await captureNewMonthlySalarySource(tx,s,{amount:10,postingDate:'2026-12-30',actorUserId:7});await tx.commit();
+  }catch(e){try{await tx.rollback()}catch{}throw e;}
+  const salary=await run(req(41,42,600));const salaryProof=await query(`SELECT s.InitialDebtAbsorbedMinor,l.AmountMinor FROM dbo.EmployeeExpenseAllocationEvent e JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID
+   JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID WHERE e.CashMoveID=${salary.cashMoveId};`);
+  assert.deepEqual(salaryProof.recordset.map(x=>[Number(x.InitialDebtAbsorbedMinor),Number(x.AmountMinor)]),[[400,600]]);
+  async function target(amount:number){
+   const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);const s=req(42,43).scope;
+   try{
+    await new sql.Request(tx).input('amount',sql.Decimal(12,2),amount/100).query('UPDATE dbo.TblEmpDailyTarget SET TargetAmount=@amount WHERE ID=503');
+    const res=await executeUnifiedOrdinaryCreditRevisionDraft(tx,{scope:s,kind:'target',refId:503,workDate:'2026-12-30',desiredMinor:amount,actor:{kind:'payroll-system',userId:null},
+      postCanonicalCredit:t=>syncEmployeeDailyTargetLedgerEntry({dailyTarget:{id:503,empId:43,branchId:3,workDate:'2026-12-30',targetAmount:amount/100},actorUserId:null,transaction:t})});
+    await tx.commit();return res;
+   }catch(e){try{await tx.rollback()}catch{}throw e;}
+  }
+  await target(500);await run(req(42,43,200));await target(200);
+  await cashCredit(43,'employee_funding',4); // pays exact reopened debt 3, leaves funding 1
+  const recovered=await run(req(43,43,100));
+  const recoveredProof=await query(`SELECT e.SourceStatus,e.UnreconciledCreditDebtMinor,s.InitialDebtAbsorbedMinor,s.SourceKind,l.AmountMinor
+   FROM dbo.EmployeeExpenseAllocationEvent e JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID
+   WHERE e.CashMoveID=${recovered.cashMoveId};`);
+  assert.deepEqual(recoveredProof.recordset.map(x=>[x.SourceStatus,Number(x.UnreconciledCreditDebtMinor),Number(x.InitialDebtAbsorbedMinor),x.SourceKind,Number(x.AmountMinor)]),[['allocated',0,300,'employee_funding',100]]);
+ });
+ it('fresh retail credit into old debt keeps only net amount payable; expense reversal restores paid claim but not noncash initial debt offset',async()=>{
+  await query(`
+   INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
+    VALUES(3,41,'2026-12-30',N'debit',N'advance',6,'2026-12',N'LegacyDebt',41);
+   INSERT dbo.TblEmpBranchAssignment VALUES(41,3,1,'2026-01-01',NULL);
+   INSERT dbo.TblExpINCat VALUES(9,'${tenant}',N'مصروفات');INSERT dbo.TblExpCatEmpMap VALUES(9,41,N'advance',1);
+   INSERT dbo.TblinvServHead VALUES(405,N'مبيعات',3,7,50,'2026-12-30');
+   INSERT dbo.TblinvServDetail VALUES(405,N'مبيعات',N'pro');
+   INSERT dbo.ProductTargetEarning VALUES('${tenant}',3,N'مبيعات',405,41,7,'2026-12-30',5000,1000,'11111111-1111-4111-8111-111111111141');
+  `);
+  vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+  const productScope={tenantId:tenant,branchId:3,actorUserId:7};
+  async function inTx<T>(fn:(tx:sql.Transaction)=>Promise<T>){const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);try{const r=await fn(tx);await tx.commit();return r;}catch(e){try{await tx.rollback()}catch{}throw e;}}
+  try{
+   const root=await inTx(async tx=>{
+    const created=await postProductTargetCredit(tx,productScope,{invType:'مبيعات',invId:405,sourceRequestId:'11111111-1111-4111-8111-111111111141',sourceVersion:1},41);
+    if(created.kind!=='credit'||created.replayed)throw Error('Expected product root');
+    await captureNewProductExpenseSource(tx,productScope,created.posting);return created.posting;
+   });
+   let claim=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));
+   assert.equal(claim.remaining.get('2026-12'),400);assert.equal(claim.noncashDebtOffsets.get('2026-12'),600);assert.equal(claim.paid.get('2026-12')??0,0);
+   const receipt=await run({...req(44,41,400),categoryId:9});
+   claim=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));assert.equal(claim.remaining.get('2026-12'),0);assert.equal(claim.paid.get('2026-12'),400);
+   const reversed=await inTx(tx=>executeUnifiedExpenseReversalDraft(tx,{scope:req(44,41).scope,actorUserId:7,originalCashMoveId:receipt.cashMoveId,requestId:'eeeeeeee-eeee-4eee-8eee-000000000044',reason:'fixture retail expense correction',
+    authorize:async()=>{},verifyOperationalContext:async()=>{},postCanonicalReverse:async t=>{
+      const q=await new sql.Request(t).input('cash',sql.Int,receipt.cashMoveId).query(`
+       INSERT dbo.TblCashMove(BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,EmpID,GrandTolal,invDate,invType,inOut,invID,ReversalOfCashMoveId)
+       SELECT BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,EmpID,-GrandTolal,invDate,invType,inOut,invID+20000,ID FROM dbo.TblCashMove WHERE ID=@cash;
+       DECLARE @undo int=CONVERT(int,SCOPE_IDENTITY());UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=@cash;
+       UPDATE dbo.TblEmpLedgerEntry SET IsVoided=1 WHERE CashMoveID=@cash AND IsVoided=0;SELECT @undo ID,@@ROWCOUNT Voids;`);
+       return{reversalCashMoveId:Number(q.recordset[0].ID),ledgerVoidedCount:Number(q.recordset[0].Voids)};
+    }}));
+   assert.equal(reversed.replayed,false);
+   claim=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));
+   assert.equal(claim.remaining.get('2026-12'),400);assert.equal(claim.noncashDebtOffsets.get('2026-12'),600);assert.equal(claim.paid.get('2026-12')??0,0);
+   await run({...req(45,41,100),categoryId:9});claim=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));
+   assert.equal(claim.remaining.get('2026-12'),300);assert.equal(claim.noncashDebtOffsets.get('2026-12'),600);assert.equal(claim.paid.get('2026-12'),100);
+  }finally{vi.unstubAllEnvs();}
  });
 });

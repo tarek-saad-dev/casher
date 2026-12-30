@@ -143,8 +143,11 @@ export function planUnifiedEmployeeExpense(input:{
   const after=minor(before-amount,true);
   const sources=validateAndOrder(scope,input.sources);
   const totalAvailable=sum(sources.map(available));
-  const creditDeficit=sum(sources.map(s=>s.creditAdjustmentDeficitMinor??0));
+  const historicalCreditDeficit=sum(sources.map(s=>s.creditAdjustmentDeficitMinor??0));
   const positiveBalance=Math.max(0,before);
+  // Exact later credits can pay prior debt; only the still-unreconciled
+  // deficit affects current source attribution, not every historical reduction.
+  const creditDeficit=Math.min(historicalCreditDeficit,sum([Math.max(0,totalAvailable-positiveBalance),Math.max(0,-before)]));
   const covered=Math.min(amount,positiveBalance);
   const debt=amount-covered;
   if(totalAvailable!==positiveBalance||creditDeficit>0){

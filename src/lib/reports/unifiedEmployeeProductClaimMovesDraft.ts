@@ -17,7 +17,7 @@ export async function readUnifiedProductClaimMovementEvidence(tx:Transaction,sco
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId)
   .input('emp',sql.Int,credit.SellerEmpID).input('root',sql.Int,credit.LedgerEntryID).query(`
    SELECT TOP(1001) s.SourceSliceID,s.CreditLedgerEntryID,s.CreditMinor,s.OriginalSliceMinor,s.PayrollMonth,s.OriginBranchID,s.OriginPayrollMonth,
-     s.SourceKind DestinationKind,s.BranchID DestinationBranch,s.ParentTransferLineID,p.SourceSliceID ParentSourceID,o.SourceKind ParentKind,o.CreditLedgerEntryID ParentLedgerID,o.OriginalSliceMinor ParentOriginalMinor,
+     s.SourceKind DestinationKind,s.BranchID DestinationBranch,s.ParentTransferLineID,p.SourceSliceID ParentSourceID,o.SourceKind ParentKind,o.CreditLedgerEntryID ParentLedgerID,o.OriginalSliceMinor ParentOriginalMinor,o.InitialDebtAbsorbedMinor ParentInitialDebt,
      o.PayrollMonth SourceMonth,o.BranchID SourceBranch,o.CostCenter ParentCenter,o.OriginCreditEntryID ParentOriginID,o.OriginBranchID ParentOriginBranch,o.OriginPayrollMonth ParentOriginMonth,
      CASE WHEN EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationEvent x WITH(HOLDLOCK) WHERE x.OriginalEventID=i.EventID AND x.Kind=N'transfer-in-reversal') THEN 1 ELSE 0 END Reversed,
      COALESCE(debt.AmountMinor,0) DebtAbsorbed,COALESCE(red.AmountMinor,0) Reduced
@@ -45,7 +45,8 @@ export async function readUnifiedProductClaimMovementEvidence(tx:Transaction,sco
      if(row.ParentKind!=='product_target'||id(row.ParentLedgerID)!==credit.LedgerEntryID||row.SourceMonth!==credit.PayrollMonth||id(row.ParentOriginalMinor)!==credit.EarnedMinor)
        return fail('Parent retail source has no exact original posting or previous movement');
      if(rootSourceId!==undefined&&rootSourceId!==sourceId)return fail('Duplicate direct product root source');rootSourceId=sourceId;
-     parent={branch:scope.branchId,month:credit.PayrollMonth,amount:credit.EarnedMinor,debt:0,reversed:false};known.set(sourceId,parent);
+     const initial=int(row.ParentInitialDebt);if(initial>credit.EarnedMinor)return fail('Invalid root initial debt offset');
+     parent={branch:scope.branchId,month:credit.PayrollMonth,amount:credit.EarnedMinor,debt:initial,reversed:false};known.set(sourceId,parent);
    }
    if(parent.branch!==sourceBranch||parent.month!==row.SourceMonth||(parent.reversed&&!reversed)||known.has(destinationId)||(reversed&&!cross&&debt!==0))return fail('Product movement ancestry invalid');
    if(!reversed){

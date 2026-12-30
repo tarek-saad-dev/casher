@@ -57,6 +57,7 @@ CREATE TABLE dbo.EmployeeExpenseAllocationSource (
  TenantID uniqueidentifier NOT NULL, BranchID int NOT NULL, EmpID int NOT NULL, PayrollMonth char(7) NOT NULL,
  CreditLedgerEntryID int NOT NULL, CreditMinor bigint NOT NULL, Ordinal int NOT NULL,
  OriginalSliceMinor bigint NOT NULL, SourceKind nvarchar(32) NOT NULL, CostCenter nvarchar(32) NOT NULL,
+ InitialBalanceBeforeMinor bigint NULL,InitialBalanceAfterMinor bigint NULL,InitialDebtAbsorbedMinor bigint NOT NULL CONSTRAINT DF_EmployeeExpenseAllocationSource_InitialDebt DEFAULT(0),
  OriginCreditEntryID int NULL, OriginBranchID int NULL, OriginPayrollMonth char(7) NULL,
  ParentTransferLineID bigint NULL, ActorKind nvarchar(24) NOT NULL CONSTRAINT DF_EmployeeExpenseAllocationSource_ActorKind DEFAULT(N'user'), ActorUserID int NULL,
  CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_EmployeeExpenseAllocationSource_CreatedAt DEFAULT SYSUTCDATETIME(),
@@ -75,6 +76,10 @@ CREATE TABLE dbo.EmployeeExpenseAllocationSource (
   OR (SourceKind=N'product_target' AND CostCenter=N'retail-product')
   OR (SourceKind IN(N'hourly_wage',N'monthly_salary',N'target',N'commission',N'bonus') AND CostCenter=N'ordinary-payroll')
  ),
+ CONSTRAINT CK_EmployeeExpenseAllocationSource_InitialDebt CHECK((InitialBalanceBeforeMinor IS NULL AND InitialBalanceAfterMinor IS NULL AND InitialDebtAbsorbedMinor=0)
+ OR(InitialBalanceBeforeMinor IS NOT NULL AND InitialBalanceAfterMinor IS NOT NULL AND SourceKind NOT IN(N'carryover',N'settlement')
+  AND InitialBalanceBeforeMinor BETWEEN -9007199254740991 AND 9007199254740991 AND InitialBalanceAfterMinor BETWEEN -9007199254740991 AND 9007199254740991
+  AND InitialBalanceAfterMinor=InitialBalanceBeforeMinor+OriginalSliceMinor AND InitialDebtAbsorbedMinor=CASE WHEN InitialBalanceBeforeMinor>=0 THEN 0 WHEN -InitialBalanceBeforeMinor>=OriginalSliceMinor THEN OriginalSliceMinor ELSE -InitialBalanceBeforeMinor END)),
  CONSTRAINT CK_EmployeeExpenseAllocationSource_Origin CHECK (
   (CostCenter=N'unknown' AND OriginCreditEntryID IS NULL AND OriginBranchID IS NULL AND OriginPayrollMonth IS NULL)
   OR (CostCenter<>N'unknown' AND OriginCreditEntryID IS NOT NULL AND OriginCreditEntryID>0 AND OriginBranchID IS NOT NULL AND OriginBranchID>0 AND OriginPayrollMonth IS NOT NULL AND OriginPayrollMonth<=PayrollMonth)

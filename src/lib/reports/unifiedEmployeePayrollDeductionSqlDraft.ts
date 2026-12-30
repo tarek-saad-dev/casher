@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
+import {verifyInitialCreditDebt} from './unifiedEmployeeInitialCreditDebtDraft';
 import { readVersionedOrdinaryCreditEvidence, type OrdinaryCreditRevisionProof } from './unifiedEmployeeOrdinaryCreditEvidenceDraft';
 import { lockUnifiedExpenseCreditScope } from './unifiedEmployeeExpenseCreditDraft';
 import { readUnifiedEmployeeExpenseDraftBalance } from './unifiedEmployeeExpenseSqlDraft';
@@ -38,7 +39,7 @@ async function caseProof(tx:Transaction,c:Command,ledgerId:number,desired:number
 async function sources(tx:Transaction,c:Command):Promise<ExpenseSourceSlice[]>{
  const r=await bind(tx,c).query(`
   SELECT TOP(1001) s.SourceSliceID,s.CreditLedgerEntryID,s.CreditMinor,s.OriginalSliceMinor,s.SourceKind,s.CostCenter,s.OriginCreditEntryID,
-    s.OriginBranchID,s.OriginPayrollMonth,l.ID AS ActualID,l.EntryDirection,l.EntryReason,l.Amount*100 AS ActualMinor,l.IsVoided,
+    s.OriginBranchID,s.OriginPayrollMonth,s.InitialBalanceBeforeMinor,s.InitialBalanceAfterMinor,s.InitialDebtAbsorbedMinor,l.ID AS ActualID,l.EntryDirection,l.EntryReason,l.Amount*100 AS ActualMinor,l.IsVoided,
     COALESCE(a.Consumed,0) AS Consumed,COALESCE(a.Reduced,0)+COALESCE(d.Reduced,0) AS Reduced
   FROM dbo.EmployeeExpenseAllocationSource s WITH(UPDLOCK,HOLDLOCK)
   LEFT JOIN dbo.TblEmpLedgerEntry l WITH(UPDLOCK,HOLDLOCK) ON l.ID=s.CreditLedgerEntryID AND l.BranchID=s.BranchID AND l.EmpID=s.EmpID
@@ -53,7 +54,7 @@ async function sources(tx:Transaction,c:Command):Promise<ExpenseSourceSlice[]>{
  if(r.recordset.length>1000)return fail('Payroll deduction source exceeds bound');
  const result:ExpenseSourceSlice[]=[];const versions=new Map<number,OrdinaryCreditRevisionProof|null>();
  for(const row of r.recordset){
-  const issue=id(row.CreditMinor),slice=id(row.OriginalSliceMinor),reduced=minor(row.Reduced),consumed=minor(row.Consumed),ledgerId=id(row.CreditLedgerEntryID);
+  const issue=id(row.CreditMinor),slice=id(row.OriginalSliceMinor),reduced=minor(row.Reduced),consumed=minor(row.Consumed),ledgerId=id(row.CreditLedgerEntryID),initialDebt=verifyInitialCreditDebt({before:row.InitialBalanceBeforeMinor,after:row.InitialBalanceAfterMinor,debt:row.InitialDebtAbsorbedMinor,creditMinor:slice});
   if(['target','hourly_wage'].includes(row.SourceKind)&&!versions.has(ledgerId))versions.set(ledgerId,await readVersionedOrdinaryCreditEvidence(tx,c.scope,ledgerId));
   const revision=versions.get(ledgerId),proof=revision?.slices.get(id(row.SourceSliceID));
   let credit=issue,creditReduced=0;
@@ -65,7 +66,7 @@ async function sources(tx:Transaction,c:Command):Promise<ExpenseSourceSlice[]>{
   if(row.CostCenter!=='ordinary-payroll'||id(row.OriginCreditEntryID)!==ledgerId||id(row.OriginBranchID)!==c.scope.branchId||row.OriginPayrollMonth!==c.scope.payrollMonth||reduced>slice||consumed>slice)
     return fail('Ordinary payroll source lineage invalid');
   result.push({scope:c.scope,sourceSliceId:id(row.SourceSliceID),creditEntryId:ledgerId,creditDirection:'credit',kind:row.SourceKind as ExpenseSourceSlice['kind'],
-    creditMinor:credit,originalSliceMinor:slice,netCapacityMinor:revision?Math.max(0,slice-creditReduced-reduced):row.IsVoided?0:slice-reduced,consumedMinor:consumed,costCenter:'ordinary-payroll',
+    creditMinor:credit,originalSliceMinor:slice,netCapacityMinor:revision?Math.max(0,slice-creditReduced-reduced-initialDebt):row.IsVoided?0:Math.max(0,slice-reduced-initialDebt),consumedMinor:consumed,costCenter:'ordinary-payroll',
     originCreditEntryId:id(row.OriginCreditEntryID),originScope:c.scope});
  }
  return result;
