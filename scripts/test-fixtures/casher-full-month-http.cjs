@@ -475,7 +475,11 @@ async function mainUnified(){
       const carry='/api/admin/hr/employee-ledger/month-carryover';
       const prev=await call(carry+'?empId='+emp+'&branchId='+b+'&sourceMonth='+sourceMonth+'&destinationMonth='+destinationMonth+'&amount=50',who);status(prev,200,'generic carryover preview');
       const p={empId:emp,branchId:b,sourceMonth,destinationMonth,amount:50,expectedSourceBalance:prev.json.sourceBalance,expectedDestinationBalance:prev.json.destinationBalance,requestKey:randomUUID()};
-      status(await call(carry,who,'POST',p),201,'generic carryover');status(await call(carry,who,'POST',p),200,'generic carryover replay');
+      const moved=await call(carry,who,'POST',p);status(moved,201,'generic carryover');status(await call(carry,who,'POST',p),200,'generic carryover replay');
+      const reversed={empId:emp,branchId:b,reference:moved.json.reference,reason:'QA exact carryover reversal'};
+      status(await call(carry,who,'PATCH',reversed),200,'generic carryover reversal');status(await call(carry,who,'PATCH',reversed),200,'generic carryover reversal exact replay');
+      await ledger(who,b,emp,sourceMonth,old+12500);await ledger(who,b,emp,destinationMonth,0);
+      status(await call(carry,who,'POST',{...p,requestKey:randomUUID()}),201,'generic carryover genuine second operation after reversal');
       await ledger(who,b,emp,sourceMonth,old+7500);await ledger(who,b,emp,destinationMonth,5000);
       if(b===1){
         // Separate account has an unregistered historic 3000 credit. Never

@@ -39,6 +39,11 @@ async function checkBranch(context: Awaited<ReturnType<typeof authorize>>,branch
   }
   return null;
 }
+async function recheckUnifiedCarryoverScope(tenantId:string,userId:number,branchId:number){
+  const current=await authorize();
+  if(current instanceof NextResponse||current.auth.tenantId!==tenantId||current.auth.userId!==userId||await checkBranch(current,branchId))
+    throw new MonthCarryoverError('صلاحية الترحيل الموحد غير متاحة');
+}
 export async function GET(request: NextRequest) {
   const context=await authorize();
   if(context instanceof NextResponse) return context;
@@ -131,10 +136,10 @@ export async function POST(request: NextRequest) {
       empId:body.empId,branchId:body.branchId,sourceMonth:body.sourceMonth,destinationMonth:body.destinationMonth,
       amount:body.amount,expectedSourceBalance:body.expectedSourceBalance,expectedDestinationBalance:body.expectedDestinationBalance,
       requestKey:body.requestKey,
-    });
+    },()=>recheckUnifiedCarryoverScope(context.auth.tenantId,context.auth.userId,body.branchId));
     return NextResponse.json(result,{status:result.idempotentReplay?200:201,headers:{'Cache-Control':'private, no-store'}});
   } catch(e) {
-    if(e instanceof MonthCarryoverError||e instanceof ProductTargetLedgerError)return NextResponse.json({error:e.message},{status:409});
+    if(e instanceof MonthCarryoverError||e instanceof ProductTargetLedgerError||(e as {statusCode?:number})?.statusCode===409)return NextResponse.json({error:e instanceof Error?e.message:'يحتاج مراجعة'},{status:409});
     console.error('[employee-month-carryover execute]',e instanceof Error?e.message:'unknown');
     return NextResponse.json({error:'تعذر تنفيذ الترحيل. أعد المحاولة بنفس المعاينة للتحقق من العملية.'},{status:500});
   }
@@ -160,10 +165,10 @@ export async function PATCH(request: NextRequest) {
     const denied=await checkBranch(context,b.branchId);
     if(denied)return denied;
     const result=await reverseEmployeeMonthCarryover({tenantId:context.auth.tenantId,userId:context.auth.userId,
-      empId:b.empId,branchId:b.branchId,reference:b.reference,reason:b.reason});
+      empId:b.empId,branchId:b.branchId,reference:b.reference,reason:b.reason},()=>recheckUnifiedCarryoverScope(context.auth.tenantId,context.auth.userId,b.branchId));
     return NextResponse.json(result,{headers:{'Cache-Control':'private, no-store'}});
   }catch(e){
-    if(e instanceof MonthCarryoverError||e instanceof ProductTargetLedgerError)return NextResponse.json({error:e.message},{status:409});
+    if(e instanceof MonthCarryoverError||e instanceof ProductTargetLedgerError||(e as {statusCode?:number})?.statusCode===409)return NextResponse.json({error:e instanceof Error?e.message:'يحتاج مراجعة'},{status:409});
     console.error('[employee-month-carryover reverse]',e instanceof Error?e.message:'unknown');
     return NextResponse.json({error:'تعذر عكس الترحيل؛ أعد المحاولة بنفس المرجع'},{status:500});
   }
