@@ -256,7 +256,7 @@ export async function executeInterBranchSettlement(params: {
   notes?: string | null;
   idempotencyKey?: string | null;
   createdByUserId: number;
-}, externalTransaction?:sql.Transaction, unifiedEvidenceHandled=false): Promise<{
+}, externalTransaction?:LedgerTransaction, unifiedEvidenceHandled=false): Promise<{
   success: true;
   settlementId: number;
   amount: number;
@@ -839,7 +839,7 @@ export async function voidInterBranchSettlement(params: {
   sourceBusinessDayId: number;
   destBusinessDayId: number;
   paymentMethodId?: number | null;
-}, externalTransaction?:sql.Transaction, unifiedEvidenceHandled=false): Promise<{ success: true; reversalSettlementId: number }> {
+}, externalTransaction?:LedgerTransaction, unifiedEvidenceHandled=false): Promise<{ success: true; reversalSettlementId: number }> {
   if (!params.voidReason?.trim()) {
     throw new EmployeeLedgerInterBranchSettlementError('سبب الإلغاء مطلوب');
   }
