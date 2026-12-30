@@ -34,7 +34,7 @@ describe.skipIf(!enabled)('070 exact registered immutable additive migration / i
     const before=await snapshot(),ctx={pool,database,appCommitSha:null};
     // First reviewed fixture pass deliberately prints the actual exact catalog
     // digest. A missing pin must fail CI; no migration can commit unpinned.
-    const diagnostics=[];
+    const diagnostics:Awaited<ReturnType<typeof readUnifiedExpenseEvidenceCatalog>>[]=[];
     for(let attempt=0;attempt<2;attempt++){
       const diagnostic=new mssql.Transaction(pool);await diagnostic.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
       try{
@@ -43,7 +43,7 @@ describe.skipIf(!enabled)('070 exact registered immutable additive migration / i
         const actual=await readUnifiedExpenseEvidenceCatalog(diagnostic);
         expect(actual.tableCount).toBe(9);diagnostics.push(actual);
         console.log('UNIFIED_070_CATALOG_PIN',actual.digest,JSON.stringify(actual.sectionDigests));
-        if(!/^[0-9a-f]{64}$/.test(pinned))for(let i=0;i<actual.catalog.length;i++)console.log('UNIFIED_070_SECTION',attempt,i,JSON.stringify(actual.catalog[i]));
+
       }finally{await diagnostic.rollback();}
     }
     expect(diagnostics[0].catalog).toEqual(diagnostics[1].catalog);

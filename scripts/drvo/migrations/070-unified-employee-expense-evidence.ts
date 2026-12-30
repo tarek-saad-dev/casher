@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import {createHash} from 'node:crypto';
 import {Request,Transaction,ISOLATION_LEVEL,type ConnectionPool} from 'mssql';
-import {checksumFile,checksumContent} from '../checksum';
+import {checksumFile} from '../checksum';
 import type {DrvoMigrationDefinition} from '../types';
 
 export const UNIFIED_EXPENSE_EVIDENCE_TABLES=["EmployeeExpenseAllocationEvent","EmployeeExpenseAllocationSource","EmployeeExpenseAllocationLine","EmployeeExpensePayrollDeductionRevision","EmployeeExpensePayrollDeductionLine","EmployeeExpenseOrdinaryCreditRevision","EmployeeExpenseOrdinaryCreditRevisionLine","EmployeeExpenseAttendanceNotice","EmployeeExpenseManualTargetRequest"] as const;
@@ -12,8 +12,8 @@ const ID=70;
 
 // Must be pinned from the exact disposable SQL fixture before review/apply.
 // An absent pin blocks the migration rather than accepting a merely similar schema.
-export const UNIFIED_EVIDENCE_CATALOG_SHA256='PENDING_REPRODUCIBLE_CATALOG_PIN';
-const CHECKSUM=checksumContent('schema:'+checksumFile(SCHEMA)+'\ncatalog:'+UNIFIED_EVIDENCE_CATALOG_SHA256);
+export const UNIFIED_EVIDENCE_CATALOG_SHA256='126f0d15fe04274448d69e730a1f4959fec078e9a6aa2cc9d818f29c945d4c59';
+const CHECKSUM=checksumFile(SCHEMA);
 const quoted=UNIFIED_EXPENSE_EVIDENCE_TABLES.map(n=>"N'"+n+"'").join(',');
 const tableScope="s.name=N'dbo' AND t.name IN("+quoted+")";
 type Exec=ConnectionPool|Transaction;
@@ -38,7 +38,9 @@ export async function readUnifiedExpenseEvidenceCatalog(executor:Exec){
  SELECT t.name AS TableName,ck.name AS ConstraintName,ck.definition AS Definition,ck.is_disabled AS Disabled,ck.is_not_trusted AS NotTrusted
  FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.check_constraints ck ON ck.parent_object_id=t.object_id
  WHERE ${tableScope} ORDER BY t.name,ck.name;
- SELECT t.name AS TableName,i.name AS IndexName,i.type_desc AS IndexType,i.is_unique AS UniqueIndex,i.is_primary_key AS PrimaryKey,i.is_unique_constraint AS UniqueConstraint,
+ SELECT t.name AS TableName,
+   CASE WHEN i.is_primary_key=1 AND EXISTS(SELECT 1 FROM sys.key_constraints kc WHERE kc.parent_object_id=i.object_id AND kc.unique_index_id=i.index_id AND kc.is_system_named=1) THEN N'<system-primary-key>' ELSE i.name END AS IndexName,
+   i.type_desc AS IndexType,i.is_unique AS UniqueIndex,i.is_primary_key AS PrimaryKey,i.is_unique_constraint AS UniqueConstraint,
    i.is_disabled AS Disabled,i.has_filter AS HasFilter,i.filter_definition AS FilterDefinition,i.ignore_dup_key AS IgnoreDuplicate,
    ic.key_ordinal AS KeyOrdinal,ic.index_column_id AS IndexOrdinal,c.name AS ColumnName,ic.is_descending_key AS Descending,ic.is_included_column AS Included
  FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.indexes i ON i.object_id=t.object_id AND i.name IS NOT NULL
