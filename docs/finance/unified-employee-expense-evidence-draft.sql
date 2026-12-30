@@ -194,4 +194,30 @@ CREATE UNIQUE INDEX UX_EmployeeExpenseCreditRevisionLine_SourceIssue ON dbo.Empl
 EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpenseOrdinaryCreditRevision_Immutable ON dbo.EmployeeExpenseOrdinaryCreditRevision AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51540, ''Ordinary credit revision is immutable'', 1; END');
 EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpenseOrdinaryCreditRevisionLine_Immutable ON dbo.EmployeeExpenseOrdinaryCreditRevisionLine AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51541, ''Ordinary credit revision line is immutable'', 1; END');
 
+
+CREATE TABLE dbo.EmployeeExpenseAttendanceNotice(
+ NoticeID bigint IDENTITY PRIMARY KEY,TenantID uniqueidentifier NOT NULL,BranchID int NOT NULL,EmpID int NOT NULL,
+ PayrollMonth char(7) NOT NULL,WorkDate date NOT NULL,AttendanceID int NOT NULL,CaseID int NOT NULL,DeductionRevisionID bigint NULL,
+ NoticeKey binary(32) NOT NULL,EventName nvarchar(80) NOT NULL,MessageText nvarchar(2000) NOT NULL,
+ ExpectedStatus nvarchar(40) NOT NULL,ExpectedLateMinutes int NOT NULL,ExpectedMinor bigint NULL,
+ NoticeState nvarchar(16) NOT NULL CONSTRAINT DF_EmployeeExpenseNotice_State DEFAULT N'pending',
+ CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_EmployeeExpenseNotice_Created DEFAULT SYSUTCDATETIME(),
+ ClaimedAt datetime2(3) NULL,CompletedAt datetime2(3) NULL,
+ CONSTRAINT UQ_EmployeeExpenseNotice_Key UNIQUE(TenantID,NoticeKey),
+ CONSTRAINT CK_EmployeeExpenseNotice_Scope CHECK(BranchID>0 AND EmpID>0 AND AttendanceID>0 AND CaseID>0 AND PayrollMonth>='2026-12' AND PayrollMonth=CONVERT(char(7),WorkDate,126)),
+ CONSTRAINT CK_EmployeeExpenseNotice_State CHECK(NoticeState IN(N'pending',N'claimed',N'sent',N'skipped',N'uncertain')),
+ CONSTRAINT FK_EmployeeExpenseNotice_Revision FOREIGN KEY(DeductionRevisionID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID)
+ REFERENCES dbo.EmployeeExpensePayrollDeductionRevision(RevisionID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID)
+);
+CREATE INDEX IX_EmployeeExpenseNotice_Pending ON dbo.EmployeeExpenseAttendanceNotice(BranchID,WorkDate,NoticeState,NoticeID);
+EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpenseAttendanceNotice_Immutable ON dbo.EmployeeExpenseAttendanceNotice AFTER UPDATE,DELETE AS
+BEGIN SET NOCOUNT ON;
+ IF EXISTS(SELECT 1 FROM deleted d LEFT JOIN inserted i ON i.NoticeID=d.NoticeID WHERE i.NoticeID IS NULL)
+  THROW 51680,''Attendance notice is immutable'',1;
+ IF UPDATE(TenantID) OR UPDATE(BranchID) OR UPDATE(EmpID) OR UPDATE(PayrollMonth) OR UPDATE(WorkDate) OR UPDATE(AttendanceID) OR UPDATE(CaseID) OR UPDATE(DeductionRevisionID) OR UPDATE(NoticeKey) OR UPDATE(EventName) OR UPDATE(MessageText) OR UPDATE(ExpectedStatus) OR UPDATE(ExpectedLateMinutes) OR UPDATE(ExpectedMinor) OR UPDATE(CreatedAt)
+  THROW 51681,''Attendance notice identity is immutable'',1;
+ IF EXISTS(SELECT 1 FROM deleted d JOIN inserted i ON i.NoticeID=d.NoticeID WHERE NOT((d.NoticeState=N''pending'' AND i.NoticeState IN(N''claimed'',N''skipped'')) OR(d.NoticeState=N''claimed'' AND i.NoticeState IN(N''sent'',N''skipped'',N''uncertain''))))
+  THROW 51682,''Invalid attendance notice transition'',1;
+END');
+
 COMMIT TRANSACTION;

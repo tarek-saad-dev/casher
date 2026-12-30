@@ -1,5 +1,6 @@
 import 'server-only';
 
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 import { getPool, sql } from '@/lib/db';
 import { getCairoBusinessDate } from '@/lib/businessDate';
 import { sqlTimeToHHmm } from '@/lib/timeUtils';
@@ -189,6 +190,13 @@ export async function recoverPendingLateDeductionFinalizations(params?: {
     }
   }
 
+  if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&params?.branchId&&!params.suppressWhatsApp&&workDate.slice(0,7)>='2026-12'){
+    try{
+      const {drainUnifiedAttendanceNoticesDraft}=await import('@/lib/reports/unifiedAttendanceNoticeDraft');
+      const {sendLateDeductionWhatsApp}=await import('./whatsapp');
+      await drainUnifiedAttendanceNoticesDraft(db,params.branchId,workDate,sendLateDeductionWhatsApp);
+    }catch(err){errors++;console.warn('[late-deduction-recover] pending notice requires review');}
+  }
   return {
     scanned,
     recovered,

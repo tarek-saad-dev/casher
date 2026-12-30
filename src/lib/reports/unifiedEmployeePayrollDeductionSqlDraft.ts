@@ -11,8 +11,10 @@ const fail=(m:string):never=>{throw new Error(m);};
 function minor(v:unknown):number {const n=Number(v);if(v===null||v===undefined||!Number.isSafeInteger(n)||n<0)return fail('Invalid exact deduction evidence');return n;}
 function id(v:unknown):number {const n=minor(v);if(n<=0)return fail('Missing typed deduction identity');return n;}
 function sum(a:number,b:number){const n=a+b;if(!Number.isSafeInteger(n))return fail('Deduction evidence exceeds safe currency range');return n;}
-type Actor={kind:'user';userId:number}|{kind:'attendance-system';userId:null};
-type Command={scope:EmployeeExpenseScope;attendanceId:number;workDate:string;afterMinor:number;actor:Actor;authorizeScopedCase:()=>Promise<void>;postCanonicalDeduction:(tx:Transaction)=>Promise<{ledgerEntryId:number}>};
+export type AttendanceDeductionActor={kind:'user';userId:number}|{kind:'attendance-system';userId:null};
+type Command={scope:EmployeeExpenseScope;attendanceId:number;workDate:string;afterMinor:number;actor:AttendanceDeductionActor;authorizeScopedCase:()=>Promise<void>;postCanonicalDeduction:(tx:Transaction)=>Promise<{ledgerEntryId:number}>;
+ /** Internal caller-owned pre-mutation snapshot only, captured under same locks. */
+ prepared?:{old:{ledgerId:number;amountMinor:number}|null;balanceBefore:number}};
 const bind=(tx:Transaction,c:Command)=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,c.scope.tenantId).input('branch',sql.Int,c.scope.branchId)
  .input('emp',sql.Int,c.scope.employeeId).input('month',sql.Char(7),c.scope.payrollMonth).input('attendance',sql.Int,c.attendanceId).input('workDate',sql.Date,c.workDate);
 
@@ -31,7 +33,7 @@ async function caseProof(tx:Transaction,c:Command,ledgerId:number,desired:number
   SELECT TOP(2) h.CaseID FROM dbo.TblEmpLateDeductionCase h WITH(UPDLOCK,HOLDLOCK)
   JOIN dbo.TblEmpAttendance a WITH(UPDLOCK,HOLDLOCK) ON a.ID=h.AttendanceID AND a.EmpID=h.EmpID AND a.BranchID=h.BranchID
   JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=h.EmpID AND e.TenantId=@tenant
-  WHERE h.EmpID=@emp AND h.BranchID=@branch AND h.WorkDate=@workDate AND h.AttendanceID=@attendance AND h.Amount*100=@amount
+  WHERE h.EmpID=@emp AND h.BranchID=@branch AND h.WorkDate=@workDate AND h.AttendanceID=@attendance AND ISNULL(h.Amount,0)*100=@amount
     AND ((@amount>0 AND h.LedgerEntryID=@ledger) OR (@amount=0 AND(h.LedgerEntryID IS NULL OR h.LedgerEntryID=@ledger)));`);
  if(r.recordset.length!==1)return fail('Typed attendance case proof unavailable');
  return id(r.recordset[0].CaseID);
@@ -92,7 +94,7 @@ export async function executeTypedAttendanceDeductionDraft(tx:Transaction,c:Comm
  const attendance=await bind(tx,c).query(`SELECT TOP(2) a.ID FROM dbo.TblEmpAttendance a WITH(UPDLOCK,HOLDLOCK)
    JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=a.EmpID AND e.TenantId=@tenant WHERE a.ID=@attendance AND a.EmpID=@emp AND a.BranchID=@branch;`);
  if(attendance.recordset.length!==1)return fail('Attendance outside signed employee scope');
- const old=await activeDebit(tx,c),before=old?.amountMinor??0;
+ const old=c.prepared?c.prepared.old:await activeDebit(tx,c),before=old?.amountMinor??0;
  const q=await bind(tx,c).query(`SELECT TOP(1) RevisionID,RevisionNumber,CaseID,LedgerEntryID,AfterMinor FROM dbo.EmployeeExpensePayrollDeductionRevision WITH(UPDLOCK,HOLDLOCK)
   WHERE TenantID=@tenant AND BranchID=@branch AND EmpID=@emp AND PayrollMonth=@month AND AttendanceID=@attendance ORDER BY RevisionNumber DESC;`);
  const prior=q.recordset[0];
@@ -102,7 +104,7 @@ export async function executeTypedAttendanceDeductionDraft(tx:Transaction,c:Comm
    return{state:'legacy-or-nochange' as const,revisionId:null};
  }
  if(old&&!prior)return fail('Historical attendance debit cannot acquire new retrospective source attribution');
- const balanceBefore=await readUnifiedEmployeeExpenseDraftBalance(tx,c.scope);
+ const balanceBefore=c.prepared?c.prepared.balanceBefore:await readUnifiedEmployeeExpenseDraftBalance(tx,c.scope);
  const posted=await c.postCanonicalDeduction(tx);
  const ledgerId=id(posted.ledgerEntryId),active=await activeDebit(tx,c);
  if(c.afterMinor>0&&(!active||active.ledgerId!==ledgerId||active.amountMinor!==c.afterMinor))return fail('Canonical attendance debit not exact');

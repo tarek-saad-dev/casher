@@ -15,6 +15,8 @@ import { executeUnifiedExpenseReversalDraft } from '../unifiedEmployeeExpenseRev
 import { executeUnifiedCarryoverDraft, executeUnifiedCarryoverReversalDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
 import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
+import {prepareUnifiedLateCaseScopeDraft,runUnifiedLateCaseDraft} from '../unifiedLateCaseTransactionDraft';
+import {dispatchUnifiedAttendanceNoticeDraft} from '../unifiedAttendanceNoticeDraft';
 import {postLegacyCapturedIncomeReturnDraft} from '@/apps/treasury/internal/reverseLegacyCapturedIncomeDraft';
 import {executeUnifiedCashCreditReversalDraft} from '../unifiedEmployeeCashCreditReversalDraft';
 import {readUnifiedPartnerProjectionProofDraft} from '../unifiedPartnerReportProofDraft';
@@ -849,5 +851,54 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
    await run(req(108,44,100));
    const p=await query("SELECT TOP(1) BalanceAfterMinor,UnreconciledCreditDebtMinor,SourceStatus FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=44 AND Kind=N'expense' ORDER BY EventID DESC");
    assert.deepEqual([Number(p.recordset[0].BalanceAfterMinor),Number(p.recordset[0].UnreconciledCreditDebtMinor),p.recordset[0].SourceStatus],[-1100,1000,'balance-reconciliation-required']);
+ });
+
+ it('actual canonical attendance case evidence commits before durable mocked notice, exact replay and failed accounting never send',async()=>{
+  await query("ALTER TABLE dbo.TblEmpLateDeductionCase ADD Status nvarchar(40) NULL,LateMinutes int NULL,NotifiedFinalAt datetime2 NULL,UpdatedAt datetime2 NULL");
+  await query(`
+    INSERT dbo.TblEmp(EmpID,TenantId,EmpName) VALUES(46,'${tenant}',N'fixture attendance');
+    INSERT dbo.TblEmpAttendance(ID,EmpID,BranchID) VALUES(93,46,3);
+    INSERT dbo.TblEmpLateDeductionCase(CaseID,EmpID,BranchID,WorkDate,AttendanceID,Amount,LedgerEntryID,Status,LateMinutes)
+    VALUES(193,46,3,'2026-12-30',93,NULL,NULL,N'pending_manager',20);
+    INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CreatedByUserID)
+    VALUES(3,46,'2026-12-30',N'credit',N'monthly_salary',10,'2026-12',N'MonthlySalary:2026-12',46,7);
+    INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+    SELECT '${tenant}',3,46,'2026-12',ID,1000,1,1000,N'monthly_salary',N'ordinary-payroll',ID,3,'2026-12',7
+    FROM dbo.TblEmpLedgerEntry WHERE EmpID=46;`);
+  const key={empId:46,branchId:3,workDate:'2026-12-30'},context={tenantId:tenant,actor:{kind:'user' as const,userId:7}};
+  let attempts=0;
+  async function runCase(amount:number,extra=false){
+   const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+   try{
+    const scope=await prepareUnifiedLateCaseScopeDraft(tx,key,context);
+    const out=await runUnifiedLateCaseDraft(tx,scope,key,context,async writer=>{
+     let ledger:number|null=null;
+     if(amount>0){
+       const result=await upsertLateDeductionLedgerEntry(writer,{empId:46,branchId:3,workDate:key.workDate,attendanceId:93,amount,lateMinutes:20,kind:'manager_decision',createdByUserId:7});
+       ledger=result.ledgerEntryId;
+     }else await voidLateDeductionLedgerEntry(writer,{attendanceId:93,branchId:3,voidReason:'fixture exact cancel'});
+     await writer.request().input('amount',sql.Decimal(12,2),amount||null).input('ledger',sql.Int,ledger).input('status',sql.NVarChar(40),amount?'manager_applied':'cancelled').query("UPDATE dbo.TblEmpLateDeductionCase SET Amount=@amount,LedgerEntryID=@ledger,Status=@status WHERE CaseID=193");
+     if(amount)await writer.deferNotice?.({caseId:193,empId:46,branchId:3,event:'manager_decision',text:'fixture notice '+amount});
+     if(extra)await writer.request().query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth) VALUES(3,46,'2026-12-30',N'credit',N'bonus',1,'2026-12')");
+     return ledger;
+    });
+    // Canonical case callback never receives a provider sender.
+    await tx.commit();return out;
+   }catch(e){try{await tx.rollback()}catch{}throw e;}
+  }
+  const initial=await runCase(2);assert.equal(initial.noticeIds.length,1);assert.equal(attempts,0);
+  const sender=async(p:{metadata:Record<string,unknown>})=>{attempts++;const r=await query("SELECT Amount FROM dbo.TblEmpLateDeductionCase WHERE CaseID=193");assert.equal(Number(r.recordset[0].Amount),attempts===1?2:3);assert.ok(p.metadata.noticeId);return{sent:attempts===1};};
+  assert.deepEqual(await dispatchUnifiedAttendanceNoticeDraft(db,initial.noticeIds[0],sender),{attempted:true,state:'sent'});
+  assert.deepEqual(await dispatchUnifiedAttendanceNoticeDraft(db,initial.noticeIds[0],sender),{attempted:false});assert.equal(attempts,1);
+  const replay=await runCase(2);assert.equal(replay.noticeIds.length,0);assert.equal(attempts,1);
+  await assert.rejects(()=>runCase(4,true),/extra ledger|unrelated ledger/);assert.equal(attempts,1);
+  const counts=await query("SELECT COUNT(*) n FROM dbo.EmployeeExpenseAttendanceNotice WHERE EmpID=46");assert.equal(counts.recordset[0].n,1);
+  const later=await runCase(3);assert.equal(later.noticeIds.length,1);
+  assert.deepEqual(await dispatchUnifiedAttendanceNoticeDraft(db,later.noticeIds[0],sender),{attempted:true,state:'uncertain'});
+  assert.deepEqual(await dispatchUnifiedAttendanceNoticeDraft(db,later.noticeIds[0],sender),{attempted:false});assert.equal(attempts,2);
+  const cancel=await runCase(0);assert.equal(cancel.noticeIds.length,0);
+  const rev=await query("SELECT BeforeMinor,AfterMinor FROM dbo.EmployeeExpensePayrollDeductionRevision WHERE EmpID=46 ORDER BY RevisionNumber");
+  assert.deepEqual(rev.recordset.map(r=>[Number(r.BeforeMinor),Number(r.AfterMinor)]),[[0,200],[200,300],[300,0]]);
+  const final=await query("SELECT SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END) Balance FROM dbo.TblEmpLedgerEntry WHERE EmpID=46 AND IsVoided=0");assert.equal(Number(final.recordset[0].Balance),10);
  });
 });
