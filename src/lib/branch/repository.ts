@@ -1,3 +1,4 @@
+import type {Transaction} from 'mssql';
 import 'server-only';
 import { getPool, sql } from '@/lib/db';
 import { now as businessClockNow } from '@/modules/operations/clock/BusinessClock';
@@ -74,10 +75,9 @@ const BRANCH_SELECT = `
   ISNULL(ExternalNotificationsEnabled, CASE WHEN IsActive = 1 THEN 1 ELSE 0 END) AS ExternalNotificationsEnabled
 `;
 
-export async function getBranchById(branchId: number): Promise<BranchRecord | null> {
-  const db = await getPool();
-  const result = await db
-    .request()
+export async function getBranchById(branchId: number, tx?: Transaction): Promise<BranchRecord | null> {
+  const request = tx ? new sql.Request(tx) : (await getPool()).request();
+  const result = await request
     .input('branchId', sql.Int, branchId)
     .query(`
       SELECT ${BRANCH_SELECT}
@@ -239,10 +239,10 @@ export async function countUserValidDefaults(
 export async function getUserBranchAccess(
   userId: number,
   branchId: number,
+  tx?: Transaction,
 ): Promise<UserBranchAccessRecord | null> {
-  const db = await getPool();
-  const result = await db
-    .request()
+  const request = tx ? new sql.Request(tx) : (await getPool()).request();
+  const result = await request
     .input('userId', sql.Int, userId)
     .input('branchId', sql.Int, branchId)
     .query(`

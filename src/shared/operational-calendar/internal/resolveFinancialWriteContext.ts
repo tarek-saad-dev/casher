@@ -57,11 +57,11 @@ export async function resolveFinancialWriteContextInTransaction(
   const openShift = await getUserOpenShiftInTransaction(tx, userId);
 
   if (openShift?.status) {
-    const branch = await getBranchById(openShift.branchId);
+    const branch = await getBranchById(openShift.branchId,tx);
     if (!branch || !branch.isActive) {
       throw new BranchDomainError('BRANCH_NOT_FOUND', 'الفرع غير موجود', 403);
     }
-    await validateUserBranchAccess(userId, openShift.branchId);
+    await validateUserBranchAccess(userId, openShift.branchId,undefined,tx);
 
     const locked = await lockOperationalWrite(tx, {
       branchId: openShift.branchId,
@@ -80,7 +80,7 @@ export async function resolveFinancialWriteContextInTransaction(
     };
   }
 
-  const access = await validateUserBranchAccess(userId, input.locationId);
+  const access = await validateUserBranchAccess(userId, input.locationId,undefined,tx);
   if (!access.canOperate) {
     throw new BranchDomainError(
       'OPERATION_NOT_ALLOWED',
@@ -89,7 +89,7 @@ export async function resolveFinancialWriteContextInTransaction(
     );
   }
 
-  const branch = await getBranchById(input.locationId);
+  const branch = await getBranchById(input.locationId,tx);
   if (!branch || !branch.isActive) {
     throw new BranchDomainError('BRANCH_NOT_FOUND', 'الفرع غير موجود', 403);
   }

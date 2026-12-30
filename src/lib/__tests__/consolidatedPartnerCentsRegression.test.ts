@@ -38,12 +38,18 @@ function setReport(branch:number,net:number, shares:Record<string,number>) {
 
 describe.each([['controlled', controlled],['real', live]] as const)('consolidated %s API exact cents', (_label,GET)=>{
   beforeEach(()=>setup.reports.clear());
-  async function request(){
-    const res=await GET(new NextRequest('http://localhost/api/admin/reports/partners?year=2026&month=6&scope=all'));
+  async function request(month=12){
+    const res=await GET(new NextRequest('http://localhost/api/admin/reports/partners?year=2026&month='+month+'&scope=all'));
     expect(res.status).toBe(200);
     const result=await res.json();
     return result.consolidated;
   }
+  it('preserves pre-December entitlement numbers exactly',async()=>{
+    setReport(1,0.01,{B:50,A:50});setReport(2,0,{A:50,B:50});
+    const x=await request(11);
+    expect(x.entitlements).toEqual(expect.arrayContaining([{partnerCode:'A',name:'A',total:0.01},{partnerCode:'B',name:'B',total:0.01}]));
+    expect(x.roundingReviewRequired).toBeUndefined();
+  });
   it('distributes a single cent only once, deterministic partner-code tie order',async()=>{
     setReport(1,0.01,{B:50,A:50});
     setReport(2,0,{A:50,B:50});

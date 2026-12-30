@@ -217,12 +217,15 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
  const result=await createUnifiedExpenseDraft({
    async withSerializableTransaction(run){
      const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+     let phase='begin';
      try{const value=await run({
        async authorizeAndAcquireScopeLocks(){
-         await input.authorizeSignedScope();
+         phase='signed-authorization';await input.authorizeSignedScope();
+         phase='scope-lock';
          await bind(tx,intent.scope).input('request',sql.UniqueIdentifier,intent.requestId).query(singleUnifiedExpenseScopeLockSql);
        },
        async findReceipt(tenantId,requestId){
+         phase='existing-receipt-proof';
          const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('request',sql.UniqueIdentifier,requestId).query(`
            SELECT TOP(2) EventID,BranchID,EmpID,PayrollMonth,IntentHash,Kind,LedgerEntryID,CashMoveID,AmountMinor,ActorUserID,
              CASE WHEN EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationEvent rev WITH(UPDLOCK,HOLDLOCK) WHERE rev.OriginalEventID=ev.EventID) THEN 1 ELSE 0 END AS Reversed
@@ -244,11 +247,13 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
          await proveUnifiedProductExpenseReplay(tx,intent.scope,{expenseRequestId:intent.requestId,ledgerDebitId,eventId});replayInvID=proof.invID;
          return {fingerprint,cashMoveId:proof.cashMoveId,ledgerDebitId,allocationEventId:eventId,reversed:false};
        },
-       async assertNewWriteOperationalContext(){await input.verifyOperationalContext(tx);},
+       async assertNewWriteOperationalContext(){phase='operational-context';await input.verifyOperationalContext(tx);},
        async readLockedSourceProjection(){
+         phase='source-projection';
          return {sources:await readSources(tx,intent.scope,input.actorUserId,productPostingBySlice),balanceBeforeMinor:await balance(tx,intent.scope)};
        },
        async postOneCanonicalExpense(){
+         phase='canonical-cash-ledger';
          canonicalResult=await input.postCanonicalExpense(tx);
          if(canonicalResult.idempotentReplay)return fail('Legacy expense replay cannot be assigned new historical slices');
          const proof=await proveCashLedger(tx,intent,canonicalResult.cashMoveId);
@@ -256,8 +261,9 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
          return {scope:intent.scope,amountMinor:intent.amountMinor,cashMoveId:proof.cashMoveId,ledgerDebitId:proof.ledgerDebitId,
            ledgerCashMoveId:proof.cashMoveId,direction:'debit',entryReason:'advance'};
        },
-       async readLockedBalance(){return balance(tx,intent.scope);},
+       async readLockedBalance(){phase='balance-conservation';return balance(tx,intent.scope);},
        async appendImmutableReceiptAndSlices(command,fingerprint,posted,plan){
+         phase='immutable-receipt';
          const byPosting=new Map<number,number>();
          for(const slice of plan.slices){
            if(slice.costCenter!=='retail-product')continue;
@@ -271,7 +277,9 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
              postingId,ledgerDebitId:posted.ledgerDebitId,amountMinor});
          return append(tx,command,fingerprint,posted,plan,input.actorUserId);
        },
-     });await tx.commit();return value;}catch(error){try{await tx.rollback();}catch{/* already rolled back */}throw error;}
+     });phase='commit';await tx.commit();return value;}catch(error){try{await tx.rollback();}catch{/* already rolled back */}
+       if((error as {code?:string})?.code==='ETIMEOUT')console.error('[unified expense draft] SQL timeout phase',phase);
+       throw error;}
    },
  },intent);
  if(result.kind==='replayed'){
