@@ -154,7 +154,14 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       try{
         const result=await mutateScopedQueueInTx(tx,{ticketId,branchId:branch.branchId,tenantId:branch.tenantId,userId:userID,action,
           transferEmpId:transferEmpId!=null?Number(transferEmpId):undefined,notes:typeof notes==='string'?notes:null});
-        if(result.handled){await tx.commit();return NextResponse.json({ok:true,newStatus:result.newStatus});}
+        if(result.handled){
+          await tx.commit();
+          if(result.changed)try{
+            const {AvailabilityMutationNotifier}=await import('@/lib/booking/AvailabilityMutationNotifier');
+            for(const employeeId of new Set([result.empId,result.previousEmpId]))await AvailabilityMutationNotifier.queueOccupancyChanged({employeeId,businessDate:result.businessDate,branchId:result.branchId,reason:'scoped_queue_'+action});
+          }catch{/* best effort after commit */}
+          return NextResponse.json({ok:true,newStatus:result.newStatus});
+        }
         await tx.rollback();
       }catch{try{await tx.rollback();}catch{}return NextResponse.json({ok:false,error:'SCOPED_QUEUE_UNPROVEN'},{status:409});}
     }

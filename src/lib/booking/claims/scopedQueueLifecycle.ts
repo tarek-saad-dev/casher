@@ -6,12 +6,12 @@ import {bindBookingSlotClaimTx} from './BookingSlotClaimSqlStore';
 import {absoluteSlotStartsForInterval} from './slotClaimMath';
 import {assertEmployeeIntervalAvailable} from '@/lib/scheduleIntegrity';
 import {normalizeQueueHistoryActorColumn} from '@/lib/queue/queueTicketHistoryActor';
-export type ScopedQueueMutation={ticketId:number;branchId:number;tenantId:string|null|undefined;userId:number;action:string;transferEmpId?:number;notes?:string|null};
+export type ScopedQueueMutation={ticketId:number;branchId:number;tenantId:string|null|undefined;userId:number;action:string;transferEmpId?:number;notes?:string|null;forceAnnounce?:boolean};
 const deny=()=>Error('SCOPED_QUEUE_UNPROVEN');
 const transitions:Record<string,readonly string[]>={waiting:['called','in_service','no_show'],called:['arrived','in_service','skipped'],arrived:['in_service'],in_service:['done'],skipped:['waiting','called']};
 const timeCols:Record<string,string>={called:'CalledAt',arrived:'ArrivedAt',in_service:'ServiceStartedAt',done:'ServiceEndedAt'};
 const actionNames:Record<string,string>={in_service:'start_service',waiting:'reschedule'};
-export async function mutateScopedQueueInTx(tx:Transaction,input:ScopedQueueMutation,env:NodeJS.ProcessEnv=process.env):Promise<{handled:true;newStatus:string}|{handled:false}>{
+export async function mutateScopedQueueInTx(tx:Transaction,input:ScopedQueueMutation,env:NodeJS.ProcessEnv=process.env):Promise<{handled:true;newStatus:string;changed:boolean;empId:number;previousEmpId:number;branchId:number;businessDate:string}|{handled:false}>{
   if(!cutScopedClaimsModeConfigured(env))return {handled:false};
   const r=await tx.request().input('id',sql.Int,input.ticketId).query<{
     Status:string;BranchID:number;EmpID:number;BookingID:number|null;ClientID:number|null;QueueDate:string;EstimatedStartTime:Date;ServiceStartedAt:Date|null;DurationMinutes:number;Now:Date;
@@ -24,13 +24,15 @@ export async function mutateScopedQueueInTx(tx:Transaction,input:ScopedQueueMuta
   if(input.branchId!==row.BranchID||!Number.isSafeInteger(input.userId)||input.userId<=0||
     !Number.isSafeInteger(row.DurationMinutes)||row.DurationMinutes<1||row.DurationMinutes>1440)throw deny();
   const old=String(row.Status).toLowerCase(),action=input.action;
-  const transfer=action==='transfer',next=transfer?old:action;
+  const transfer=action==='transfer',announce=action==='announce',next=transfer?old:announce?'called':action;
+  const response={handled:true as const,newStatus:next,empId:transfer?Number(input.transferEmpId):row.EmpID,previousEmpId:row.EmpID,branchId:row.BranchID,businessDate:row.QueueDate};
+  if(announce&&!['waiting','called'].includes(old))throw deny();
   if(transfer){
     if(!['waiting','called','arrived'].includes(old)||row.BookingID!==null||!Number.isSafeInteger(input.transferEmpId)||Number(input.transferEmpId)<=0)throw deny();
-    if(input.transferEmpId===row.EmpID)return {handled:true,newStatus:old};
+    if(input.transferEmpId===row.EmpID)return {...response,changed:false};
     if(await resolveCutScopedClaimModeInTx(tx,{...binding,empId:input.transferEmpId!},env)!=='cut_enforce')throw deny();
-  }else if(old===next)return {handled:true,newStatus:old};
-  else if(!(transitions[old]??[]).includes(next))throw deny(); // cancellation uses canonical cancel core.
+  }else if(old===next&&!(announce&&input.forceAnnounce===true))return {...response,changed:false};
+  else if(!(old===next&&announce&&input.forceAnnounce===true)&&!(transitions[old]??[]).includes(next))throw deny(); // cancellation uses canonical cancel core.
   let linked:{bookingId:number;startAt:Date;endAt:Date;status:string;ownerKey:string|null;converted:boolean}|null=null;
   if(row.BookingID!==null){
     if(['skipped','no_show','waiting'].includes(next))throw deny();
@@ -70,8 +72,8 @@ export async function mutateScopedQueueInTx(tx:Transaction,input:ScopedQueueMuta
     await assertEmployeeIntervalAvailable({empId:employee,branchId:row.BranchID,operationalDate:row.QueueDate,startAt:start,endAt:end,
       excludeQueueTicketId:input.ticketId,excludeBookingId:linked?.bookingId,transaction:tx,installedSchemaOnly:true});
   }
-  const actor=await tx.request().query<{ActorColumn:string}>(`SELECT CASE WHEN COL_LENGTH('dbo.QueueTicketHistory','ActionByUserID') IS NOT NULL THEN N'ActionByUserID'
-      WHEN COL_LENGTH('dbo.QueueTicketHistory','UserID') IS NOT NULL THEN N'UserID' ELSE NULL END AS ActorColumn`);
+  const actor=await tx.request().query<{ActorColumn:string;HasAnnouncedAt:number}>(`SELECT CASE WHEN COL_LENGTH('dbo.QueueTicketHistory','ActionByUserID') IS NOT NULL THEN N'ActionByUserID'
+      WHEN COL_LENGTH('dbo.QueueTicketHistory','UserID') IS NOT NULL THEN N'UserID' ELSE NULL END AS ActorColumn,CASE WHEN COL_LENGTH('dbo.QueueTickets','AnnouncedAt') IS NOT NULL THEN 1 ELSE 0 END HasAnnouncedAt`);
   const actorCol=normalizeQueueHistoryActorColumn(actor.recordset[0]?.ActorColumn);
   const changed=await tx.request().input('id',sql.Int,input.ticketId).input('old',sql.NVarChar(30),row.Status)
     .input('next',sql.NVarChar(30),next).input('emp',sql.Int,transfer?input.transferEmpId!:row.EmpID)
@@ -79,10 +81,11 @@ export async function mutateScopedQueueInTx(tx:Transaction,input:ScopedQueueMuta
     .input('now',sql.DateTime2,row.Now).query(`
       UPDATE dbo.QueueTickets SET EmpID=@emp,Status=@next,Notes=COALESCE(@notes,Notes),UpdatedAt=GETDATE()
        ${!transfer&&timeCols[next]?','+timeCols[next]+'=@now':''}
+       ${announce&&actor.recordset[0]?.HasAnnouncedAt===1?',AnnouncedAt=@now':''}
       WHERE QueueTicketID=@id AND Status=@old;SELECT @@ROWCOUNT n;`);
   if(Number(changed.recordset[0]?.n)!==1)throw deny();
   await tx.request().input('id',sql.Int,input.ticketId).input('old',sql.NVarChar(30),old).input('next',sql.NVarChar(30),next)
-    .input('action',sql.NVarChar(30),transfer?'transfer':actionNames[next]??next).input('user',sql.Int,input.userId)
+    .input('action',sql.NVarChar(30),transfer?'transfer':announce?'announce':actionNames[next]??next).input('user',sql.Int,input.userId)
     .input('notes',sql.NVarChar(500),typeof input.notes==='string'?input.notes.slice(0,500):null)
     .query(`INSERT dbo.QueueTicketHistory(QueueTicketID,OldStatus,NewStatus,ActionType,[${actorCol}],Notes) VALUES(@id,@old,@next,@action,@user,@notes);
       IF @old<>@next AND OBJECT_ID(N'dbo.QueueTicketStatusHistory',N'U') IS NOT NULL
@@ -93,5 +96,5 @@ export async function mutateScopedQueueInTx(tx:Transaction,input:ScopedQueueMuta
     if(Number(upd.recordset[0]?.n)!==1)throw deny();
     if(next==='done'){const claims=bindBookingSlotClaimTx(tx),n=(await claims.listByBookingId(linked.bookingId)).length;if(await claims.deleteByBookingId(linked.bookingId)!==n)throw deny();}
   }
-  return {handled:true,newStatus:next};
+  return {...response,changed:true};
 }
