@@ -29,10 +29,26 @@ async function now(tx:Transaction):Promise<Date>{
  if(!out.recordset[0])throw Error('SQL_CLOCK_UNAVAILABLE');
  return out.recordset[0].NowUtc;
 }
-async function transaction<T>(db:ConnectionPool,op:(tx:Transaction)=>Promise<T>):Promise<T>{
+type TestNoCount='ON'|'OFF';
+async function assertSessionOption(tx:Transaction,mode:TestNoCount){
+ const r=await req(tx).query<{NoCount:number}>('SELECT @@OPTIONS & 512 AS NoCount');
+ if(r.recordset[0]?.NoCount!==(mode==='ON'?512:0))throw Error('ISOLATED_NOCOUNT_FIXTURE_MISMATCH');
+}
+async function transaction<T>(db:ConnectionPool,op:(tx:Transaction)=>Promise<T>,testNoCount?:TestNoCount):Promise<T>{
  const tx=new sql.Transaction(db);
  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
- try{const value=await op(tx);await tx.commit();return value;}
+ try{
+  // mssql may reset session options between independent pooled requests.
+  // This is a test-only option on a pinned transaction connection, asserted
+  // before and after the actual mutations rather than on another connection.
+  if(testNoCount){
+   await req(tx).batch(testNoCount==='ON'?'SET NOCOUNT ON':'SET NOCOUNT OFF');
+   await assertSessionOption(tx,testNoCount);
+  }
+  const value=await op(tx);
+  if(testNoCount)await assertSessionOption(tx,testNoCount);
+  await tx.commit();return value;
+ }
  catch(error){await tx.rollback().catch(()=>null);throw error;}
 }
 function target(r:sql.Request,tenant:string,browserDigest:string){
@@ -61,7 +77,7 @@ async function issueSession(tx:Transaction,resolve:AccountResolver,tenantId:stri
 
 /** Test only factory: refuses all remote/live environments even with env flags.
  * Future routes require a reviewed separately activated factory and trusted adapter. */
-export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
+export async function createIsolatedMessageDraftWriter(db:ConnectionPool,testOptions:{sessionNoCount?:TestNoCount}={}){
  // mssql exposes its connection config at runtime but omits it from public TS types.
  // Inspect strictly; absence or unknown shape must fail closed, not bypass the guard.
  const config:unknown=Reflect.get(db,'config');
@@ -73,12 +89,13 @@ export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
    throw Error('DRAFT_WRITER_ISOLATED_ONLY');
  const database=await db.request().query<{Name:string}>('SELECT DB_NAME() AS Name');
  if(database.recordset[0]?.Name!=='last132_agent')throw Error('DRAFT_WRITER_ISOLATED_ONLY');
+ const runTx=<T>(op:(tx:Transaction)=>Promise<T>)=>transaction(db,op,testOptions.sessionNoCount);
 
  return {
   /** Persist only a prevalidated, authenticated paired-provider start.
    * Caller must obtain scope/receipt from trusted server integration, never from browser JSON. */
   async prepare(started:ProviderStarted,expected:ExpectedMessageStart){
-   return transaction(db,async tx=>{
+   return runTx(async tx=>{
     const at=await now(tx);
     const p=validateProviderStart(started,expected,at.getTime());
     if(!p)throw Error('INVALID_PENDING');
@@ -99,33 +116,39 @@ export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
   },
   /** CAS READY -> VERIFYING; the database, not process clock, owns expiry. */
   async claim(tenant:string,browserDigest:string,lease:string){
-   const r=await target(db.request(),tenant,browserDigest).input('lease',sql.UniqueIdentifier,lease)
+   return runTx(async tx=>{
+   const r=await target(req(tx),tenant,browserDigest).input('lease',sql.UniqueIdentifier,lease)
     .query<PendingRow>(`UPDATE dbo.CutClubMessagePending SET Status='VERIFYING',VerifyLease=@lease
       OUTPUT ${output} WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='READY' AND VerifyLease IS NULL
       AND ExpiresAtUtc>SYSUTCDATETIME() AND CreatedAtUtc<=SYSUTCDATETIME()`);
    if(r.recordset.length!==1)return null;
    const claimed=fromRow(r.recordset[0]);
    return claimed.tenantId===tenant&&claimed.browserTokenDigest===browserDigest&&claimed.lease===lease&&claimed.status==='VERIFYING'?claimed:null;
+   });
   },
   /** Release a lease only for a trusted pending/outage result; a consumed
    * provider result with lost receipt must never become a session on retry. */
   async releasePending(tenant:string,browserDigest:string,lease:string){
-   const r=await target(db.request(),tenant,browserDigest).input('lease',sql.UniqueIdentifier,lease)
+   return runTx(async tx=>{
+   const r=await target(req(tx),tenant,browserDigest).input('lease',sql.UniqueIdentifier,lease)
     .query<{TokenDigest:string;TenantId:string}>(`UPDATE dbo.CutClubMessagePending SET Status='READY',VerifyLease=NULL
       OUTPUT INSERTED.TokenDigest,INSERTED.TenantId WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='VERIFYING' AND VerifyLease=@lease
       AND ExpiresAtUtc>SYSUTCDATETIME()`);
    return r.recordset.length===1&&r.recordset[0].TokenDigest===browserDigest&&lower(r.recordset[0].TenantId)===tenant;
+   });
   },
   async cancel(tenant:string,browserDigest:string){
-   const r=await target(db.request(),tenant,browserDigest).query<{TokenDigest:string;TenantId:string}>(`UPDATE dbo.CutClubMessagePending SET Status='CANCELLED',VerifyLease=NULL
+   return runTx(async tx=>{
+   const r=await target(req(tx),tenant,browserDigest).query<{TokenDigest:string;TenantId:string}>(`UPDATE dbo.CutClubMessagePending SET Status='CANCELLED',VerifyLease=NULL
       OUTPUT INSERTED.TokenDigest,INSERTED.TenantId WHERE TenantId=@tenant AND TokenDigest=@digest AND Status IN('READY','VERIFYING')`);
    return r.recordset.length===1&&r.recordset[0].TokenDigest===browserDigest&&lower(r.recordset[0].TenantId)===tenant;
+   });
   },
   /** Only a typed authenticated provider receipt can enter this transaction.
    * Wrong lease/tenant/token/phone/purpose/scope/receipt/expiry is rejected.
    * Consume, account resolution and explicit session proof commit together. */
   async consume(tenant:string,browserDigest:string,lease:string,receipt:ProviderReceipt,scope:PairedProviderScope,resolve:AccountResolver){
-   return transaction(db,async tx=>{
+   return runTx(async tx=>{
     const found=await target(req(tx),tenant,browserDigest).query<PendingRow>(`SELECT ${fields}
        FROM dbo.CutClubMessagePending WITH(UPDLOCK,HOLDLOCK) WHERE TenantId=@tenant AND TokenDigest=@digest`);
     const row=found.recordset[0];
@@ -144,7 +167,7 @@ export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
   /** Consumes a verified, leased ordinary OTP and writes explicit OTP proof.
    * This is the safe future replacement for creation-time inference. */
   async consumeOtp(tenant:string,browserDigest:string,lease:string,receipt:VerifiedOtpReceipt,resolve:AccountResolver){
-   return transaction(db,async tx=>{
+   return runTx(async tx=>{
     const picked=await target(req(tx),tenant,browserDigest).input('lease',sql.UniqueIdentifier,lease)
       .query<{PhoneNormalized:string;Purpose:MessagePending['purpose'];ChallengeID:string}>(`
        SELECT PhoneNormalized,Purpose,ChallengeID FROM dbo.CutClubOtpPending WITH(UPDLOCK,HOLDLOCK)

@@ -137,11 +137,9 @@ describe.skipIf(!enabled)('OFF-only CUT CLUB verification writer, real disposabl
   const dedicated=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,
      options:{encrypt:false,trustServerCertificate:true},pool:{max:1,min:1,idleTimeoutMillis:30000}}).connect();
   try{
-   await dedicated.request().query(setting==='ON'?'SET NOCOUNT ON':'SET NOCOUNT OFF');
-   const check=async()=>{const result=await dedicated.request().query<{NoCount:number}>('SELECT @@OPTIONS & 512 AS NoCount');
-     expect(result.recordset[0].NoCount).toBe(setting==='ON'?512:0);};
-   await check();
-   const isolated=await createIsolatedMessageDraftWriter(dedicated);
+   // Factory asserts @@OPTIONS before AND after every write inside the actual
+   // pinned transaction; standalone pool queries can reset the setting.
+   const isolated=await createIsolatedMessageDraftWriter(dedicated,{sessionNoCount:setting});
    const start=await sqlNow(),p:MessagePending={tenantId:tenant,requestId:randomUUID(),challengeId:randomUUID(),phone,purpose:'LOGIN',
     browserTokenDigest:dig(randomUUID()),scope,createdAtMs:start,expiresAtMs:start+120000,status:'READY',lease:null};
    const issued={...p,message:'CUT CLUB: أؤكد تسجيل الدخول. طلب: '+'A'.repeat(32)};
@@ -156,7 +154,6 @@ describe.skipIf(!enabled)('OFF-only CUT CLUB verification writer, real disposabl
    expect(await isolated.cancel(tenant,cancel.browserTokenDigest)).toBe(true);
    const otp=await makeOtp(),otpToken=await isolated.consumeOtp(tenant,otp.pendingDigest,otp.lease,otp.receipt,resolve);
    expect(await isolated.maySpend(tenant,otpToken,60_000)).toBe(true);
-   await check();
   }finally{await dedicated.close();}
  });
  it('explicit verified ordinary OTP is fresh, atomically consumed, scoped, and replay-safe while global pause gives no bypass',async()=>{
