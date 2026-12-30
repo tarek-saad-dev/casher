@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -50,6 +50,11 @@ describe('DRVO migration manifest', () => {
   });
 
   it('uses stable checksums for SQL-backed migrations', () => {
+    const duration=DRVO_MIGRATIONS.find(m=>m.migrationKey==='queue-ticket-duration')!;
+    expect(duration.migrationId).toBe(69);expect(duration.dependencies).toEqual(['booking-prerequisites']);
+    expect(duration.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
+    expect(duration.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/069-queue-ticket-duration/schema.sql')));
+    expect(duration.checksum).toBe('3b905058e0d01f2fe0565e5b3295ecbbf717d393c958e53e555fd2738bc453c4');
     const platform = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'platform-core')!;
     const treasury = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'treasury-movement-registry')!;
     const holdKey = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'booking-hold-key')!;
