@@ -1566,7 +1566,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       expect((await POST(request({...body,clientId:99999999}))).status).toBe(409);
       const evidence=await pool!.request().input('id',mssql.Int,bookingId).query("SELECT b.ClientID,b.BranchID,b.AssignedEmpID,b.Status,b.Source,b.CreatedByUserID,c.TenantId FROM dbo.Bookings b JOIN dbo.TblClient c ON c.ClientID=b.ClientID WHERE b.BookingID=@id;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=@id AND EmpID=9 AND BranchID=1;SELECT ProID,EmpID,Qty,Price,DurationMinutes FROM dbo.BookingServices WHERE BookingID=@id;SELECT COUNT(*) n FROM dbo.Bookings WHERE BookingID>=11000;SELECT Name,Mobile,TenantId FROM dbo.TblClient WHERE ClientID=7;SELECT COUNT(*) n FROM dbo.TblClient");
       const sets=evidence.recordsets as Array<Array<Record<string,unknown>>>,before=clientBefore.recordsets as Array<Array<Record<string,unknown>>>;
-      expect(sets[0][0]).toMatchObject({ClientID:7,BranchID:1,AssignedEmpID:9,Status:'confirmed',Source:'phone',CreatedByUserID:1,TenantId:tenant});
+      expect(sets[0][0]).toMatchObject({ClientID:7,BranchID:1,AssignedEmpID:9,Status:'confirmed',Source:'phone',CreatedByUserID:1});expect(String(sets[0][0].TenantId).toLowerCase()).toBe(tenant);
       expect(sets[1][0].n).toBe(6);expect(sets[2][0]).toMatchObject({ProID:77,EmpID:9,Qty:1,Price:200,DurationMinutes:30});expect(sets[3][0].n).toBe(1);
       expect(sets[4]).toEqual(before[0]);expect(sets[5]).toEqual(before[1]);
     }finally{
