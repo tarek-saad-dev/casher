@@ -3,6 +3,7 @@ import mssql from 'mssql';
 import {NextRequest} from 'next/server';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {queueLifecycleKnownTimingSql} from '@/lib/queue/lifecycleKnownTimingSql';
 
 const enabled = process.env.CI === 'true' && process.env.CUT_CLUB_EPHEMERAL_SQL === '1' &&
   process.env.CUT_CLUB_EPHEMERAL_HOST === '127.0.0.1';
@@ -507,6 +508,23 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       expect(rows.recordset).toEqual([{QueueTicketID:699,DurationMinutes:null},{QueueTicketID:700,DurationMinutes:computed}]);
       const intervals=(await strict()).get(9)??[];
       expect(intervals).toHaveLength(1);expect(intervals[0].end.getTime()-intervals[0].start.getTime()).toBe(computed*60000);
+    });
+  });
+  it('legacy lifecycle timing backfill never populates unknown historical duration or invents an end time',async()=>{
+    await inTransaction(async tx=>{
+      await tx.request().query(`
+        ALTER TABLE dbo.QueueTickets ADD ExpectedStartAt DATETIME2 NULL,ExpectedEndAt DATETIME2 NULL,
+          LastStatusChangedAt DATETIME2 NULL,ServiceEndedAt DATETIME2 NULL,ArrivedAt DATETIME2 NULL,CalledAt DATETIME2 NULL;
+        INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes)
+          VALUES(701,N'FIX-UNKNOWN',1,N'completed',9,'2026-12-28T10:00:00','2026-12-28','2026-12-28T09:30:00',NULL),
+                (702,N'FIX-KNOWN',2,N'completed',9,'2026-12-28T11:00:00','2026-12-28','2026-12-28T10:30:00',40);
+      `);
+      await tx.request().query(queueLifecycleKnownTimingSql);
+      const r=await tx.request().query("SELECT QueueTicketID,DurationMinutes,ExpectedStartAt,ExpectedEndAt,LastStatusChangedAt FROM dbo.QueueTickets WHERE QueueTicketID IN(701,702) ORDER BY QueueTicketID");
+      expect(r.recordset[0]).toMatchObject({QueueTicketID:701,DurationMinutes:null,ExpectedEndAt:null});
+      expect(r.recordset[0].ExpectedStartAt.toISOString()).toBe('2026-12-28T10:00:00.000Z');expect(r.recordset[0].LastStatusChangedAt.toISOString()).toBe('2026-12-28T09:30:00.000Z');
+      expect(r.recordset[1]).toMatchObject({QueueTicketID:702,DurationMinutes:40});
+      expect(r.recordset[1].ExpectedEndAt.toISOString()).toBe('2026-12-28T11:40:00.000Z');
     });
   });
   it('draft queue duration refuses incompatible existing column without changing it',async()=>{
