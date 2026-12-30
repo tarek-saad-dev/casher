@@ -48,6 +48,7 @@ on:
           - alert-sound-off
           - appointments-on
           - appointments-off
+          - advance-purpose-report
 
 permissions:
   contents: read
@@ -67,7 +68,7 @@ jobs:
       - name: Checkout trusted main
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ inputs.action == 'advance-purpose-report' && github.ref_name || 'main' }}
           persist-credentials: false
 
       - name: Configure SSH
@@ -90,9 +91,9 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Verify (read only)
-        if: inputs.action == 'verify' || inputs.action == 'queue-verify'
+        if: inputs.action == 'verify' || inputs.action == 'queue-verify' || inputs.action == 'advance-purpose-report'
         env:
-          SCRIPT: ${{ inputs.action == 'queue-verify' && 'scripts/booking-pricing/verify-queue-readonly.ts' || 'scripts/booking-pricing/verify-readonly.ts' }}
+          SCRIPT: ${{ inputs.action == 'advance-purpose-report' && 'scripts/hr/advance-purpose-report-readonly.ts' || (inputs.action == 'queue-verify' && 'scripts/booking-pricing/verify-queue-readonly.ts' || 'scripts/booking-pricing/verify-readonly.ts') }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -114,7 +115,7 @@ jobs:
           REMOTE
 
       - name: Set BOOKING_PRICING_ENGINE_ENABLED
-        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify' && inputs.action != 'advance-purpose-report'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -160,7 +161,7 @@ jobs:
           REMOTE
 
       - name: Restart through the deploy workflow
-        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify' && inputs.action != 'advance-purpose-report'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -187,7 +188,7 @@ jobs:
           echo "Deploy finished green; the app was restarted with the new environment."
 
       - name: Verify production readiness
-        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify' && inputs.action != 'advance-purpose-report'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do
