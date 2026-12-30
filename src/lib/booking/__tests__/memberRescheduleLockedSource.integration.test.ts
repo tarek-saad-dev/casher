@@ -114,7 +114,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.TblEmpDailyAdjustmentWindow(AdjustmentWindowID INT,AdjustmentID INT,StartTime TIME,EndTime TIME,EndDayOffset INT,SortOrder INT);
       CREATE TABLE dbo.TblBranchExceptionalHours(ExceptionID INT,BranchID INT,BusinessDate DATE,IsClosed BIT,OpenTime TIME,CloseTime TIME,EndDayOffset INT,IsActive BIT,CancelledAt DATETIME2);
       CREATE SEQUENCE dbo.FixtureQueueTicketId AS INT START WITH 10000 INCREMENT BY 1; CREATE TABLE dbo.QueueTickets(QueueTicketID INT DEFAULT NEXT VALUE FOR dbo.FixtureQueueTicketId,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT,BranchID INT NULL,BookingID INT NULL,ClientID INT NULL,CancelledAt DATETIME2 NULL,Notes NVARCHAR(500) NULL,UpdatedAt DATETIME2 NULL,CalledAt DATETIME2 NULL,ArrivedAt DATETIME2 NULL,ServiceEndedAt DATETIME2 NULL);
-      ALTER TABLE dbo.QueueTickets ADD TicketPrefix NVARCHAR(20),Source NVARCHAR(30),Priority INT,CreatedByUserID INT,EstimatedWaitMinutes INT,WaitingCountAtCreation INT; CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT,ProID INT,ProName NVARCHAR(80),Qty DECIMAL(10,2),Price DECIMAL(10,2)); CREATE TABLE dbo.QueueTicketHistory(QueueTicketID INT,OldStatus NVARCHAR(30),NewStatus NVARCHAR(30),ActionType NVARCHAR(30),ActionByUserID INT,Notes NVARCHAR(500));
+      ALTER TABLE dbo.QueueTickets ADD AnnouncedAt DATETIME2 NULL,TicketPrefix NVARCHAR(20),Source NVARCHAR(30),Priority INT,CreatedByUserID INT,EstimatedWaitMinutes INT,WaitingCountAtCreation INT; CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT,ProID INT,ProName NVARCHAR(80),Qty DECIMAL(10,2),Price DECIMAL(10,2)); CREATE TABLE dbo.QueueTicketHistory(QueueTicketID INT,OldStatus NVARCHAR(30),NewStatus NVARCHAR(30),ActionType NVARCHAR(30),ActionByUserID INT,Notes NVARCHAR(500));
       CREATE TABLE dbo.TblBookingHold(HoldID BIGINT IDENTITY PRIMARY KEY,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200) UNIQUE,BusinessDate DATE,SessionKey NVARCHAR(120),ClientRequestId NVARCHAR(80),ConsumedAt DATETIME2,ReleasedAt DATETIME2);
       CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(80),BookingID INT,OwnerKey NVARCHAR(120),ExpiresAtUtc DATETIME2,CreatedAtUtc DATETIME2 DEFAULT SYSUTCDATETIME(),UNIQUE(EmpID,AbsoluteSlotStartUtc));
       IF OBJECT_ID(N'dbo.TenantAppEntitlement',N'U') IS NULL CREATE TABLE dbo.TenantAppEntitlement(TenantId UNIQUEIDENTIFIER,AppCode NVARCHAR(64),Status NVARCHAR(20),Source NVARCHAR(20),InstalledAt DATETIME2,DisabledAt DATETIME2);
@@ -1331,6 +1331,23 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         }
       });
     }finally{if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
+  });
+
+  it('scoped announce only calls an admitted waiting ticket, supports explicit repeat without reopening completed queue',async()=>{
+    const {mutateScopedQueueInTx}=await import('../claims/scopedQueueLifecycle');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const day=shiftBusinessDate(getCairoBusinessDate(),4),start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0}));
+      await tx.request().input('day',mssql.Date,day).input('start',mssql.DateTime2,start).query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,ClientID) VALUES(9048,N'FIX-ANNOUNCE',8,N'waiting',9,@start,@day,SYSUTCDATETIME(),30,1,7),(9049,N'FIX-DONE',9,N'done',9,@start,@day,SYSUTCDATETIME(),30,1,7)");
+      const args={ticketId:9048,branchId:1,tenantId:tenant,userId:1,action:'announce'};
+      await expect(mutateScopedQueueInTx(tx,{...args,ticketId:9049,forceAnnounce:true},env)).rejects.toThrow();
+      expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'called',changed:true,empId:9,branchId:1,businessDate:day});
+      expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'called',changed:false});
+      expect(await mutateScopedQueueInTx(tx,{...args,forceAnnounce:true},env)).toMatchObject({handled:true,newStatus:'called',changed:true});
+      const proof=await tx.request().query("SELECT Status,CalledAt,AnnouncedAt FROM dbo.QueueTickets WHERE QueueTicketID=9048;SELECT COUNT(*) n FROM dbo.QueueTicketHistory WHERE QueueTicketID=9048;SELECT Status FROM dbo.QueueTickets WHERE QueueTicketID=9049");
+      const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('called');expect(sets[0][0].CalledAt).toBeTruthy();expect(sets[0][0].AnnouncedAt).toBeTruthy();expect(sets[1][0].n).toBe(2);expect(sets[2][0].Status).toBe('done');
+    });
   });
 
 });
