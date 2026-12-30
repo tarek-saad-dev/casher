@@ -1200,6 +1200,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }catch(err){await seed.rollback();throw err;}
     allowFixturePool=true;
     try{
+      // Actual service entry point; an orphan BOOKING claim has no legacy booking row.
       const args={requestId:9040,assignedEmpId:29,proposedStartAt:start.toISOString(),tenantId:tenant,branchId:1};
       await expect(assignAddonTransfer(args)).rejects.toThrow('SCOPED_ADDON_TRANSFER_UNPROVEN');
       const before=await pool!.request().query('SELECT Status FROM dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100');
