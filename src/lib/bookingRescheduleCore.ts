@@ -859,6 +859,11 @@ export async function rescheduleBookingMove(args: {
        OR EXISTS(SELECT 1 FROM dbo.BookingOfferRedemption WITH(HOLDLOCK) WHERE BookingID=@id) THEN 1 ELSE 0 END Blocked`);
       if(deps.recordset.length!==1||deps.recordset[0]?.Blocked!==0)throw Error('SCOPED_CLAIMS_UNPROVEN');
       scopedOwner=await assertExactScopedBookingClaimsInTx(transaction,{...sourceBinding,bookingId,startAt:booking.startAt,endAt:booking.endAt});
+      if(source==='staff_patch_reschedule'&&String(locked.Status).toLowerCase()==='rescheduled'&&!isCrossBarber&&!branchChanged&&proposedStart.getTime()===interval.startMs&&proposedEnd.getTime()===interval.endMs){
+        await transaction.commit();
+        return {bookingId,oldStartAt:booking.startAt.toISOString(),oldEndAt:booking.endAt.toISOString(),oldEmpId:booking.assignedEmpId,oldEmpName:booking.empName,
+          newStartAt:booking.startAt.toISOString(),newEndAt:booking.endAt.toISOString(),newEmpId:booking.assignedEmpId,newEmpName:booking.empName,durationMinutes,customerName:booking.clientName};
+      }
     }
     // Public create takes booking:emp (then the tenant lock) before
     // operations-schedule. On the port path, take that interval lock first so

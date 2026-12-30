@@ -197,7 +197,7 @@ async function readCutScopedDayPlanTimezone(db:DbLike,branchId:number|null):Prom
   const rows=pair.recordset;
   if(rows.length!==2||rows[0].BranchID!==1||rows[0].BranchCode.toUpperCase()!=='GLEEM'||
     rows[1].BranchID!==3||rows[1].BranchCode.toUpperCase()!=='CAMP_CAESAR'||
-    rows.some(row=>String(row.TenantId).toLowerCase()!==tenant))throw Error('SCOPED_DAY_PLAN_TIMING_UNPROVEN');
+    rows.some((row:{TenantId:string})=>String(row.TenantId).toLowerCase()!==tenant))throw Error('SCOPED_DAY_PLAN_TIMING_UNPROVEN');
   const settings=await db.request().input('branch',sql.Int,branchId).query<{Timezone:string}>(`
     SELECT Timezone FROM dbo.QueueBookingSettings WITH(HOLDLOCK) WHERE BranchID=@branch`);
   if(settings.recordset.length!==1||settings.recordset[0]?.Timezone!=='Africa/Cairo')throw Error('SCOPED_DAY_PLAN_TIMING_UNPROVEN');
