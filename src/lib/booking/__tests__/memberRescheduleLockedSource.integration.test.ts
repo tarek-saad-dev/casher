@@ -1523,4 +1523,48 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }
   },30000);
 
+  it('actual scoped legacy staff create route calls canonical SQL writer, binds selected client and claims, replays one booking without customer mutation',async()=>{
+    const ctx=await import('@/lib/branch/context'),internal=await import('@/lib/booking/internalOpsBookingRequest'),composition=await import('@/lib/bookingSchedulingComposition');
+    const signed={branchId:1,branchCode:'GLEEM',tenantId:tenant,userId:1,canOperate:true};
+    const branchGuard=vi.spyOn(ctx,'requireActiveBranchContext').mockResolvedValue(signed as Awaited<ReturnType<typeof ctx.requireActiveBranchContext>>);
+    const internalGuard=vi.spyOn(internal,'resolveInternalOpsBookingRequest').mockResolvedValue({branchCode:'GLEEM',auth:{userId:1,canOperate:true,tenantId:tenant},bookingSource:'operations'});
+    const staff={actorType:'staff' as const,actorId:'1',tenantId:tenant,membershipId:'fixture-member',viewLocationId:null};
+    const actorGuard=vi.spyOn(composition,'buildStaffActorContext').mockResolvedValue(staff);
+    const actualHooks=createSchedulingPortHooks({
+      tenantId:tenant,actor:staff,occupancy:createLegacyWorkforceOccupancyAdapter(tenant),
+      publishOutbox:(tx,event)=>publishPlatformOutboxEvent(tx,{tenantId:tenant,...event}),
+    } as BookingSchedulingPorts);
+    const hookGuard=vi.spyOn(composition,'buildSchedulingPortHooksForActor').mockResolvedValue(actualHooks);
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE,global=process.env.BOOKING_V2_SLOT_CLAIMS_MODE;
+    process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';process.env.BOOKING_V2_SLOT_CLAIMS_MODE='off';
+    // Disposable fixture only: install columns already used by canonical writer; explicit IDs in earlier tests are unchanged.
+    await pool!.request().query(`ALTER TABLE dbo.TblBranch ADD BranchName NVARCHAR(80),ShortName NVARCHAR(80),Address NVARCHAR(80),Phone NVARCHAR(40),TimeZone NVARCHAR(50),BusinessDayCutoffTime TIME,DefaultOpenTime TIME,DefaultCloseTime TIME,CreatedAt DATETIME2,UpdatedAt DATETIME2,ExternalNotificationsEnabled BIT;
+      UPDATE dbo.TblBranch SET BranchName=N'Fixture branch',TimeZone=N'Africa/Cairo',BusinessDayCutoffTime='04:00',DefaultOpenTime='09:00',DefaultCloseTime='23:00',CreatedAt=SYSUTCDATETIME(),ExternalNotificationsEnabled=0;
+      UPDATE dbo.TblBranch SET BranchCode=N'CAMP_CAESAR',IsActive=1 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'active' WHERE LegacyBranchId=3;
+      CREATE SEQUENCE dbo.FixtureNewBookingId AS INT START WITH 11000 INCREMENT BY 1; ALTER TABLE dbo.Bookings ADD DEFAULT NEXT VALUE FOR dbo.FixtureNewBookingId FOR BookingID;
+      ALTER TABLE dbo.Bookings ADD CreatedByUserID INT NULL,PlanFingerprint NVARCHAR(128) NULL,IdempotencyRequestID BIGINT NULL;
+      UPDATE dbo.TblClient SET Name=N'Ahmed Example',Mobile=N'01099999998' WHERE ClientID=7;`);
+    allowFixturePool=true;let bookingId:number|null=null;
+    try{
+      const {POST}=await import('@/app/api/bookings/route');
+      const day=shiftBusinessDate(getCairoBusinessDate(),8),body={clientId:7,empId:9,bookingDate:day,startTime:'15:00',endTime:'15:30',status:'confirmed',source:'phone',services:[{proId:77,qty:1,empId:9}]};
+      const request=(b:Record<string,unknown>)=>new NextRequest('https://fixture.invalid/api/bookings',{method:'POST',headers:{'idempotency-key':'fixture-staff-canonical-insert-01'},body:JSON.stringify(b)});
+      const clientBefore=await pool!.request().query('SELECT Name,Mobile,TenantId FROM dbo.TblClient WHERE ClientID=7;SELECT COUNT(*) n FROM dbo.TblClient');
+      const first=await POST(request(body)),firstData=await first.json();expect(first.status,JSON.stringify(firstData)).toBe(201);expect(firstData).toMatchObject({idempotentReplay:false});bookingId=Number(firstData.bookingId);expect(bookingId).toBeGreaterThanOrEqual(11000);
+      const replay=await POST(request(body));expect(replay.status).toBe(201);expect(await replay.json()).toMatchObject({bookingId,idempotentReplay:true});
+      expect((await POST(request({...body,startTime:'16:00',endTime:'16:30'}))).status).toBe(409);
+      expect((await POST(request({...body,clientId:99999999}))).status).toBe(409);
+      const evidence=await pool!.request().input('id',mssql.Int,bookingId).query("SELECT b.ClientID,b.BranchID,b.AssignedEmpID,b.Status,b.Source,b.CreatedByUserID,c.TenantId FROM dbo.Bookings b JOIN dbo.TblClient c ON c.ClientID=b.ClientID WHERE b.BookingID=@id;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=@id AND EmpID=9 AND BranchID=1;SELECT ProID,EmpID,Qty,Price,DurationMinutes FROM dbo.BookingServices WHERE BookingID=@id;SELECT COUNT(*) n FROM dbo.Bookings WHERE BookingID>=11000;SELECT Name,Mobile,TenantId FROM dbo.TblClient WHERE ClientID=7;SELECT COUNT(*) n FROM dbo.TblClient");
+      const sets=evidence.recordsets as Array<Array<Record<string,unknown>>>,before=clientBefore.recordsets as Array<Array<Record<string,unknown>>>;
+      expect(sets[0][0]).toMatchObject({ClientID:7,BranchID:1,AssignedEmpID:9,Status:'confirmed',Source:'phone',CreatedByUserID:1,TenantId:tenant});
+      expect(sets[1][0].n).toBe(6);expect(sets[2][0]).toMatchObject({ProID:77,EmpID:9,Qty:1,Price:200,DurationMinutes:30});expect(sets[3][0].n).toBe(1);
+      expect(sets[4]).toEqual(before[0]);expect(sets[5]).toEqual(before[1]);
+    }finally{
+      allowFixturePool=false;for(const spy of [branchGuard,internalGuard,actorGuard,hookGuard])spy.mockRestore();
+      await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID>=11000;DELETE dbo.BookingServices WHERE BookingID>=11000;DELETE dbo.Bookings WHERE BookingID>=11000;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+      if(global===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=global;
+    }
+  },60000);
+
 });
