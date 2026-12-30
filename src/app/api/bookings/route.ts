@@ -136,7 +136,15 @@ export async function POST(req: NextRequest) {
     if (!isActiveBranchContext(branch)) return branch;
 
     const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
-    if(cutLegacyWriterFenced(branch.tenantId,branch.branchId))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
+    if(cutLegacyWriterFenced(branch.tenantId,branch.branchId)){
+      if(typeof branch.tenantId!=='string')return NextResponse.json({ok:false,code:'SCOPED_STAFF_CREATE_UNPROVEN'},{status:409});
+      try{
+        const {createScopedLegacyStaffBooking}=await import('@/lib/booking/claims/scopedStaffBookingCreate');
+        const body=await req.json();
+        const result=await createScopedLegacyStaffBooking({body,requestKey:req.headers.get('Idempotency-Key')??(typeof body.clientRequestId==='string'?body.clientRequestId:null),tenantId:branch.tenantId,branchId:branch.branchId,branchCode:branch.branchCode,userId:branch.userId});
+        return NextResponse.json(result,{status:201});
+      }catch{return NextResponse.json({ok:false,code:'SCOPED_STAFF_CREATE_UNPROVEN',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'},{status:409});}
+    }
     const session = await getSession();
     const userID = session?.UserID ?? 0;
     const body = await req.json();
