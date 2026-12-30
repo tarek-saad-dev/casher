@@ -40,7 +40,7 @@ vi.mock('@/lib/treasuryComposition',async ()=>{
   const {createLegacyMoneyMovementAdapter}=await import('@/apps/treasury/internal/legacyMoneyMovementAdapter');
   return { buildTreasuryWritePorts: async()=>({
     tenantId:scope.tenantId,actor:{tenantId:scope.tenantId,actorType:'staff',userId:scope.userId},
-    calendar:{resolveFinancialWriteContext:async()=>({scope:'SHIFT',businessDayId:scope.dayId,businessDate:scope.date,shiftInstanceId:scope.shiftId})},
+    calendar:{resolveFinancialWriteContext:async()=>({tenantId:scope.tenantId,locationId:scope.branchId,scope:'SHIFT',businessDayId:scope.dayId,businessDate:scope.date,shiftInstanceId:scope.shiftId})},
     moneyMovement:createLegacyMoneyMovementAdapter(),
   })};
 });

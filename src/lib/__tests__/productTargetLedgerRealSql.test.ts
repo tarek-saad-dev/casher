@@ -288,7 +288,7 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       vi.doMock('@/platform/masterData/tenantScope',()=>({tenantIdForBranchContext:async()=>tenant}));
       vi.doMock('@/platform/public',()=>({withUnitOfWork:(fn:any)=>inTx(tx=>fn({transaction:tx}))}));
       vi.doMock('@/lib/bookingSchedulingComposition',()=>({buildStaffActorContext:async()=>({actorId:'1'})}));
-      vi.doMock('@/lib/treasuryComposition',()=>({buildTreasuryWritePorts:async()=>({tenantId:tenant,actor:{actorId:'1'},calendar:{resolveFinancialWriteContext:async()=>({scope:'SHIFT',businessDayId:6,businessDate:'2026-12-23',shiftInstanceId:11})},moneyMovement:{post:writeAdapter}})}));
+      vi.doMock('@/lib/treasuryComposition',()=>({buildTreasuryWritePorts:async()=>({tenantId:tenant,actor:{actorId:'1'},calendar:{resolveFinancialWriteContext:async()=>({tenantId:tenant,locationId:7,scope:'SHIFT',businessDayId:6,businessDate:'2026-12-23',shiftInstanceId:11})},moneyMovement:{post:writeAdapter}})}));
       vi.doMock('@/lib/session',()=>({getSession:async()=>({UserID:1,TenantId:tenant})}));
       vi.doMock('@/lib/services/employeeAdvanceWhatsAppNotify',()=>({maybeScheduleAdvanceWhatsAppFromExpenseCategory:async()=>({scheduled:false})}));
       vi.doMock('@/lib/branch/operationalGates',()=>({branchErrorResponse:()=>null,resolveBranchDayAndShiftForWrite:async()=>({ok:true,branch:{branchId:7},shift:{userId:1}})}));
