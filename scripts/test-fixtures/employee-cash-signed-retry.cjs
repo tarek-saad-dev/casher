@@ -155,7 +155,7 @@ async function retryScenario(){
    await batch("INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',799);");
    // Deliberately weaken only the disposable fixture schema for a duplicate
    // config adversarial case, then restore its PK before normal receipt tests.
-   await batch("DECLARE @pk sysname=(SELECT name FROM sys.key_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.TblSettingValues') AND type=N'PK'); IF @pk IS NULL THROW 51991,'missing fixture settings PK',1; EXEC(N'ALTER TABLE dbo.TblSettingValues DROP CONSTRAINT '+QUOTENAME(@pk)); INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',800);");
+   await batch("DECLARE @pk sysname=(SELECT name FROM sys.key_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.TblSettingValues') AND type=N'PK'); IF @pk IS NULL THROW 51991,'missing fixture settings PK',1; DECLARE @ddl nvarchar(max)=N'ALTER TABLE dbo.TblSettingValues DROP CONSTRAINT '+QUOTENAME(@pk); EXEC sys.sp_executesql @ddl; INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',800);");
    status(await request(endpoint,who,body,randomUUID()),400,'duplicate clearing config');assert.deepEqual(await snapshot(),beforeConfig);
    await batch("DELETE dbo.TblSettingValues WHERE Name=N'SplitClearingMethodID' AND Value=800; ALTER TABLE dbo.TblSettingValues ADD CONSTRAINT PK_QA_SettingsName PRIMARY KEY(Name);");
    const first=await request(endpoint,who,body,key);status(first,201,kind+' first post');
