@@ -68,6 +68,8 @@ async function proveScope(tx:Transaction,h:VerifiedScopedHolder,i:ScopedHoldInte
     SELECT TenantId,isActive FROM dbo.TblEmp WITH(HOLDLOCK) WHERE EmpID=@emp
   `);
   if(e.recordset.length!==1||!same(e.recordset[0].TenantId,proof.tenantId)||!e.recordset[0].isActive)throw deny();
+  const {acquireCutScopedEmployeeLock}=await import('./cutScopedClaimsPolicy');
+  await acquireCutScopedEmployeeLock(tx,i.empId);
   return {...proof,now:ms(s.Now)};
 }
 type HoldRow={HoldID:number|string;BranchID:number;EmpID:number;BusinessDate:string;StartAt:Date;EndAt:Date;Status:string;ExpiresAt:Date;HoldKey:string;SessionKey:string|null};
@@ -107,6 +109,10 @@ async function mark(tx:Transaction,i:ScopedHoldRequest,l:Locked,status:'released
 }
 export async function createStrictScopedClaimHoldInTx(tx:Transaction,holder:VerifiedScopedHolder,interval:ScopedHoldInterval):Promise<{holdToken:string;expiresAt:Date}>{
   const p=await proveScope(tx,holder,interval);
+  // Same strict transaction-bound occupancy proof as scoped queue/member writers.
+  const {assertEmployeeIntervalAvailable}=await import('@/lib/scheduleIntegrity');
+  await assertEmployeeIntervalAvailable({empId:interval.empId,branchId:interval.branchId,operationalDate:interval.businessDate,
+    startAt:interval.startAt,endAt:interval.endAt,transaction:tx,installedSchemaOnly:true});
   const holdToken='t:'+p.tenantId+':sc1_'+randomBytes(16).toString('hex');
   const expiresAt=new Date(p.now+TTL),ownerKey=owner(holder,holdToken);
   // Preserve existing legacy overlap guard. Caller still runs authoritative

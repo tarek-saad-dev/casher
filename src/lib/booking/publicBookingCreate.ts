@@ -956,6 +956,10 @@ export async function createPublicBooking(
     const scopedMode=await resolveCutScopedClaimModeInTx(transaction,{
       tenantId:branchNow.tenantId,branchId:branchNow.branchId,empId:selectedEmpId,
     });
+    if(scopedMode==='cut_enforce')await bridgeAssertEmployeeFree(input,transaction,{
+      employeeId:selectedEmpId,startMs,endMs,operationalDate:precheck.workDate,branchId:branchNow.branchId,
+      excludeHoldKey:holdKey||null,installedSchemaOnly:true,
+    });
     if((scopedMode==='cut_enforce'&&holdKey&&(!scopedHoldTokenShape(holdKey)||!input.scopedHoldHolderDigest))||
        (scopedMode!=='cut_enforce'&&scopedHoldTokenShape(holdKey)))throw new PublicBookingCreateError('HOLD_CONFLICT');
     const clientId = await bridgeUpsertCustomer(

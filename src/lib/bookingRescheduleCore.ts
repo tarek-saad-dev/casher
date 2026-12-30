@@ -896,6 +896,7 @@ export async function rescheduleBookingMove(args: {
         operationalDate,
         excludeBookingId: bookingId,
         branchId: effectiveBranchId ?? undefined,
+        ...(scopedMoveMode?{installedSchemaOnly:true}:{}),
       },
     );
 

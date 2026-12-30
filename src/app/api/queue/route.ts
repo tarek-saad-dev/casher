@@ -586,6 +586,14 @@ export async function POST(req: NextRequest) {
       const hasDurMin = existingCols.has("DurationMinutes");
       const hasBranchIdCol = existingCols.has("BranchID");
 
+      const {assertScopedQueueCreateInTx,assertPersistedScopedQueueInTx}=await import('@/lib/booking/claims/cutScopedQueueOccupancy');
+      const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+      if(!empId&&cutLegacyWriterFenced(branch.tenantId,branch.branchId))throw Error('SCOPED_QUEUE_UNPROVEN');
+      const scopedQueueInput={tenantId:branch.tenantId,branchId:branch.branchId,empId:Number(empId??0),businessDate:today,
+        startAt:finalEstStart??new Date(NaN),endAt:new Date((finalEstStart?.getTime()??NaN)+customerDur*60000),durationMinutes:customerDur,
+        force:forceManualPriority===true,linkedBookingId:bookingId?Number(bookingId):null};
+      const scopedQueueMode=empId?await assertScopedQueueCreateInTx(transaction,scopedQueueInput):'legacy';
+      if(scopedQueueMode==='cut_enforce'&&(!hasDurMin||!hasEst||!hasBranchIdCol))throw Error('SCOPED_QUEUE_UNPROVEN');
       const insertSql = `
         INSERT INTO [dbo].[QueueTickets]
           (TicketCode, TicketNumber, TicketPrefix, ClientID, EmpID, BookingID,
@@ -644,6 +652,7 @@ export async function POST(req: NextRequest) {
 
       const insertRes = await insReq.query(insertSql);
       newId = insertRes.recordset[0].QueueTicketID;
+      if(scopedQueueMode==='cut_enforce')await assertPersistedScopedQueueInTx(transaction,scopedQueueInput,newId);
       await transaction.commit();
 
       if (empId != null && Number(empId) > 0) {

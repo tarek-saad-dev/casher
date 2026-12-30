@@ -111,7 +111,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.TblEmpDailyAdjustment(AdjustmentID INT,BranchID INT,EmpID INT,BusinessDate DATE,AdjustmentType NVARCHAR(40),ReasonCode NVARCHAR(40),ReasonText NVARCHAR(100),Source NVARCHAR(40),CreatedBy INT,CreatedAt DATETIME2,Version INT,IsActive BIT,CancelledAt DATETIME2);
       CREATE TABLE dbo.TblEmpDailyAdjustmentWindow(AdjustmentWindowID INT,AdjustmentID INT,StartTime TIME,EndTime TIME,EndDayOffset INT,SortOrder INT);
       CREATE TABLE dbo.TblBranchExceptionalHours(ExceptionID INT,BranchID INT,BusinessDate DATE,IsClosed BIT,OpenTime TIME,CloseTime TIME,EndDayOffset INT,IsActive BIT,CancelledAt DATETIME2);
-      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT);
+      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT,BranchID INT NULL);
       CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT);
       CREATE TABLE dbo.TblBookingHold(HoldID BIGINT IDENTITY PRIMARY KEY,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200) UNIQUE,BusinessDate DATE,SessionKey NVARCHAR(120),ClientRequestId NVARCHAR(80),ConsumedAt DATETIME2,ReleasedAt DATETIME2);
       CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(80),BookingID INT,OwnerKey NVARCHAR(120),ExpiresAtUtc DATETIME2,CreatedAtUtc DATETIME2 DEFAULT SYSUTCDATETIME(),UNIQUE(EmpID,AbsoluteSlotStartUtc));
@@ -955,9 +955,40 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       await claims.deleteByBookingId(9010);
       expect(await api.assertScopedQueueCreateInTx(tx,input,env)).toBe('cut_enforce');
       await tx.request().input('day',mssql.Date,interval.businessDate).input('start',mssql.DateTime2,interval.startAt).query(
-        "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes) VALUES(9010,N'Q-FIX',1,N'waiting',9,@start,@day,SYSUTCDATETIME(),15)");
+        "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID) VALUES(9010,N'Q-FIX',1,N'waiting',9,@start,@day,SYSUTCDATETIME(),15,1)");
+      await api.assertPersistedScopedQueueInTx(tx,input,9010);
       await expect(createStrictScopedClaimHoldInTx(tx,strictHolder,interval)).rejects.toThrow();
     });
+  });
+
+  it('real concurrent scoped queue and hold writers share employee lock and exactly one persists',async()=>{
+    const api=await import('../claims/cutScopedQueueOccupancy');
+    const {createStrictScopedClaimHoldInTx}=await import('../claims/strictScopedClaimHold');
+    const interval={...strictInterval,startAt:new Date('2027-01-20T16:30:00Z'),endAt:new Date('2027-01-20T16:45:00Z')};
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce',BOOKING_V2_SLOT_CLAIMS_MODE:'off'};
+    const run=async(p:mssql.ConnectionPool,fn:(tx:mssql.Transaction)=>Promise<unknown>)=>{
+      const tx=new mssql.Transaction(p);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{const result=await fn(tx);await tx.commit();return {ok:true,result};}
+      catch(err){try{await tx.rollback();}catch{}return {ok:false,err};}
+    };
+    let token='';
+    try{
+      expect((await run(pool!,readyScopedTest)).ok).toBe(true);
+      const input={...interval,tenantId:tenant,durationMinutes:15};
+      const both=await Promise.all([
+        run(pool!,async tx=>{
+          expect(await api.assertScopedQueueCreateInTx(tx,input,env)).toBe('cut_enforce');
+          await tx.request().input('day',mssql.Date,interval.businessDate).input('start',mssql.DateTime2,interval.startAt).query(
+            "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID) VALUES(9011,N'Q-FIX2',1,N'waiting',9,@start,@day,SYSUTCDATETIME(),15,1)");
+          await api.assertPersistedScopedQueueInTx(tx,input,9011);
+        }),
+        run(competing!,tx=>createStrictScopedClaimHoldInTx(tx,strictHolder,interval)),
+      ]);
+      if(both[1].ok)token=(both[1].result as {holdToken:string}).holdToken;
+      expect(both.filter(x=>x.ok)).toHaveLength(1);
+      const rows=await pool!.request().input('token',mssql.NVarChar(200),token).query("SELECT COUNT(*) n FROM dbo.QueueTickets WHERE QueueTicketID=9011;SELECT COUNT(*) n FROM dbo.TblBookingHold WHERE HoldKey=@token");
+      const sets=rows.recordsets as Array<Array<{n:number}>>;expect(sets[0][0].n+sets[1][0].n).toBe(1);
+    }finally{await pool!.request().input('token',mssql.NVarChar(200),token).query("DELETE dbo.TblBookingSlotClaim WHERE HoldToken=@token;DELETE dbo.TblBookingHold WHERE HoldKey=@token;DELETE dbo.QueueTickets WHERE QueueTicketID=9011;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3;");}
   });
 
 });
