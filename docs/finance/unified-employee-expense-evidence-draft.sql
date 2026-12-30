@@ -2,6 +2,13 @@
 -- This does not write existing ledger/cash data. Requires coordinated migration
 -- numbering, actual schema review, disposable SQL and approved release plan.
 SET XACT_ABORT ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET ARITHABORT ON;
+SET NUMERIC_ROUNDABORT OFF;
 BEGIN TRANSACTION;
 CREATE TABLE dbo.EmployeeExpenseAllocationEvent (
  EventID bigint IDENTITY(1,1) NOT NULL,

@@ -117,7 +117,7 @@ async function proveEventLines(tx:Transaction,s:EmployeeExpenseScope,eventId:num
  return exactInt(r.recordset[0].LineCount);
 }
 async function append(tx:Transaction,intent:UnifiedExpenseIntent,fingerprint:string,posted:{cashMoveId:number;ledgerDebitId:number},plan:UnifiedExpensePlan,actorUserId:number):Promise<ImmutableExpenseReceipt>{
- const r=await bind(tx,intent.scope).input('requestId',sql.UniqueIdentifier,intent.requestId).input('hash',sql.Binary(32),hash(fingerprint))
+ const r=await bind(tx,intent.scope).input('requestId',sql.UniqueIdentifier,intent.requestId).input('hash',sql.VarBinary(32),hash(fingerprint))
    .input('cashId',sql.Int,posted.cashMoveId).input('ledgerId',sql.Int,posted.ledgerDebitId).input('amount',sql.BigInt,intent.amountMinor)
    .input('before',sql.BigInt,plan.balanceBeforeMinor).input('after',sql.BigInt,plan.balanceAfterMinor)
    .input('state',sql.NVarChar(40),plan.status).input('actor',sql.Int,actorUserId).query(`
