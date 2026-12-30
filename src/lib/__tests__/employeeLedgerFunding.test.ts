@@ -258,6 +258,7 @@ describe('employeeLedgerFundingService', () => {
 
     txQueryIdx = 0;
     txQueryResults = [
+      { recordset: [{ employeeId: 3, allowExpenses: true, updatedAt: null, updatedByUserId: null }] },
       { recordset: [{ Balance: 500 }] },
       { recordset: [{ ExpINID: 77 }] },
       { recordset: [{ ID: 601 }] },
