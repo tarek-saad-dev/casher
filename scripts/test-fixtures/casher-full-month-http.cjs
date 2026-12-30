@@ -425,7 +425,7 @@ async function mainUnified(){
     await seed();await require('./seed-normal-target-queue-schema.cjs')({batch,migrate});await monthSeed(false);
     await boot('legacy');
     const readiness=(u,b,month=sourceMonth,expected=b)=>call('/api/admin/hr/employee-ledger/source-readiness?month='+month+'&expectedBranchId='+expected,cookie(u,b));
-    const pre=await readiness(7,1);status(pre,200,'signed pre-070 aggregate screening');assert.equal(pre.json.schemaState,'absent');assert.equal(pre.json.exactEvidence,null);assert.equal(pre.json.screening.AccountCount,1);assert.equal(pre.json.screening.PositiveAccounts,1);assert.equal(pre.json.automaticAttributionReady,false);
+    const pre=await readiness(7,1);status(pre,200,'signed pre-070 aggregate screening');const vis=(await query("SELECT CASE WHEN USER_NAME()=N'dbo' OR IS_SRVROLEMEMBER(N'sysadmin')=1 OR HAS_PERMS_BY_NAME(DB_NAME(),N'DATABASE',N'VIEW DEFINITION')=1 THEN 1 ELSE 0 END AS v"))[0].v;assert.equal(pre.json.schemaState,Number(vis)===1?'absent':'unknown');assert.ok(!['PositiveBalanceMinor','DebtBalanceMinor','CreditMinor','DebitMinor'].some(k=>Object.hasOwn(pre.json.screening,k)));assert.equal(pre.json.screening.OtherDebitRows,0);assert.equal(pre.json.exactEvidence,null);assert.equal(pre.json.screening.AccountCount,1);assert.equal(pre.json.screening.PositiveAccounts,1);assert.equal(pre.json.automaticAttributionReady,false);
     status(await readiness(7,1,sourceMonth,2),409,'no raw peer branch override');
     status(await readiness(9,1),403,'report-only partner cannot read manager readiness');
     await migrate('docs/finance/unified-employee-expense-evidence-draft.sql');
@@ -500,7 +500,7 @@ async function mainUnified(){
         assert.equal(review[0].SourceStatus,'balance-reconciliation-required');
       }
       const readinessBefore=await query("SELECT (SELECT COUNT_BIG(*) FROM dbo.TblCashMove) cash,(SELECT COUNT_BIG(*) FROM dbo.TblEmpLedgerEntry) ledger,(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationEvent) events,(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationSource) sources,(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationLine) slices");
-      const proof=await readiness(u,b);status(proof,200,'actual signed aggregate exact readiness');
+      const proof=await readiness(u,b);status(proof,200,'actual signed aggregate exact readiness');assert.ok(!['PositiveBalanceMinor','DebtBalanceMinor','CreditMinor','DebitMinor'].some(k=>Object.hasOwn(proof.json.screening,k)));
       assert.equal(proof.json.schemaState,'registered');assert.equal(proof.json.automaticAttributionReady,false);
       assert.equal(proof.json.exactEvidence.reconciledPositive,1);
       assert.equal(proof.json.exactEvidence.balanceReview,b===1?1:0);
@@ -538,6 +538,13 @@ async function mainUnified(){
       await ledger(who,b,emp,destinationMonth,1000);
       assert.equal(await sqlCash(b,today,today),-4000);
     }
+    // A synthetic net-zero historical account must never be labelled fully
+    // reconciled because two unlinked rows happen to cancel out.
+    await batch("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,Notes,IsVoided,CreatedByUserID) VALUES(1,15,'"+today+"',N'credit',N'commission',10,'"+destinationMonth+"',N'FixtureUnlinkedZero',701,N'synthetic unlinked zero',0,7),(1,15,'"+today+"',N'debit',N'adjustment',10,'"+destinationMonth+"',N'FixtureUnlinkedZero',702,N'synthetic unlinked zero',0,7)");
+    const zero=await readiness(7,1,destinationMonth);status(zero,200,'unlinked historical zero account needs review');assert.equal(zero.json.screening.ZeroAccounts,1);assert.equal(zero.json.exactEvidence.reconciledZeroOrDebt,0);assert.equal(zero.json.exactEvidence.balanceReview,1);
+    await batch("UPDATE dbo.DrvoSchemaMigration SET Checksum=REPLICATE(N'0',64) WHERE MigrationId=70;");
+    const wrong=await readiness(7,1,destinationMonth);status(wrong,200,'wrong registry checksum never source-proven');assert.equal(wrong.json.schemaState,'present-unregistered');assert.equal(wrong.json.exactEvidence,null);
+    console.log('SIGNED_AGGREGATE_ZERO_REVIEW_AND_WRONG_REGISTRY_PASS');
     console.log('SIGNED_UNIFIED_ACCOUNT_PASS: two real branches; one cash and ledger debit, source order, exact replay, prior unknown untouched, cross-period carryover first, no salary cap or visible purpose');
   } finally {await stop();if(pool)await pool.close();fs.rmSync(clockDir,{recursive:true,force:true});}
 }

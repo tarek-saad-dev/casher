@@ -20,6 +20,7 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
  const pool=await getPool(),tx=new sql.Transaction(pool);
  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);let previousTimeout:number|undefined;
  const started=Date.now();
+ const budget=()=>{if(Date.now()-started>MAX_MS)throw unavailable();};
  async function restoreTimeout(){if(previousTimeout!==undefined){await new sql.Request(tx).query('SET LOCK_TIMEOUT '+previousTimeout);previousTimeout=undefined;}}
  try{
   const timeout=await new sql.Request(tx).query('SELECT @@LOCK_TIMEOUT AS PreviousTimeout;SET LOCK_TIMEOUT 750;');
@@ -27,7 +28,7 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
   const owned=await bind(tx,scope).query(`
     SELECT (SELECT COUNT_BIG(*) FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch) LocationCount,
       (SELECT COUNT_BIG(*) FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch AND TenantId=@tenant AND Status=N'active') OwnedCount,
-      (SELECT COUNT_BIG(*) FROM dbo.TenantMembership WITH(HOLDLOCK) WHERE TenantId=@tenant AND LegacyUserId=@actor) MemberCount,
+      (SELECT COUNT_BIG(*) FROM dbo.TenantMembership m WITH(HOLDLOCK) JOIN dbo.Tenant t WITH(HOLDLOCK) ON t.TenantId=m.TenantId AND t.Status=N'active' WHERE m.TenantId=@tenant AND m.LegacyUserId=@actor) MemberCount,
       (SELECT COUNT_BIG(*) FROM dbo.TblUserBranchAccess a WITH(HOLDLOCK) JOIN dbo.TblBranch b WITH(HOLDLOCK) ON b.BranchID=a.BranchID
         WHERE a.UserID=@actor AND a.BranchID=@branch AND a.IsActive=1 AND a.CanViewReports=1 AND b.IsActive=1
           AND a.ValidFrom<=SYSUTCDATETIME() AND (a.ValidTo IS NULL OR a.ValidTo>SYSUTCDATETIME())) ReportCount;`);
@@ -45,11 +46,7 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
     SELECT (SELECT COUNT_BIG(*) FROM accounts) AccountCount,(SELECT COUNT_BIG(*) FROM accounts WHERE InvalidRows=0 AND BalanceMinor>0) PositiveAccounts,
      (SELECT COUNT_BIG(*) FROM accounts WHERE InvalidRows=0 AND BalanceMinor=0) ZeroAccounts,(SELECT COUNT_BIG(*) FROM accounts WHERE InvalidRows=0 AND BalanceMinor<0) NegativeAccounts,
      (SELECT COUNT_BIG(*) FROM accounts WHERE InvalidRows>0) InvalidAccounts,
-     (SELECT COALESCE(SUM(BalanceMinor),0) FROM accounts WHERE InvalidRows=0 AND BalanceMinor>0) PositiveBalanceMinor,
-     (SELECT COALESCE(SUM(-BalanceMinor),0) FROM accounts WHERE InvalidRows=0 AND BalanceMinor<0) DebtBalanceMinor,
      COUNT_BIG(*) ActiveRows,COALESCE(SUM(CONVERT(bigint,Invalid)),0) InvalidRows,
-     COALESCE(SUM(CASE WHEN Invalid=0 AND EntryDirection=N'credit' THEN Minor ELSE 0 END),0) CreditMinor,
-     COALESCE(SUM(CASE WHEN Invalid=0 AND EntryDirection=N'debit' THEN Minor ELSE 0 END),0) DebitMinor,
      COALESCE(SUM(CONVERT(bigint,CASE WHEN Invalid=0 AND EntryDirection=N'credit' AND EntryReason=N'settlement' THEN 1 ELSE 0 END)),0) SettlementCredits,
      COALESCE(SUM(CONVERT(bigint,CASE WHEN Invalid=0 AND EntryDirection=N'credit' AND EntryReason=N'employee_funding' THEN 1 ELSE 0 END)),0) FundingCredits,
      COALESCE(SUM(CONVERT(bigint,CASE WHEN Invalid=0 AND EntryDirection=N'credit' AND EntryReason=N'tip' THEN 1 ELSE 0 END)),0) TipCredits,
@@ -58,14 +55,16 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
      COALESCE(SUM(CONVERT(bigint,CASE WHEN Invalid=0 AND EntryDirection=N'credit' AND (EntryReason IS NULL OR EntryReason NOT IN(N'settlement',N'employee_funding',N'tip',N'product_target',N'monthly_salary',N'hourly_wage',N'target',N'commission',N'bonus')) THEN 1 ELSE 0 END)),0) OtherCredits,
      COALESCE(SUM(CONVERT(bigint,CASE WHEN Invalid=0 AND EntryDirection=N'debit' AND EntryReason IN(N'deduction',N'adjustment') THEN 1 ELSE 0 END)),0) DeductionAdjustmentRows,
      COALESCE(SUM(CONVERT(bigint,CASE WHEN Invalid=0 AND EntryDirection=N'debit' AND EntryReason IN(N'advance',N'payout') THEN 1 ELSE 0 END)),0) ExpenseRows,
-     COALESCE(SUM(CONVERT(bigint,CASE WHEN Invalid=0 AND EntryDirection=N'debit' AND EntryReason=N'product_target_reversal' THEN 1 ELSE 0 END)),0) ProductReversalRows
+     COALESCE(SUM(CONVERT(bigint,CASE WHEN Invalid=0 AND EntryDirection=N'debit' AND EntryReason=N'product_target_reversal' THEN 1 ELSE 0 END)),0) ProductReversalRows,
+     COALESCE(SUM(CONVERT(bigint,CASE WHEN Invalid=0 AND EntryDirection=N'debit' AND (EntryReason IS NULL OR EntryReason NOT IN(N'deduction',N'adjustment',N'advance',N'payout',N'settlement',N'product_target_reversal')) THEN 1 ELSE 0 END)),0) OtherDebitRows
     FROM scoped;`);
-  if(screen.recordset.length!==1)throw unavailable();
+  budget();if(screen.recordset.length!==1)throw unavailable();
   const screening=Object.fromEntries(Object.entries(screen.recordset[0] as Record<string,unknown>).map(([k,v])=>[k,exact(v)]));
   const names=EVIDENCE_TABLES.map(n=>"N'"+n+"'").join(',');
-  const metadata=await bind(tx,scope).query(`SELECT COUNT_BIG(*) AS TableCount FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=N'dbo' AND t.name IN(${names});`);
+  const metadata=await bind(tx,scope).query(`SELECT COUNT_BIG(*) AS TableCount,CASE WHEN USER_NAME()=N'dbo' OR IS_SRVROLEMEMBER(N'sysadmin')=1 OR HAS_PERMS_BY_NAME(DB_NAME(),N'DATABASE',N'VIEW DEFINITION')=1 THEN 1 ELSE 0 END AS MetadataVisible FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=N'dbo' AND t.name IN(${names});`);
   const tableCount=exact(metadata.recordset[0]?.TableCount);
-  let schemaState:'absent'|'partial'|'present-unregistered'|'registered' = tableCount===0?'absent':tableCount===9?'present-unregistered':'partial';
+  const metadataVisible=exact(metadata.recordset[0]?.MetadataVisible)===1;
+  let schemaState:'unknown'|'absent'|'partial'|'present-unregistered'|'registered' = tableCount===9?'present-unregistered':!metadataVisible?'unknown':tableCount===0?'absent':'partial';
   let exactEvidence:null|{accounts:number;reconciledPositive:number;reconciledZeroOrDebt:number;unknownCostCenter:number;balanceReview:number;evidenceUnavailable:number}=null;
   if(tableCount===9){
    const registry=await bind(tx,scope).query(`IF OBJECT_ID(N'dbo.DrvoSchemaMigration',N'U') IS NOT NULL
@@ -87,15 +86,24 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
    if(people.recordset.length>MAX_ACCOUNTS)throw unavailable();
    exactEvidence={accounts:people.recordset.length,reconciledPositive:0,reconciledZeroOrDebt:0,unknownCostCenter:0,balanceReview:0,evidenceUnavailable:0};
    for(const person of people.recordset){
-    if(Date.now()-started>MAX_MS)throw unavailable();
+    budget();
     const employeeId=exact(person.EmpID);if(employeeId<=0)throw unavailable();
     const scoped:EmployeeExpenseScope={tenantId:scope.tenantId,branchId:scope.branchId,payrollMonth:scope.payrollMonth,employeeId};
     try{
      const balance=await readUnifiedEmployeeExpenseDraftBalance(tx,scoped);
      const sources=await readUnifiedEmployeeExpenseDraftSources(tx,scoped,scope.actorUserId,new Map());
      const plan=planUnifiedEmployeeExpense({scope:scoped,amountMinor:1,balanceBeforeMinor:balance,sources});
-     if(plan.status==='balance-reconciliation-required')exactEvidence.balanceReview++;
-     else if(sources.some(x=>x.costCenter==='unknown'&&x.netCapacityMinor>x.consumedMinor)||plan.status==='cost-center-review')exactEvidence.unknownCostCenter++;
+     // Equal zero/negative net alone is not proof of a fully attributed account.
+     // An unlinked legacy row can cancel another unlinked row. Do not call it reconciled.
+     const coverage=await bind(tx,scope).input('emp',sql.Int,employeeId).query(`
+       SELECT COUNT_BIG(*) AS Unlinked FROM dbo.TblEmpLedgerEntry l
+       WHERE l.BranchID=@branch AND l.EmpID=@emp AND l.IsVoided=0
+        AND (l.PayrollMonth=@month OR(l.PayrollMonth IS NULL AND l.EntryDate>=CONVERT(date,@month+'-01') AND l.EntryDate<DATEADD(month,1,CONVERT(date,@month+'-01'))))
+        AND NOT EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationSource x WHERE x.TenantID=@tenant AND x.BranchID=@branch AND x.EmpID=@emp AND x.PayrollMonth=@month AND x.CreditLedgerEntryID=l.ID)
+        AND NOT EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationEvent x WHERE x.TenantID=@tenant AND x.BranchID=@branch AND x.EmpID=@emp AND x.PayrollMonth=@month AND x.LedgerEntryID=l.ID)
+        AND NOT EXISTS(SELECT 1 FROM dbo.EmployeeExpensePayrollDeductionRevision x WHERE x.TenantID=@tenant AND x.BranchID=@branch AND x.EmpID=@emp AND x.PayrollMonth=@month AND x.LedgerEntryID=l.ID);`);
+     if(plan.status==='balance-reconciliation-required'||(balance<=0&&exact(coverage.recordset[0]?.Unlinked)>0))exactEvidence.balanceReview++;
+     else if(sources.some(x=>x.costCenter==='unknown'&&(balance<=0||x.netCapacityMinor>x.consumedMinor))||plan.status==='cost-center-review')exactEvidence.unknownCostCenter++;
      else if(balance>0)exactEvidence.reconciledPositive++;
      else exactEvidence.reconciledZeroOrDebt++;
     }catch(error){
@@ -104,7 +112,7 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
     }
    }
   }
-  await restoreTimeout();await tx.commit();
+  budget();await restoreTimeout();budget();await tx.commit();
   return {branchId:scope.branchId,payrollMonth:scope.payrollMonth,schemaState,screening,exactEvidence,automaticAttributionReady:false,requiresIndependentReleaseReview:true};
  }catch(error){
   try{await restoreTimeout();}catch{/* original failure */}
