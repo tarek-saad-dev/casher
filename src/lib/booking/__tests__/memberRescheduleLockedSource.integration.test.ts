@@ -735,4 +735,42 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }finally{if(saved===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=saved;}
   });
 
+  it('concurrent target acquisition refuses a conflicting move and keeps committed old claims; exact retry succeeds after the competing booking releases',async()=>{
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval,txAtomicRescheduleClaims}=await import('../claims/slotClaimOps');
+    const startAt=new Date('2027-01-20T15:00:00Z'),endAt=new Date('2027-01-20T15:15:00Z');
+    const move={bookingId:9004,empId:906,branchId:3,newStartAt:startAt,newEndAt:endAt};
+    const execute=async(p:mssql.ConnectionPool,fn:(tx:mssql.Transaction)=>Promise<unknown>)=>{
+      const tx=new mssql.Transaction(p);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{const result=await fn(tx);await tx.commit();return {ok:true,result};}
+      catch(err){try{await tx.rollback();}catch{}return {ok:false,err};}
+    };
+    try{
+      expect((await execute(pool!,tx=>txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:907,branchId:1,bookingId:9004,startAt,endAt}))).ok).toBe(true);
+      const both=await Promise.all([
+        execute(pool!,tx=>txAtomicRescheduleClaims(bindBookingSlotClaimTx(tx),move)),
+        execute(competing!,tx=>txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:906,branchId:1,bookingId:9005,startAt,endAt})),
+      ]);
+      expect(both.filter(x=>x.ok)).toHaveLength(1);
+      const snapshot=await inTransaction(async tx=>{
+        const claims=bindBookingSlotClaimTx(tx);
+        return {old:await claims.listByBookingId(9004),competitor:await claims.listByBookingId(9005)};
+      });
+      expect(snapshot.old).toHaveLength(3);
+      if(both[0].ok){
+        expect(snapshot.old.every(r=>r.empId===906&&r.branchId===3)).toBe(true);
+        expect(snapshot.competitor).toHaveLength(0);
+      }else{
+        expect(snapshot.old.every(r=>r.empId===907&&r.branchId===1)).toBe(true);
+        expect(snapshot.competitor).toHaveLength(3);
+        expect((await execute(competing!,tx=>bindBookingSlotClaimTx(tx).deleteByBookingId(9005))).ok).toBe(true);
+      }
+      expect((await execute(pool!,tx=>txAtomicRescheduleClaims(bindBookingSlotClaimTx(tx),move))).ok).toBe(true);
+      await inTransaction(async tx=>{
+        const rows=await bindBookingSlotClaimTx(tx).listByBookingId(9004);
+        expect(rows).toHaveLength(3);expect(rows.every(r=>r.empId===906&&r.branchId===3)).toBe(true);
+      });
+    }finally{await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID IN(9004,9005)");}
+  });
+
 });

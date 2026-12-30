@@ -129,6 +129,22 @@ function makeTx(transaction: Transaction): SlotClaimStoreTx {
       return Number(res.recordset[0]?.n ?? 0);
     },
 
+    async deleteExactBookingClaim(row) {
+      const res=await req().input('id',sql.BigInt,row.claimId).input('booking',sql.Int,row.bookingId)
+        .input('emp',sql.Int,row.empId).input('branch',sql.Int,row.branchId)
+        .input('slot',sql.DateTime2,new Date(row.absoluteSlotStartUtcMs)).query(`
+          DELETE FROM dbo.TblBookingSlotClaim WHERE ClaimID=@id AND BookingID=@booking AND EmpID=@emp AND BranchID=@branch
+            AND AbsoluteSlotStartUtc=@slot AND ClaimType=N'BOOKING' AND HoldToken IS NULL AND ExpiresAtUtc IS NULL; SELECT @@ROWCOUNT AS n;`);
+      return Number(res.recordset[0]?.n??0);
+    },
+    async moveExactBookingClaimBranch(row,targetBranchId) {
+      const res=await req().input('id',sql.BigInt,row.claimId).input('booking',sql.Int,row.bookingId)
+        .input('emp',sql.Int,row.empId).input('branch',sql.Int,row.branchId)
+        .input('slot',sql.DateTime2,new Date(row.absoluteSlotStartUtcMs)).input('targetBranch',sql.Int,targetBranchId).query(`
+          UPDATE dbo.TblBookingSlotClaim SET BranchID=@targetBranch WHERE ClaimID=@id AND BookingID=@booking AND EmpID=@emp AND BranchID=@branch
+            AND AbsoluteSlotStartUtc=@slot AND ClaimType=N'BOOKING' AND HoldToken IS NULL AND ExpiresAtUtc IS NULL; SELECT @@ROWCOUNT AS n;`);
+      return Number(res.recordset[0]?.n??0);
+    },
     async convertHoldToBooking(args) {
       const res = await req()
         .input('holdToken', sql.NVarChar(80), args.holdToken)
@@ -151,7 +167,7 @@ function makeTx(transaction: Transaction): SlotClaimStoreTx {
       const res = await req()
         .input('holdToken', sql.NVarChar(80), holdToken)
         .query(`
-          SELECT * FROM dbo.TblBookingSlotClaim WHERE HoldToken = @holdToken
+          SELECT * FROM dbo.TblBookingSlotClaim WITH (UPDLOCK,HOLDLOCK) WHERE HoldToken = @holdToken
         `);
       return res.recordset.map((r: Record<string, unknown>) => rowFromSql(r));
     },
@@ -160,7 +176,7 @@ function makeTx(transaction: Transaction): SlotClaimStoreTx {
       const res = await req()
         .input('bookingId', sql.Int, bookingId)
         .query(`
-          SELECT * FROM dbo.TblBookingSlotClaim WHERE BookingID = @bookingId
+          SELECT * FROM dbo.TblBookingSlotClaim WITH (UPDLOCK,HOLDLOCK) WHERE BookingID = @bookingId
         `);
       return res.recordset.map((r: Record<string, unknown>) => rowFromSql(r));
     },

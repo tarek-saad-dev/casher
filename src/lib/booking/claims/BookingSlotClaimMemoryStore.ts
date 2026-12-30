@@ -50,7 +50,7 @@ export function createBookingSlotClaimMemoryStore(opts?: {
 
   function makeTx(): SlotClaimStoreTx {
     // Snapshot for rollback
-    const snapRows = new Map(byId);
+    const snapRows = new Map([...byId.entries()].map(([id,row])=>[id,{...row}]));
     const snapIndex = new Map(byEmpSlot);
     const snapNext = nextId;
     let rolledBack = false;
@@ -145,6 +145,16 @@ export function createBookingSlotClaimMemoryStore(opts?: {
           }
         }
         return n;
+      },
+      async deleteExactBookingClaim(expected) {
+        const row=byId.get(expected.claimId);if(!row||row.bookingId!==expected.bookingId||row.empId!==expected.empId||row.branchId!==expected.branchId||
+          row.absoluteSlotStartUtcMs!==expected.absoluteSlotStartUtcMs||row.claimType!=='BOOKING'||row.holdToken!==null||row.expiresAtUtcMs!==null)return 0;
+        byId.delete(row.claimId);byEmpSlot.delete(slotKey(row.empId,row.absoluteSlotStartUtcMs));return 1;
+      },
+      async moveExactBookingClaimBranch(expected,targetBranchId) {
+        const row=byId.get(expected.claimId);if(!row||row.bookingId!==expected.bookingId||row.empId!==expected.empId||row.branchId!==expected.branchId||
+          row.absoluteSlotStartUtcMs!==expected.absoluteSlotStartUtcMs||row.claimType!=='BOOKING'||row.holdToken!==null||row.expiresAtUtcMs!==null)return 0;
+        byId.set(row.claimId,{...row,branchId:targetBranchId});return 1;
       },
       async convertHoldToBooking(args) {
         let n = 0;

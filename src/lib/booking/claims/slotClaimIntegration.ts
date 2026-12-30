@@ -34,6 +34,7 @@ import {
   txReleaseBookingClaims,
 } from '@/lib/booking/claims/slotClaimOps';
 import type { SlotClaimStoreTx } from '@/lib/booking/claims/BookingSlotClaimStore';
+import { absoluteSlotStartsForInterval } from '@/lib/booking/claims/slotClaimMath';
 import { logSlotClaimShadowEvent } from '@/lib/booking/claims/slotClaimShadowTelemetry';
 
 let cachedService: BookingSlotClaimService | null = null;
@@ -177,10 +178,16 @@ export async function enforceClaimOrConvertBookingInTx(
   if (holdToken) {
     const existing = await tx.listByHoldToken(holdToken);
     if (existing.length) {
-      await txConvertHoldToBooking(tx, {
-        holdToken,
-        bookingId: args.bookingId,
-      });
+      const expected=absoluteSlotStartsForInterval({startAt:args.startAt,endAt:args.endAt});
+      const slots=new Set(expected),now=Date.now(),ownerKey=existing[0].ownerKey;
+      if(!expected.length||existing.length!==expected.length||
+         new Set(existing.map(r=>r.absoluteSlotStartUtcMs)).size!==expected.length||
+         existing.some(r=>r.empId!==args.empId||r.branchId!==args.branchId||r.claimType!=='HOLD'||
+           r.holdToken!==holdToken||r.bookingId!==null||r.ownerKey!==ownerKey||
+           r.expiresAtUtcMs===null||r.expiresAtUtcMs<=now||!slots.has(r.absoluteSlotStartUtcMs)))
+        throw new SlotClaimConflictError('SLOT_CLAIM_CONFLICT');
+      if(await txConvertHoldToBooking(tx,{holdToken,bookingId:args.bookingId,ownerKey})!==expected.length)
+        throw new SlotClaimConflictError('SLOT_CLAIM_CONFLICT');
       return;
     }
   }
