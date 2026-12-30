@@ -47,7 +47,8 @@ export async function POST(req: NextRequest) {
     const sessionKey =
       typeof body.sessionKey === 'string' ? body.sessionKey.slice(0, 120) : null;
 
-    if (!branchCode || !holdKey || !Number.isInteger(empId) || empId <= 0) {
+    const {cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if (!branchCode || (!holdKey&&!cutScopedClaimsModeConfigured()) || !Number.isInteger(empId) || empId <= 0) {
       return NextResponse.json(
         { ok: false, code: 'INVALID_INPUT', messageAr: 'بيانات الحجز المؤقت غير صالحة' },
         { status: 400 },
@@ -121,6 +122,7 @@ export async function POST(req: NextRequest) {
         return finalizePublicBookingJson(req,gate,{ok:true,hold:{holdKey:result.holdToken,holdProof:holder.proof,expiresAt:result.expiresAt.toISOString(),ttlMs:BOOKING_HOLD_TTL_MS}},{cacheControl:'no-store'});
       }catch{try{await tx.rollback();}catch{}return finalizePublicBookingError(req,gate,'HOLD_CONFLICT');}
     }
+    if(!holdKey)return NextResponse.json({ok:false,code:'INVALID_INPUT'},{status:400});
     const publicTenant = isBookingSchedulingPortEnabled()
       ? await resolvePublicTenantForBranchId(ctx.branchId, 'public/booking/hold')
       : null;

@@ -164,8 +164,8 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       return bookingQueueNotFoundResponse();
     }
 
-    const {cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
-    if(cutScopedClaimsRequested(branch.tenantId))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
+    const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutLegacyWriterFenced(branch.tenantId,Number(cur.recordset[0].BranchID)))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
     const currentStatus = cur.recordset[0].Status;
     const priorEmpId =
       cur.recordset[0].AssignedEmpID != null

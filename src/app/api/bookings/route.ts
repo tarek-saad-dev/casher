@@ -135,8 +135,8 @@ export async function POST(req: NextRequest) {
     const branch = await requireActiveBranchContext();
     if (!isActiveBranchContext(branch)) return branch;
 
-    const {cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
-    if(cutScopedClaimsRequested(branch.tenantId))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
+    const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutLegacyWriterFenced(branch.tenantId,branch.branchId))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
     const session = await getSession();
     const userID = session?.UserID ?? 0;
     const body = await req.json();

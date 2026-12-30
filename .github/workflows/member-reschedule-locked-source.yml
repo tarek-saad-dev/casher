@@ -55,6 +55,8 @@ jobs:
           test "$CI" = "true"
           test -z "${CLOUD_DB_SERVER:-}"
           test -z "${DB_SERVER:-}"
+      - name: Inventory actual slot and queue writers (source only)
+        run: python3 scripts/drvo/scoped-claims-writer-inventory.py
       - name: Seed isolated member fixtures
         run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs
       - name: Prove transaction-bound source evidence against disposable SQL

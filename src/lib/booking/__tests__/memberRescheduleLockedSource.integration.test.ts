@@ -901,4 +901,34 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     expect(()=>api.scopedHolderDigest('a'.repeat(42))).toThrow('SCOPED_CLAIMS_UNPROVEN');
   });
 
+  it('signed member route moves and replays inside exact CUT scope with global claims OFF; mode-off still refuses',async()=>{
+    const oldScope=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE,oldGlobal=process.env.BOOKING_V2_SLOT_CLAIMS_MODE,oldEnabled=process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED;
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let input:Awaited<ReturnType<typeof prepareCanonicalMove>>;
+    try{await readyScopedTest(seed);input=await prepareCanonicalMove(seed);await seed.commit();}catch(err){await seed.rollback();throw err;}
+    const bff='fixture-only-member-booking-bff-key-123456789012345';
+    const request=(body:unknown,auth=bff)=>rescheduleRoute(new NextRequest('https://fixture.example/api/public/cut-club/booking/reschedule',{method:'POST',headers:{authorization:'Bearer '+auth,'x-cut-club-session':liveToken,'content-type':'application/json'},body:JSON.stringify(body)}));
+    const preview={action:'preview',code,workDate:input.approvedOffer.workDate,time:'15:00',dayOffset:0};
+    process.env.CUT_CLUB_BFF_SHARED_KEY=bff;process.env.SESSION_SECRET='fixture-only-explicit-signing-secret-00000';
+    process.env.BOOKING_V2_SLOT_CLAIMS_MODE='off';process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='off';process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
+    allowFixturePool=true;
+    try{
+      expect((await request(preview)).status).toBe(503);
+      process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+      expect((await request(preview,'bad-key')).status).toBe(401);
+      const p=await request(preview);expect(p.status).toBe(200);const body=await p.json();
+      expect(body).toMatchObject({ok:true,preview:{code,time:'15:00',durationMinutes:30}});
+      const confirm={action:'confirm',code,offerToken:body.preview.offerToken,requestId:randomUUID()};
+      const result=await request(confirm);expect(result.status).toBe(200);expect(await result.json()).toMatchObject({reschedule:{idempotentReplay:false}});
+      const replay=await request(confirm);expect(replay.status).toBe(200);expect(await replay.json()).toMatchObject({reschedule:{idempotentReplay:true}});
+      const rows=await pool!.request().query('SELECT EmpID,BranchID,AbsoluteSlotStartUtc FROM dbo.TblBookingSlotClaim WHERE BookingID=100 ORDER BY AbsoluteSlotStartUtc');
+      expect(rows.recordset.map(r=>new Date(r.AbsoluteSlotStartUtc).getTime())).toEqual(absoluteSlotStartsForInterval({startAt:input.approvedOffer.startMs,endAt:input.approvedOffer.endMs}));
+      expect(rows.recordset.every(r=>r.EmpID===9&&r.BranchID===1)).toBe(true);expect(process.env.BOOKING_V2_SLOT_CLAIMS_MODE).toBe('off');
+    }finally{
+      allowFixturePool=false;
+      for(const [name,value] of [['CUT_SCOPED_SLOT_CLAIMS_MODE',oldScope],['BOOKING_V2_SLOT_CLAIMS_MODE',oldGlobal],['CUT_CLUB_MEMBER_RESCHEDULE_ENABLED',oldEnabled]] as const){if(value===undefined)delete process.env[name];else process.env[name]=value;}
+      await pool!.request().query("UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3;");
+    }
+  },30000);
+
 });

@@ -11,6 +11,10 @@ const on=(env:NodeJS.ProcessEnv)=>env.CUT_SCOPED_SLOT_CLAIMS_MODE==='enforce'&&u
 const same=(a:unknown,b:string)=>typeof a==='string'&&a.toLowerCase()===b;
 const deny=()=>Error('SCOPED_CLAIMS_UNPROVEN');
 export function cutScopedClaimsModeConfigured(env:NodeJS.ProcessEnv=process.env):boolean{return on(env);}
+/** Interim unsupported legacy route fence. Unknown tenant or canonical branch drift may not bypass it. */
+export function cutLegacyWriterFenced(tenantId:string|null|undefined,branchId:number,env:NodeJS.ProcessEnv=process.env):boolean{
+  return on(env)&&(tenantId==null||[1,3].includes(branchId)||same(tenantId,configured(env)));
+}
 export function cutScopedClaimsRequested(tenantId:string|null|undefined,env:NodeJS.ProcessEnv=process.env):boolean{
   return on(env)&&same(tenantId,configured(env));
 }

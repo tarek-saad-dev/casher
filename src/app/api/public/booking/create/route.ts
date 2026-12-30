@@ -89,9 +89,9 @@ export async function POST(req: NextRequest) {
     }
 
     const scopedProof=req.headers.get('x-booking-hold-proof');
-    const {scopedHolderDigest}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    const {scopedHolderDigest,scopedHoldTokenShape}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
     let scopedHoldHolderDigest:string|null=null;
-    if(scopedProof!==null){
+    if(scopedProof!==null&&scopedHoldTokenShape(body.holdKey)){
       try{scopedHoldHolderDigest=scopedHolderDigest(scopedProof);}
       catch{return finalizePublicBookingError(req,gate,'HOLD_CONFLICT');}
     }
