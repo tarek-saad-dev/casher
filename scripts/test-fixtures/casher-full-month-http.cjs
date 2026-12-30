@@ -111,7 +111,7 @@ const totals={1:{cash:0,services:0,products:0,productCount:0,earned:0,cogs:0,ord
 const rows=[];
 const minor=n=>Math.round(Number(n)*100);
 async function query(q){return (await pool.request().query(q)).recordset;}
-async function monthSeed(){
+async function monthSeed(seedHistoricalOpening=true){
  await batch("CREATE VIEW dbo.vw_EmpLedgerGlobalBalance AS SELECT EmpID,SUM(CASE WHEN IsVoided=0 AND EntryDirection=N'credit' THEN Amount WHEN IsVoided=0 AND EntryDirection=N'debit' THEN -Amount ELSE 0 END) Balance FROM dbo.TblEmpLedgerEntry GROUP BY EmpID");
  await batch("IF COL_LENGTH('dbo.TblClient','Phone') IS NULL ALTER TABLE dbo.TblClient ADD Phone nvarchar(30) NULL;IF COL_LENGTH('dbo.TblEmp','Mobile') IS NULL ALTER TABLE dbo.TblEmp ADD Mobile nvarchar(30) NULL");
  await batch("IF COL_LENGTH('dbo.TblCashMove','EmpID') IS NULL ALTER TABLE dbo.TblCashMove ADD EmpID int NULL; ALTER TABLE dbo.TblCashMove ALTER COLUMN Notes nvarchar(500) NULL; IF COL_LENGTH('dbo.TblCashMove','IsPayrollDeduction') IS NULL ALTER TABLE dbo.TblCashMove ADD IsPayrollDeduction bit NULL; IF COL_LENGTH('dbo.TblCashMove','IsEmployeePayrollIncome') IS NULL ALTER TABLE dbo.TblCashMove ADD IsEmployeePayrollIncome bit NULL");
@@ -123,7 +123,7 @@ async function monthSeed(){
  await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(150,'"+tenant+"',N'مصروفات',N'QA settlement employee'),(203,'"+tenant+"',N'مصروفات',N'تحويل تسوية مستحقات موظف'),(204,'"+tenant+"',N'ايرادات',N'تحويل تسوية مستحقات موظف'),(205,'"+tenant+"',N'ايرادات',N'رد سلفة'),(206,'"+tenant+"',N'ايرادات',N'تحويل بين طرق الدفع'),(207,'"+tenant+"',N'مصروفات',N'تحويل بين طرق الدفع');INSERT dbo.TblExpCatEmpMap(ExpINID,EmpID,TxnKind,IsActive) VALUES(150,15,N'advance',1)");
  await batch("CREATE TABLE dbo.TblEmpBranchSettlement(SettlementID bigint IDENTITY PRIMARY KEY,EmpID int,SourceBranchID int,DestBranchID int,Amount decimal(12,2),SettlementType nvarchar(40),SettlementDate date,Notes nvarchar(500),SourceBusinessDayID int,DestBusinessDayID int,IdempotencyKey nvarchar(80) UNIQUE,CreatedByUserID int,SourceCashMoveID int NULL,DestCashMoveID int NULL,SourceLedgerEntryID int NULL,DestLedgerEntryID int NULL,IsVoided bit DEFAULT 0,VoidReason nvarchar(500) NULL,VoidedAt datetime2 NULL,VoidedByUserID int NULL,ReversalOfSettlementID bigint NULL)");
  await batch("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,Notes,IsVoided,CreatedByUserID) VALUES(1,15,'"+today+"',N'credit',N'monthly_salary',3000,'"+sourceMonth+"',N'FixtureOpeningSalary',103,N'synthetic settlement source entitlement',0,7)");
- await batch("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,Notes,IsVoided,CreatedByUserID) VALUES(1,7,'"+today+"',N'credit',N'monthly_salary',1000,'"+sourceMonth+"',N'FixtureOpeningSalary',101,N'synthetic opening entitlement',0,7),(2,8,'"+today+"',N'credit',N'monthly_salary',500,'"+sourceMonth+"',N'FixtureOpeningSalary',102,N'synthetic opening entitlement',0,8)");
+ if(seedHistoricalOpening)await batch("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,Notes,IsVoided,CreatedByUserID) VALUES(1,7,'"+today+"',N'credit',N'monthly_salary',1000,'"+sourceMonth+"',N'FixtureOpeningSalary',101,N'synthetic opening entitlement',0,7),(2,8,'"+today+"',N'credit',N'monthly_salary',500,'"+sourceMonth+"',N'FixtureOpeningSalary',102,N'synthetic opening entitlement',0,8)");
  // Schema and preexisting entitlements are test fixture inputs, not a payroll writer proof.
  console.log('MONTH_FIXTURE_OPENING_INPUTS 1000,500; not evidence of real salary booking');
 }
@@ -422,7 +422,7 @@ async function mainRecon(){
 async function mainUnified(){
   try {
     pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
-    await seed();await require('./seed-normal-target-queue-schema.cjs')({batch,migrate});await monthSeed();
+    await seed();await require('./seed-normal-target-queue-schema.cjs')({batch,migrate});await monthSeed(false);
     await migrate('docs/finance/unified-employee-expense-evidence-draft.sql');
     await batch("IF COL_LENGTH('dbo.TblEmp','EmploymentType') IS NULL ALTER TABLE dbo.TblEmp ADD EmploymentType nvarchar(20); IF COL_LENGTH('dbo.TblEmp','IsPayrollEnabled') IS NULL ALTER TABLE dbo.TblEmp ADD IsPayrollEnabled bit;");
     await batch("CREATE TABLE dbo.TblEmpBranchPayrollPlan(PlanID int IDENTITY PRIMARY KEY,EmpID int,BranchID int,PayType nvarchar(20),MonthlySalary decimal(12,2),HourlyRate decimal(12,4),DailyRate decimal(12,2),EffectiveFrom date,EffectiveTo date,IsActive bit);");
@@ -435,7 +435,7 @@ async function mainUnified(){
       return a.map(x=>[x.SourceKind,Number(x.AmountMinor)]);
     };
     const draw=async(who,b,emp,amount,expected)=>{
-      const p={expINID:b===1?110:120,paymentMethodId:1,amount,idempotencyKey:randomUUID(),employeeWithdrawal:{employeeId:emp,expectedBranchId:b}};
+      const p={expINID:emp===15?150:b===1?110:120,paymentMethodId:1,amount,idempotencyKey:randomUUID(),employeeWithdrawal:{employeeId:emp,expectedBranchId:b}};
       const r=await call('/api/expenses',who,'POST',p);status(r,201,'one unified employee expense');
       const retry=await call('/api/expenses',who,'POST',p);status(retry,200,'one unified expense replay');assert.equal(retry.json.cashMoveId,r.json.cashMoveId);
       assert.deepEqual(await allocation(b,emp,r.json.cashMoveId),expected);
@@ -443,7 +443,7 @@ async function mainUnified(){
       assert.equal(one[0].n,1);
       return r.json.cashMoveId;
     };
-    for(const [b,u,emp,old] of [[1,7,7,100000],[2,8,8,50000]]){
+    for(const [b,u,emp,old] of [[1,7,7,0],[2,8,8,0]]){
       const who=cookie(u,b);
       await funding(who,b,emp,75);await tip(who,b,emp,200,15);await sale(who,productBody(emp),'retail credit');
       const key=randomUUID(),bonus={empId:emp,branchId:b,date:today,amount:100,notes:'QA additional target',idempotencyKey:key};
@@ -477,11 +477,21 @@ async function mainUnified(){
       const p={empId:emp,branchId:b,sourceMonth,destinationMonth,amount:50,expectedSourceBalance:prev.json.sourceBalance,expectedDestinationBalance:prev.json.destinationBalance,requestKey:randomUUID()};
       status(await call(carry,who,'POST',p),201,'generic carryover');status(await call(carry,who,'POST',p),200,'generic carryover replay');
       await ledger(who,b,emp,sourceMonth,old+7500);await ledger(who,b,emp,destinationMonth,5000);
-      await closeDay(who,b,33500,26000);
+      if(b===1){
+        // Separate account has an unregistered historic 3000 credit. Never
+        // attribute its expense to an invented source, nor edit the old credit.
+        const original=await query("SELECT ID,Amount,EntryReason,RefType,RefID,Notes,IsVoided FROM dbo.TblEmpLedgerEntry WHERE EmpID=15 AND BranchID=1 AND RefType=N'FixtureOpeningSalary'");
+        const ambiguousCash=await draw(who,1,15,1,[[null,100]]);
+        assert.deepEqual(await query("SELECT ID,Amount,EntryReason,RefType,RefID,Notes,IsVoided FROM dbo.TblEmpLedgerEntry WHERE EmpID=15 AND BranchID=1 AND RefType=N'FixtureOpeningSalary'"),original);
+        await ledger(who,1,15,sourceMonth,299900);
+        const review=await query("SELECT SourceStatus FROM dbo.EmployeeExpenseAllocationEvent WHERE CashMoveID="+ambiguousCash);
+        assert.equal(review[0].SourceStatus,'balance-reconciliation-required');
+      }
+      await closeDay(who,b,b===1?33400:33500,b===1?25900:26000);
     }
     // Continue the same guard-enabled fixture through every remaining day, across both
     // actual POS writers; verify and close each shift/day against independent cents.
-    const monthCash={1:33500,2:33500};
+    const monthCash={1:33400,2:33500};
     for(let i=1;i<numberDays;i++){
       await setupDay(i);
       if(i===Math.floor(numberDays/2)){await stop();await boot('extracted');}
@@ -492,7 +502,7 @@ async function mainUnified(){
         await treasury(who,b,today,today,expected);await closeDay(who,b,expected,expected);
       }
     }
-    for(const [b,u,emp,old] of [[1,7,7,100000],[2,8,8,50000]]){
+    for(const [b,u,emp,old] of [[1,7,7,0],[2,8,8,0]]){
       await treasury(cookie(u,b),b,sourceMonth+'-01',end.toISOString().slice(0,10),monthCash[b]);
       await ledger(cookie(u,b),b,emp,sourceMonth,old+7500);
     }
