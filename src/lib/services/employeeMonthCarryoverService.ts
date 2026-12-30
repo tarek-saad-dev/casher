@@ -1,4 +1,5 @@
 import 'server-only';
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 import { readProductWithdrawalPurpose } from '@/lib/services/productTargetWithdrawalPurpose';
 import { getPool, sql } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -37,7 +38,7 @@ export type MonthCarryoverCommand = {
 
 
 /** A paired noncash settlement, not a salary accrual or actual treasury receipt. */
-export async function applyEmployeeMonthCarryover(tx:sql.Transaction,p:MonthCarryoverCommand) {
+export async function applyEmployeeMonthCarryover(tx:sql.Transaction,p:MonthCarryoverCommand,unifiedEvidenceHandled=false) {
   if(!isEmployeeLedgerDualWriteEnabled()) throw new MonthCarryoverError('دفتر الموظفين غير مفعّل');
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.requestKey)) {
     throw new MonthCarryoverError('معرف العملية غير صالح');
@@ -71,6 +72,7 @@ export async function applyEmployeeMonthCarryover(tx:sql.Transaction,p:MonthCarr
       }
       return {success:true,reference:ref,sourceEntryId:Number(debit.ID),destinationEntryId:Number(credit.ID),amount:p.amount,idempotentReplay:true};
     }
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&!unifiedEvidenceHandled)throw new MonthCarryoverError('يلزم الترحيل الموحد المرتبط بمصدر الرصيد');
     const ordinaryCapacity=await ordinaryMonthCarryoverCapacity(tx,p);
     if(ordinaryCapacity!==null&&p.amount>ordinaryCapacity)throw new MonthCarryoverError('مبلغ الترحيل يتجاوز الرصيد العادي المتاح؛ اختر تارجت المنتجات مستقلًا.');
     // Match the existing monthly payroll lock contract when the legacy table exists.
@@ -136,7 +138,7 @@ export type MonthCarryoverReversal = {
   tenantId:string;userId:number;empId:number;branchId:number;reference:string;reason:string;
 };
 /** Reverse both sides with compensating entries. Never delete or void the original audit trail. */
-export async function applyEmployeeMonthCarryoverReversal(tx:sql.Transaction,p:MonthCarryoverReversal) {
+export async function applyEmployeeMonthCarryoverReversal(tx:sql.Transaction,p:MonthCarryoverReversal,unifiedEvidenceHandled=false) {
   if(!isEmployeeLedgerDualWriteEnabled()) throw new MonthCarryoverError('دفتر الموظفين غير مفعّل');
   const ref=p.reference.toLowerCase().replace(/^monthcarryover:/,MONTH_CARRYOVER_REF_PREFIX);
   const key=ref.slice(MONTH_CARRYOVER_REF_PREFIX.length);
@@ -174,6 +176,7 @@ export async function applyEmployeeMonthCarryoverReversal(tx:sql.Transaction,p:M
         throw new MonthCarryoverError('قيود العكس غير مكتملة');
       return {success:true,reference:reversalRef,amount,idempotentReplay:true};
     }
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&!unifiedEvidenceHandled)throw new MonthCarryoverError('يلزم عكس الترحيل الموحد المرتبط بمصدر الرصيد');
     const ordinaryCapacity=await ordinaryMonthCarryoverCapacity(tx,{...p,sourceMonth:destination,destinationMonth:source});
     if(ordinaryCapacity!==null&&amount>ordinaryCapacity)throw new MonthCarryoverError('الرصيد العادي المرحل لم يعد متاحًا بالكامل');
     for(const month of [source,destination]){

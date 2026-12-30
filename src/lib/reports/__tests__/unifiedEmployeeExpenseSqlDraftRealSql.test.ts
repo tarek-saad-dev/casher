@@ -5,7 +5,7 @@ vi.mock('server-only',()=>({}));
 vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>db}));
 import { executeUnifiedEmployeeExpenseSqlDraft, UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '../unifiedEmployeeExpenseSqlDraft';
 import { executeUnifiedExpenseReversalDraft } from '../unifiedEmployeeExpenseReversalSqlDraft';
-import { executeUnifiedCarryoverDraft } from '../unifiedEmployeeCarryoverSqlDraft';
+import { executeUnifiedCarryoverDraft, executeUnifiedCarryoverReversalDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
 import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
 import { readUnifiedEmployeePartnerCostCenterDraft } from '../unifiedEmployeePartnerCostCenterSqlDraft';
@@ -76,7 +76,7 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
       Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID bigint NULL,CashMoveID int NULL,IsVoided bit DEFAULT 0,CreatedByUserID int NULL,AttendanceID int NULL,Notes nvarchar(500),CreatedAt datetime2 NULL,UpdatedAt datetime2 NULL,VoidReason nvarchar(500) NULL);
     INSERT dbo.Location VALUES(3,'${tenant}'),(1,'${other}');
     INSERT dbo.TblBranch VALUES(3,1),(1,1);
-    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}'),(29,'${tenant}'),(30,'${tenant}'),(31,'${tenant}'),(32,'${tenant}'),(33,'${tenant}'),(34,'${tenant}'),(35,'${tenant}');
+    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}'),(29,'${tenant}'),(30,'${tenant}'),(31,'${tenant}'),(32,'${tenant}'),(33,'${tenant}'),(34,'${tenant}'),(35,'${tenant}'),(36,'${tenant}'),(37,'${tenant}');
     INSERT dbo.FixtureDayShift VALUES(81,6,1);
     INSERT dbo.TblExpINCat VALUES(5,'${tenant}',N'مصروفات'),(6,'${tenant}',N'ايرادات');INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
     INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
@@ -494,6 +494,64 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
    const salary=(await query("SELECT TOP(1) CashMoveID FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=28 AND Kind=N'expense'")).recordset[0];
    const ordinary=await undo(salary.CashMoveID,req(26,28).scope,'eeeeeeee-eeee-4eee-8eee-000000000003');
    const ledger=await query("SELECT BalanceAfterMinor FROM dbo.EmployeeExpenseAllocationEvent WHERE CashMoveID="+String(ordinary.reversalCashMoveId));assert.equal(Number(ledger.recordset[0].BalanceAfterMinor),2000);
+  }finally{vi.unstubAllEnvs();}
+ });
+ it('same generic carryover compensation restores original ordinary and product sources only if destination slice unspent',async()=>{
+  await query(`
+    INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
+     VALUES(3,36,'2026-12-01',N'credit',N'monthly_salary',10,'2026-12',N'MonthlySalary:2026-12',36);
+    DECLARE @salary int=CONVERT(int,SCOPE_IDENTITY());
+    INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
+     OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+    VALUES('${tenant}',3,36,'2026-12',@salary,1000,1,1000,N'monthly_salary',N'ordinary-payroll',@salary,3,'2026-12',7);
+    INSERT dbo.TblEmpBranchAssignment VALUES(37,3,1,'2026-01-01',NULL);
+    INSERT dbo.TblinvServHead VALUES(404,N'مبيعات',3,7,50,'2026-12-30');
+    INSERT dbo.TblinvServDetail VALUES(404,N'مبيعات',N'pro');
+    INSERT dbo.ProductTargetEarning VALUES('${tenant}',3,N'مبيعات',404,37,7,'2026-12-30',5000,1000,'11111111-1111-4111-8111-111111111137');
+  `);
+  vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+  const productScope={tenantId:tenant,branchId:3,actorUserId:7};
+  async function inTx<T>(fn:(tx:sql.Transaction)=>Promise<T>){
+    const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{const r=await fn(tx);await tx.commit();return r;}catch(e){try{await tx.rollback()}catch{}throw e;}
+  }
+  const p=(empId:number,requestKey:string)=>({tenantId:tenant,userId:7,empId,branchId:3,sourceMonth:'2026-12',destinationMonth:'2027-01',amount:2,expectedSourceBalance:10,expectedDestinationBalance:0,requestKey});
+  const reversal=(empId:number,groupId:string,requestId:string)=>({tenantId:tenant,userId:7,empId,branchId:3,sourceMonth:'2026-12',destinationMonth:'2027-01',groupId,requestId,reason:'fixture exact carryover correction'});
+  try{
+    const before=await totals();
+    const g='dddddddd-dddd-4ddd-8ddd-000000000037',c=p(36,g);await inTx(tx=>executeUnifiedCarryoverDraft(tx,c,async()=>{}));
+    const u=reversal(36,g,'ffffffff-ffff-4fff-8fff-000000000036');
+    const reverse=await inTx(tx=>executeUnifiedCarryoverReversalDraft(tx,u,async()=>{})),again=await inTx(tx=>executeUnifiedCarryoverReversalDraft(tx,u,async()=>{}));
+    assert.equal(again.idempotentReplay,true);assert.equal(reverse.destinationEntryId,again.destinationEntryId);
+    await assert.rejects(()=>inTx(tx=>executeUnifiedCarryoverDraft(tx,c,async()=>{})));
+    const root=await inTx(async tx=>{
+      const created=await postProductTargetCredit(tx,productScope,{invType:'مبيعات',invId:404,sourceRequestId:'11111111-1111-4111-8111-111111111137',sourceVersion:1},37);
+      if(created.kind!=='credit'||created.replayed)throw Error('Expected new reversible product posting');
+      await captureNewProductExpenseSource(tx,productScope,created.posting);return created.posting;
+    });
+    const productGroup='dddddddd-dddd-4ddd-8ddd-000000000038';await inTx(tx=>executeUnifiedCarryoverDraft(tx,p(37,productGroup),async()=>{}));
+    await inTx(tx=>executeUnifiedCarryoverReversalDraft(tx,reversal(37,productGroup,'ffffffff-ffff-4fff-8fff-000000000037'),async()=>{}));
+    const claim=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));
+    assert.equal(claim.remaining.get('2026-12'),1000);assert.equal(claim.remaining.get('2027-01')??0,0);assert.equal(claim.paid.get('2027-01')??0,0);
+    const counts=await query("SELECT EmpID,COUNT(*) n FROM dbo.TblEmpLedgerEntry WHERE EmpID IN(36,37) AND RefType LIKE N'MonthCarryover:%' GROUP BY EmpID ORDER BY EmpID;");
+    assert.deepEqual(counts.recordset.map(x=>[x.EmpID,x.n]),[[36,4],[37,4]]);
+    const noCash=await totals();assert.equal(Number(noCash.cash),Number(before.cash));
+    // Unrelated later legitimate funding makes total balance sufficient, but
+    // neither the consumed nor debt-absorbed original slices can be returned.
+    await query(`
+      INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
+      VALUES(3,31,'2027-01-02',N'credit',N'employee_funding',10,'2027-01',N'LaterFixtureFunding',31),
+            (3,34,'2027-01-02',N'credit',N'employee_funding',10,'2027-01',N'LaterFixtureFunding',34),
+            (3,35,'2027-01-02',N'credit',N'employee_funding',10,'2027-01',N'LaterFixtureFunding',35);
+      INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
+       OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+       SELECT '${tenant}',3,EmpID,'2027-01',ID,1000,1,1000,N'employee_funding',N'employee-funding',ID,3,'2027-01',7
+       FROM dbo.TblEmpLedgerEntry WHERE RefType=N'LaterFixtureFunding';
+    `);
+    await assert.rejects(()=>inTx(tx=>executeUnifiedCarryoverReversalDraft(tx,reversal(31,'dddddddd-dddd-4ddd-8ddd-000000000001','ffffffff-ffff-4fff-8fff-000000000031'),async()=>{})),/already spent or absorbed debt/);
+    await assert.rejects(()=>inTx(tx=>executeUnifiedCarryoverReversalDraft(tx,reversal(34,'dddddddd-dddd-4ddd-8ddd-000000000035','ffffffff-ffff-4fff-8fff-000000000034'),async()=>{})),/already spent or absorbed debt/);
+    await assert.rejects(()=>inTx(tx=>executeUnifiedCarryoverReversalDraft(tx,reversal(35,'dddddddd-dddd-4ddd-8ddd-000000000036','ffffffff-ffff-4fff-8fff-000000000035'),async()=>{})),/already spent or absorbed debt/);
+    assert.deepEqual(await totals(),noCash);
   }finally{vi.unstubAllEnvs();}
  });
 });

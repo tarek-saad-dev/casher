@@ -16,7 +16,15 @@ export async function proveCarryoverIncomingSource(tx:Transaction,s:EmployeeExpe
    SELECT TOP(2) p.AmountMinor ParentMinor,o.CostCenter,o.OriginCreditEntryID,o.OriginBranchID,o.OriginPayrollMonth,
      incoming.AmountMinor CreditMinor,
      CASE WHEN EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationEvent x WITH(HOLDLOCK) WHERE x.OriginalEventID=outgoing.EventID AND x.Kind=N'transfer-out-reversal') THEN 1 ELSE 0 END AS OutReversed,
-     CASE WHEN EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationEvent x WITH(HOLDLOCK) WHERE x.OriginalEventID=incoming.EventID AND x.Kind=N'transfer-in-reversal') THEN 1 ELSE 0 END AS InReversed
+     CASE WHEN EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationEvent x WITH(HOLDLOCK) WHERE x.OriginalEventID=incoming.EventID AND x.Kind=N'transfer-in-reversal') THEN 1 ELSE 0 END AS InReversed,
+     CASE WHEN EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationEvent ro JOIN dbo.EmployeeExpenseAllocationEvent ri ON ri.OriginalEventID=incoming.EventID AND ri.Kind=N'transfer-in-reversal'
+       JOIN dbo.TblEmpLedgerEntry rc ON rc.ID=ro.LedgerEntryID AND rc.EmpID=outgoing.EmpID AND rc.BranchID=outgoing.BranchID AND rc.PayrollMonth=outgoing.PayrollMonth
+       JOIN dbo.TblEmpLedgerEntry rd ON rd.ID=ri.LedgerEntryID AND rd.EmpID=incoming.EmpID AND rd.BranchID=incoming.BranchID AND rd.PayrollMonth=incoming.PayrollMonth
+       WHERE ro.OriginalEventID=outgoing.EventID AND ro.Kind=N'transfer-out-reversal' AND rc.RefType=debit.RefType+N':reverse' AND rd.RefType=debit.RefType+N':reverse'
+         AND rc.EntryReason=N'settlement' AND rd.EntryReason=N'settlement' AND rc.EntryDirection=N'credit' AND rd.EntryDirection=N'debit'
+         AND rc.Amount*100=outgoing.AmountMinor AND rd.Amount*100=incoming.AmountMinor AND rc.IsVoided=0 AND rd.IsVoided=0
+         AND rc.CashMoveID IS NULL AND rd.CashMoveID IS NULL AND rc.AttendanceID IS NULL AND rd.AttendanceID IS NULL
+         AND rc.EntryDate=debit.EntryDate AND rd.EntryDate=credit.EntryDate) THEN 1 ELSE 0 END AS ReversalProof
    FROM dbo.EmployeeExpenseAllocationLine p WITH(UPDLOCK,HOLDLOCK)
    JOIN dbo.EmployeeExpenseAllocationSource o WITH(UPDLOCK,HOLDLOCK) ON o.SourceSliceID=p.SourceSliceID
       AND o.TenantID=p.TenantID AND o.BranchID=p.BranchID AND o.EmpID=p.EmpID AND o.PayrollMonth=p.PayrollMonth
@@ -38,6 +46,6 @@ export async function proveCarryoverIncomingSource(tx:Transaction,s:EmployeeExpe
  const p=r.recordset[0];
  if(r.recordset.length!==1||Number(p.ParentMinor)!==input.sliceMinor||Number(p.CreditMinor)!==input.creditMinor||p.CostCenter!==input.center||(input.center==='retail-product'&&!input.allowRetailDraft)
     ||!same(p.OriginCreditEntryID,input.originId)||!same(p.OriginBranchID,input.originBranch)||!same(p.OriginPayrollMonth,input.originMonth)
-    ||p.OutReversed!==p.InReversed||(p.OutReversed&&input.reducedMinor!==input.sliceMinor))
+    ||p.OutReversed!==p.InReversed||(p.OutReversed&&(input.reducedMinor!==input.sliceMinor||p.ReversalProof!==1)))
   return fail('Incoming carryover origin or paired reversal proof unavailable');
 }

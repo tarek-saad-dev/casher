@@ -133,9 +133,9 @@ export async function proveUnifiedProductSourceGroups(tx:Transaction,scope:Emplo
      return fail('Unified root posting scope mismatch');
    if(!await productClaimSchemaAvailable(tx,productScope))return fail('Product claim schema unavailable');
    const claim=await readProductClaimBalances(tx,productScope,posting,true);
-   if(claim.moves.length||!claim.funded.has(scope.payrollMonth))return fail('Legacy product rollover or missing current claim requires review');
+   if(claim.moves.length)return fail('Legacy product rollover requires review');
    const available=group.reduce((n,s)=>n+Math.max(0,s.netCapacityMinor-s.consumedMinor),0);
-   if(!Number.isSafeInteger(available)||available!==claim.remaining.get(scope.payrollMonth))return fail('Product claim and unified source capacities do not reconcile');
+   if(!Number.isSafeInteger(available)||(!claim.funded.has(scope.payrollMonth)?available!==0||group.some(s=>s.kind!=='carryover'||s.netCapacityMinor!==0):available!==claim.remaining.get(scope.payrollMonth)))return fail('Product claim and unified source capacities do not reconcile');
    for(const s of group){
      if(postingBySourceSlice.has(s.sourceSliceId))return fail('Duplicate product source slice identity');
      postingBySourceSlice.set(s.sourceSliceId,posting.PostingID);
