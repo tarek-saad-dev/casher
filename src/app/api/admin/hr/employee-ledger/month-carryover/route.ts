@@ -1,3 +1,4 @@
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { withUnitOfWork } from '@/platform/public';
 import { NextRequest, NextResponse } from 'next/server';
@@ -58,6 +59,7 @@ export async function GET(request: NextRequest) {
       .query('SELECT EmpID,EmpName FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant');
     if(!employee.recordset[0]) return NextResponse.json({error:'الموظف غير موجود'}, {status:404});
     if(q.get('purpose')==='product'){
+      if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE)return NextResponse.json({error:'استخدم ترحيل الرصيد الموحد دون اختيار مصدر'},{status:409});
       if(!productTargetFeatureScope({tenantId:auth.tenantId,branchId}))return NextResponse.json({error:'تارجت المنتجات غير متاح لهذا الفرع'},{status:409,headers:{'Cache-Control':'private, no-store'}});
       const preview=await withUnitOfWork(async({transaction})=>{
         const scope={tenantId:auth.tenantId,actorUserId:auth.userId,branchId};
@@ -117,6 +119,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({error:e instanceof Error?e.message:'بيانات الترحيل غير صالحة'}, {status:400});
     }
     if(body.purpose==='product'){
+      if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE)return NextResponse.json({error:'استخدم ترحيل الرصيد الموحد دون اختيار مصدر'},{status:409});
       if(!productTargetFeatureScope({tenantId:context.auth.tenantId,branchId:body.branchId}))return NextResponse.json({error:'تارجت المنتجات غير متاح لهذا الفرع'},{status:409});
       if(!Number.isSafeInteger(body.creditPostingId)||body.creditPostingId<=0||!Number.isSafeInteger(body.expectedRemainingMinor)||body.expectedRemainingMinor<=0||typeof body.reason!=='string')return NextResponse.json({error:'اختر مستحق منتجات موثق'}, {status:400});
       const result=await executeProductClaimRollover({tenantId:context.auth.tenantId,actorUserId:context.auth.userId,branchId:body.branchId},{employeeId:body.empId,creditPostingId:body.creditPostingId,sourceMonth:body.sourceMonth,destinationMonth:body.destinationMonth,amountMinor:Math.round(body.amount*100),requestId:body.requestKey,reason:body.reason,expectedRemainingMinor:body.expectedRemainingMinor,expectedSourceBalance:body.expectedSourceBalance,expectedDestinationBalance:body.expectedDestinationBalance});
@@ -144,6 +147,7 @@ export async function PATCH(request: NextRequest) {
   try{
     const b=await request.json();
     if(b?.purpose==='product'){
+      if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE)return NextResponse.json({error:'يلزم مراجعة ترحيل المنتجات السابق قبل عكسه'},{status:409});
       if(!Number.isSafeInteger(b.empId)||b.empId<=0||!Number.isSafeInteger(b.branchId)||b.branchId<=0||!Number.isSafeInteger(b.creditPostingId)||b.creditPostingId<=0||!Number.isSafeInteger(b.originalMoveId)||b.originalMoveId<=0||!Number.isSafeInteger(b.amountMinor)||b.amountMinor<=0||typeof b.reason!=='string'||typeof b.sourceMonth!=='string'||typeof b.destinationMonth!=='string'||typeof b.requestKey!=='string')return NextResponse.json({error:'بيانات عكس ترحيل المنتجات غير صالحة'},{status:400});
       const denied=await checkBranch(context,b.branchId);if(denied)return denied;
       if(!productTargetFeatureScope({tenantId:context.auth.tenantId,branchId:b.branchId}))return NextResponse.json({error:'تارجت المنتجات غير متاح لهذا الفرع'},{status:409});

@@ -143,6 +143,9 @@ export async function POST(req: NextRequest) {
       || !productIntent&&employeeScope.creditPostingId!==undefined)){
       return NextResponse.json({error:'الغرض من سحب الموظف غير صالح.'},{status:400});
     }
+    if (UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE && productIntent) {
+      return NextResponse.json({error:'سجل مصروف الموظف من الحساب الموحد بدون تحديد غرض.'},{status:409});
+    }
     if(productIntent&&(process.env.PRODUCT_TARGET_LEDGER_ENABLED!=='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED!=='true')){
       return NextResponse.json({error:'صرف تارجت المنتجات غير مفعل.'},{status:409});
     }
@@ -276,6 +279,11 @@ export async function POST(req: NextRequest) {
           createdByUserId: userID,
         });
 
+        // A stale generic client cannot use a mapped employee expense to escape the
+        // source waterfall. The entire tentative cash/ledger mutation rolls back.
+        if (UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE && !explicit && ledgerResult.ledgerDualWrite) {
+          throw new Error('EMPLOYEE_WITHDRAWAL_LINK_REQUIRED');
+        }
         if (employeeTenant && employeeScope && (!ledgerResult.ledgerDualWrite || !await isExactEmployeeWithdrawalPosted(new sql.Request(transaction), {
           tenantId: employeeTenant, branchId: gated.branch.branchId, employeeId: employeeScope.employeeId!, amount,
           categoryId: body.expINID, methodId: body.paymentMethodId, cashMoveId: result.cashMoveId,
