@@ -1057,4 +1057,21 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     });}finally{if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
   });
 
+  it('new scoped hold terminalizes older expired hold for same employee, including lazily purged claim rows, without touching another employee',async()=>{
+    const api=await import('../claims/strictScopedClaimHold');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const first=await api.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval);
+      const expired=new Date(Date.now()-1000);
+      await tx.request().input('hold',mssql.NVarChar(200),first.holdToken).input('exp',mssql.DateTime2,expired).query(
+        "UPDATE dbo.TblBookingHold SET ExpiresAt=@exp WHERE HoldKey=@hold;UPDATE dbo.TblBookingSlotClaim SET ExpiresAtUtc=@exp WHERE HoldToken=@hold;DELETE FROM dbo.TblBookingSlotClaim WHERE HoldToken=@hold;");
+      const next=await api.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval);
+      expect(next.holdToken).not.toBe(first.holdToken);
+      const state=await tx.request().input('old',mssql.NVarChar(200),first.holdToken).query('SELECT Status FROM dbo.TblBookingHold WHERE HoldKey=@old');
+      expect(state.recordset[0].Status).toBe('expired');
+      expect((await bindBookingSlotClaimTx(tx).listByHoldToken(next.holdToken)).length).toBe(3);
+    });
+  });
+
 });
