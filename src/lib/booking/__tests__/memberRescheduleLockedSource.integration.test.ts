@@ -113,8 +113,8 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.TblEmpDailyAdjustment(AdjustmentID INT,BranchID INT,EmpID INT,BusinessDate DATE,AdjustmentType NVARCHAR(40),ReasonCode NVARCHAR(40),ReasonText NVARCHAR(100),Source NVARCHAR(40),CreatedBy INT,CreatedAt DATETIME2,Version INT,IsActive BIT,CancelledAt DATETIME2);
       CREATE TABLE dbo.TblEmpDailyAdjustmentWindow(AdjustmentWindowID INT,AdjustmentID INT,StartTime TIME,EndTime TIME,EndDayOffset INT,SortOrder INT);
       CREATE TABLE dbo.TblBranchExceptionalHours(ExceptionID INT,BranchID INT,BusinessDate DATE,IsClosed BIT,OpenTime TIME,CloseTime TIME,EndDayOffset INT,IsActive BIT,CancelledAt DATETIME2);
-      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT,BranchID INT NULL,BookingID INT NULL,ClientID INT NULL,CancelledAt DATETIME2 NULL);
-      CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT);
+      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT,BranchID INT NULL,BookingID INT NULL,ClientID INT NULL,CancelledAt DATETIME2 NULL,Notes NVARCHAR(500) NULL,UpdatedAt DATETIME2 NULL,CalledAt DATETIME2 NULL,ArrivedAt DATETIME2 NULL,ServiceEndedAt DATETIME2 NULL);
+      CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT); CREATE TABLE dbo.QueueTicketHistory(QueueTicketID INT,OldStatus NVARCHAR(30),NewStatus NVARCHAR(30),ActionType NVARCHAR(30),ActionByUserID INT,Notes NVARCHAR(500));
       CREATE TABLE dbo.TblBookingHold(HoldID BIGINT IDENTITY PRIMARY KEY,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200) UNIQUE,BusinessDate DATE,SessionKey NVARCHAR(120),ClientRequestId NVARCHAR(80),ConsumedAt DATETIME2,ReleasedAt DATETIME2);
       CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(80),BookingID INT,OwnerKey NVARCHAR(120),ExpiresAtUtc DATETIME2,CreatedAtUtc DATETIME2 DEFAULT SYSUTCDATETIME(),UNIQUE(EmpID,AbsoluteSlotStartUtc));
       IF OBJECT_ID(N'dbo.TenantAppEntitlement',N'U') IS NULL CREATE TABLE dbo.TenantAppEntitlement(TenantId UNIQUEIDENTIFIER,AppCode NVARCHAR(64),Status NVARCHAR(20),Source NVARCHAR(20),InstalledAt DATETIME2,DisabledAt DATETIME2);
@@ -1128,5 +1128,29 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
     }
   },30000);
+
+  it('scoped queue transfer proves destination actual claims, writes history once, and refuses linked transfer or active-service cancellation',async()=>{
+    const {mutateScopedQueueInTx}=await import('@/lib/booking/claims/scopedQueueLifecycle');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const day=shiftBusinessDate(getCairoBusinessDate(),1);
+    const start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'19:00',calendarDayOffset:0}));
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      await tx.request().query("INSERT dbo.TblEmp VALUES(19,'"+tenant+"',N'Fixture',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.TblEmpBranchAssignment VALUES(19,1,1,1,'2020-01-01',NULL);INSERT dbo.TblEmpBranchWorkSchedule(EmpID,BranchID,DayOfWeek,IsWorking,StartTime,EndTime,IsActive,EffectiveFrom) SELECT 19,1,d,1,'09:00','23:00',1,'2020-01-01' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d);");
+      await tx.request().input('day',mssql.Date,day).input('start',mssql.DateTime2,start).query(
+        "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,BookingID,ClientID) VALUES(9032,N'FIX-TRANSFER',4,N'waiting',9,@start,@day,SYSUTCDATETIME(),15,1,NULL,7),(9033,N'FIX-LINK',5,N'waiting',9,@start,@day,SYSUTCDATETIME(),15,1,100,7),(9034,N'FIX-SERVICE',6,N'in_service',9,@start,@day,SYSUTCDATETIME(),15,1,NULL,7)");
+      const claims=bindBookingSlotClaimTx(tx);await txClaimBookingInterval(claims,{empId:19,branchId:1,bookingId:9032,startAt:start,endAt:new Date(start.getTime()+900000)});
+      const args={ticketId:9032,branchId:1,tenantId:tenant,userId:1,action:'transfer',transferEmpId:19};
+      await expect(mutateScopedQueueInTx(tx,args,env)).rejects.toThrow();
+      await claims.deleteByBookingId(9032);
+      expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'waiting'});
+      const proof=await tx.request().query("SELECT EmpID FROM dbo.QueueTickets WHERE QueueTicketID=9032;SELECT COUNT(*) n FROM dbo.QueueTicketHistory WHERE QueueTicketID=9032");
+      const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].EmpID).toBe(19);expect(sets[1][0].n).toBe(1);
+      await expect(mutateScopedQueueInTx(tx,{...args,ticketId:9033},env)).rejects.toThrow();
+      await expect(mutateScopedQueueInTx(tx,{...args,ticketId:9034,action:'cancelled'},env)).rejects.toThrow();
+    });
+  });
 
 });
