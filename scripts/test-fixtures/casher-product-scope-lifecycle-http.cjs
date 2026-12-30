@@ -142,7 +142,7 @@ async function dashboard(u,b,paid=0){
 async function payout(u,b,invoice){
  const who=cookie(u,b),emp=b===1?7:8,posting=await getPosting(invoice,b),before=await counts(b);
  const endpoint='/api/expenses/employee-withdrawal?employeeId='+emp+'&expectedBranchId='+b;
- const preview=await call(endpoint,who);status(preview,200,'withdrawal options');assert.ok(preview.json.productOptions?.some(x=>x.postingId===posting&&x.remainingMinor===9000));
+ const preview=await call(endpoint,who);status(preview,200,'single withdrawal mapping');assert.equal(preview.json.categoryId,b===1?110:120);assert.ok(!Object.hasOwn(preview.json,'productOptions'));assert.ok(!Object.hasOwn(preview.json,'productCapacity'));
  const payload={expINID:b===1?110:120,paymentMethodId:1,amount:30,idempotencyKey:randomUUID(),employeeWithdrawal:{employeeId:emp,expectedBranchId:b,purpose:'product',creditPostingId:posting}};
  const tooMuch={...payload,amount:91,idempotencyKey:randomUUID()};
  status(await call('/api/expenses',who,'POST',tooMuch),409,'payout cap');assert.deepEqual(await counts(b),before);
@@ -214,8 +214,8 @@ async function provePaused(){
  status(sale,409,'paused capture rejected');assert.deepEqual(await snapshot(b),before);
  await dashboard(u,b,3000);
  const mapping=await call('/api/expenses/employee-withdrawal?employeeId='+(b===1?7:8)+'&expectedBranchId='+b,who);
- status(mapping,200,'paused retained claim reader');assert.equal(mapping.json.productOptions.length,1);
- assert.equal(mapping.json.productOptions[0].remainingMinor,6000);
+ status(mapping,200,'paused single withdrawal mapping');assert.ok(!Object.hasOwn(mapping.json,'productOptions'));assert.ok(!Object.hasOwn(mapping.json,'productCapacity'));
+ // Retail history remains visible on the signed product dashboard above, not as a separate withdrawal choice.
  log('paused exact branch '+b+' blocks capture and retains dashboard/withdrawal proof');
  }
 }
