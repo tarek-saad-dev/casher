@@ -21,7 +21,7 @@ type LineInput={proId:number;qty:number};
 type Line=LineInput&{proName:string;durationMinutes:number;price:number};
 export type ScopedExactQueueInput={branchId:number;empId:number|null;services:readonly LineInput[];customer?:{clientId?:number|null;name?:string;phone?:string};notes?:string|null;
   expectedStartAt?:string;expectedEndAt?:string;advisoryExpectedStartAt?:string;style:'legacy'|'operations';hooks:QueuePortHooks;source:'walk_in'|'operations_barber_header'};
-type Result=CreateQueueResponse&{services:Line[];createdTime:string;notes:string|null};
+type Result=Omit<CreateQueueResponse,'services'>&{services:Line[];createdTime:string;notes:string|null};
 const positive=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>0&&x<2147483647;
 function normalizeLines(raw:readonly LineInput[]){
  if(!Array.isArray(raw)||!raw.length||raw.length>40)throw deny();
