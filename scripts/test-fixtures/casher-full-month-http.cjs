@@ -466,6 +466,10 @@ async function mainUnified(){
       status(await call('/api/admin/hr/employee-ledger/payout',who,'POST',{empId:emp,amount:1,expectedBalance:1,payrollMonth:sourceMonth,paymentMethodId:1,payoutDate:today,confirmedLedgerBranchId:b,idempotencyKey:randomUUID()}),409,'retired dues payout route blocked');
       assert.equal(await sqlCash(b,today,today),cashBefore);
       await draw(who,b,emp,205,[['employee_funding',7500],['tip',1500],['product_target',9000],['bonus',2500]]);
+      // Verify actual retail paid projection from the unified expense, not a
+      // separate payout. Product sale receipt 450, cost 250, earned 90, profit 110.
+      Object.assign(totals[b],{products:45000,productCount:1,earned:9000,cogs:25000,productPaid:9000});
+      await productDashboard(who,b);
       await ledger(who,b,emp,sourceMonth,old+12500);
       // Only verified remaining bonus slices are carried, never legacy rows.
       const carry='/api/admin/hr/employee-ledger/month-carryover';
