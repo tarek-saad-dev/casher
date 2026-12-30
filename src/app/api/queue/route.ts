@@ -242,6 +242,27 @@ export async function POST(req: NextRequest) {
       waitingCountAtCreation,
     });
 
+    const {cutLegacyWriterFenced: scopedFence,cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(scopedFence(branch.tenantId,branch.branchId)){
+      if(typeof branch.tenantId!=='string'||!cutScopedClaimsRequested(branch.tenantId)||branch.userId!==userID||bookingId!==null||forceManualPriority===true||priority!==0||
+        (empId!=null&&(typeof empId!=='number'||!Number.isSafeInteger(empId)||empId<1))||(clientId!=null&&(typeof clientId!=='number'||!Number.isSafeInteger(clientId)||clientId<1))||
+        !Array.isArray(services)||!services.length)return NextResponse.json({ok:false,code:'SCOPED_EXACT_QUEUE_UNPROVEN'},{status:409});
+      try{
+        const {buildStaffActorContext,buildQueuePortHooksForActor}=await import('@/lib/queueSchedulingComposition');
+        const {createScopedExactQueueTicket}=await import('@/lib/booking/claims/scopedExactQueueCreate');
+        const actor=await buildStaffActorContext(userID,branch.tenantId),hooks=await buildQueuePortHooksForActor(actor);
+        const rawCustomer=(body as {customer?:{name?:unknown;phone?:unknown}}).customer;
+        const result=await createScopedExactQueueTicket({branchId:branch.branchId,empId:empId??null,
+          services:services.map(s=>({proId:s.proId as number,qty:s.qty??1})),customer:{clientId:clientId??null, name:typeof rawCustomer?.name==='string'?rawCustomer.name:undefined,phone:typeof rawCustomer?.phone==='string'?rawCustomer.phone:undefined},notes,style:'legacy',source:'walk_in',hooks});
+        const saved=result.services.map(l=>({ProID:l.proId,ProName:l.proName,Qty:l.qty,DurationMinutes:l.durationMinutes,Price:l.price}));
+        return NextResponse.json({ok:true,ticketId:result.queueTicketId,ticketCode:result.ticketCode,ticket:{queueTicketId:result.queueTicketId,ticketCode:result.ticketCode,ticketNumber:result.ticketNumber,status:result.status,
+          clientId:result.customer.clientId,clientName:result.customer.name,clientPhone:result.customer.phone,empId:result.empId,barberName:result.empName,services:saved,servicesText:saved.map(l=>l.ProName).join(' + '),
+          queueDate:result.queueDate,createdTime:result.createdTime,estimatedStartTime:result.estimatedStartTime,estimatedWaitMinutes:result.estimatedWaitMinutes,waitingCountAtCreation:result.waitingCountAtCreation,
+          expectedStartAt:result.estimatedStartTime,expectedEndAt:result.estimatedEndTime,durationMinutes:result.serviceDurationMinutes,notes:result.notes},
+          estimatedStartTime:result.estimatedStartTime,estimatedWaitMinutes:result.estimatedWaitMinutes,waitingCountAtCreation:result.waitingCountAtCreation},{status:201});
+      }catch{return NextResponse.json({ok:false,code:'SCOPED_EXACT_QUEUE_UNPROVEN',error:'تعذر إثبات الخدمة أو توافر الموظف؛ لم يتم إنشاء الدور'},{status:409});}
+    }
+
     const db = await getPool();
 
     // Guard: verify required tables exist
