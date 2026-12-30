@@ -45,10 +45,10 @@ function previousFromRef(intent:Intent, ref:string|null):number {
 /** Real-money receipts cannot use a virtual split/clearing payment method. Lock master data in the cash transaction. */
 export async function assertRealEmployeeCashMethod(tx:Transaction,intent:Intent) {
  const result=await new sql.Request(tx).input('method',sql.Int,intent.methodId).input('tenant',sql.UniqueIdentifier,intent.tenantId).input('clearingName',sql.NVarChar(200),CLEARING_METHOD_NAME).query(`
- DECLARE @configured int,@count bigint;
- SELECT @count=COUNT_BIG(*),@configured=MAX(TRY_CONVERT(int,Value)) FROM dbo.TblSettingValues WITH(UPDLOCK,HOLDLOCK) WHERE Name=N'SplitClearingMethodID';
+ DECLARE @configured int,@count bigint,@raw decimal(38,8);
+ SELECT @count=COUNT_BIG(*),@configured=MAX(TRY_CONVERT(int,Value)),@raw=MAX(TRY_CONVERT(decimal(38,8),Value)) FROM dbo.TblSettingValues WITH(UPDLOCK,HOLDLOCK) WHERE Name=N'SplitClearingMethodID';
  SELECT PaymentID FROM dbo.TblPaymentMethods WITH(UPDLOCK,HOLDLOCK)
- WHERE PaymentID=@method AND TenantId=@tenant AND @count=1 AND @configured>0 AND @configured<>@method
+ WHERE PaymentID=@method AND TenantId=@tenant AND @count=1 AND @configured>0 AND @raw=@configured AND @configured<>@method
    AND ISNULL(LTRIM(RTRIM(PaymentMethod)),N'')<>N'' AND LTRIM(RTRIM(PaymentMethod))<>@clearingName;
  `);
  if(result.recordset.length!==1)throw new EmployeeCashCommandInputError('طريقة الدفع غير موجودة أو ليست طريقة تحصيل حقيقية');

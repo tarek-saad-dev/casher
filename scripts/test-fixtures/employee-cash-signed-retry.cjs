@@ -105,6 +105,7 @@ async function retryScenario(){
  await batch("IF COL_LENGTH('dbo.TblClient','Phone') IS NULL ALTER TABLE dbo.TblClient ADD Phone nvarchar(30) NULL;IF COL_LENGTH('dbo.TblEmp','Mobile') IS NULL ALTER TABLE dbo.TblEmp ADD Mobile nvarchar(30) NULL;IF COL_LENGTH('dbo.TblCashMove','EmpID') IS NULL ALTER TABLE dbo.TblCashMove ADD EmpID int NULL;ALTER TABLE dbo.TblCashMove ALTER COLUMN Notes nvarchar(500) NULL");
  await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(201,'"+tenant+"',N'ايرادات',N'تمويل من موظف'),(202,'"+tenant+"',N'ايرادات',N'تبس')");
  await batch("IF NOT EXISTS(SELECT 1 FROM dbo.TblPaymentMethods WHERE PaymentID=799) INSERT dbo.TblPaymentMethods(PaymentID,TenantId,PaymentMethod) VALUES(799,'"+tenant+"',N'QA Clearing pseudo');");
+ await batch("INSERT dbo.TblPaymentMethods(PaymentID,TenantId,PaymentMethod) VALUES(797,'"+tenant+"',N'دفع متعدد - حساب تسوية'); INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES(10,1,0,1,1,'2020-01-01');");
  const who=cookie(12,4);
  // This fixture helper tests the actual HTTP header and body; both are sent independently.
  async function request(endpoint,who,body,key,header=key){
@@ -146,7 +147,17 @@ async function retryScenario(){
    assert.deepEqual(await count(),{n:0,amount:0,distinctCash:0,registry:0,rawLedger:0,rawCash:0});
    status(await request(endpoint,who,body,undefined,undefined),400,'missing request key');assert.deepEqual(await count(),{n:0,amount:0,distinctCash:0,registry:0,rawLedger:0,rawCash:0});
    status(await request(endpoint,who,body,key,randomUUID()),400,'header and body key conflict');
-   for(const method of [799,1.5]){status(await request(endpoint,who,{...body,paymentMethodId:method},randomUUID()),400,'virtual clearing or fractional method');assert.deepEqual(await count(),{n:0,amount:0,distinctCash:0,registry:0,rawLedger:0,rawCash:0});}
+   for(const method of [799,797,1.5]){status(await request(endpoint,who,{...body,paymentMethodId:method},randomUUID()),400,'virtual clearing or fractional method');assert.deepEqual(await count(),{n:0,amount:0,distinctCash:0,registry:0,rawLedger:0,rawCash:0});}
+   const beforeConfig=await snapshot();
+   await batch("DELETE dbo.TblSettingValues WHERE Name=N'SplitClearingMethodID';");
+   status(await request(endpoint,who,body,randomUUID()),400,'missing clearing config');
+   assert.deepEqual(await snapshot(),beforeConfig);
+   await batch("INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',799);");
+   // Deliberately weaken only the disposable fixture schema for a duplicate
+   // config adversarial case, then restore its PK before normal receipt tests.
+   await batch("DECLARE @pk sysname=(SELECT name FROM sys.key_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.TblSettingValues') AND type=N'PK'); IF @pk IS NULL THROW 51991,'missing fixture settings PK',1; EXEC(N'ALTER TABLE dbo.TblSettingValues DROP CONSTRAINT '+QUOTENAME(@pk)); INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',800);");
+   status(await request(endpoint,who,body,randomUUID()),400,'duplicate clearing config');assert.deepEqual(await snapshot(),beforeConfig);
+   await batch("DELETE dbo.TblSettingValues WHERE Name=N'SplitClearingMethodID' AND Value=800; ALTER TABLE dbo.TblSettingValues ADD CONSTRAINT PK_QA_SettingsName PRIMARY KEY(Name);");
    const first=await request(endpoint,who,body,key);status(first,201,kind+' first post');
    const exact={n:1,amount,distinctCash:1,registry:1,rawLedger:1,rawCash:1};assert.deepEqual(await count(),exact);
    const same=await request(endpoint,who,body,key);status(same,200,kind+' replay');
@@ -162,9 +173,16 @@ async function retryScenario(){
    assert.ok(results.some(x=>x.status===201));const three={n:3,amount:3*amount,distinctCash:3,registry:3,rawLedger:3,rawCash:3};assert.deepEqual(await count(),three);
    const confirm=await request(endpoint,who,body,concurrent);status(confirm,200,'concurrent identity stable retry');
    assert.deepEqual(await count(),three);
-   // Same raw key is independent in another authorized branch, not silently replayed across branch boundaries.
-   const peer=await request(endpoint,cookie(7,1),{...body,empId:7},undefined,key);status(peer,201,'other branch independent receipt');
-   assert.notEqual(peer.json.cashMoveId,first.json.cashMoveId);assert.deepEqual(await count(),three);
+   // Same actor, same request, actual authorized switch to another branch:
+   // conflict, never a second receipt. A genuinely new key remains allowed.
+   const beforeSwitch=await snapshot();
+   await batch("UPDATE dbo.TblShiftMove SET BranchID=1,BusinessDayID=12 WHERE ID=43;");
+   const peer=await request(endpoint,cookie(12,1),body,undefined,key);
+   status(peer,409,'same raw request after signed branch switch');assert.deepEqual(await snapshot(),beforeSwitch);
+   const freshPeer=await request(endpoint,cookie(12,1),body,randomUUID());
+   status(freshPeer,201,'new deliberate request in new branch');assert.notEqual(freshPeer.json.cashMoveId,first.json.cashMoveId);
+   await batch("UPDATE dbo.TblShiftMove SET BranchID=4,BusinessDayID=42 WHERE ID=43;");
+   assert.deepEqual(await count(),three);
    console.log('EMPLOYEE_CASH_IDEMPOTENCY_PASS',kind,JSON.stringify({one:exact,distinct:two,concurrent:three,firstStatus:first.status,replayStatus:same.status,concurrentStatuses:results.map(x=>x.status)}));
  }
 }
