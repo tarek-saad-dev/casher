@@ -1740,4 +1740,60 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       if(global===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=global;
     }
   },60000);
+
+  it('actual signed scoped selected/unassigned/quick queue creation proves exact service qty/tenant/client and rolls back line failure',async()=>{
+    const ctx=await import('@/lib/branch/context'),session=await import('@/lib/session'),composition=await import('@/lib/queueSchedulingComposition');
+    const signed={branchId:1,branchCode:'GLEEM',tenantId:tenant,userId:1,canOperate:true};
+    const guards=[vi.spyOn(ctx,'requireBranchOperationAccess').mockResolvedValue(signed as Awaited<ReturnType<typeof ctx.requireBranchOperationAccess>>),vi.spyOn(session,'getSession').mockResolvedValue({UserID:1,TenantId:tenant} as Awaited<ReturnType<typeof session.getSession>>)];
+    const {createQueuePortHooks}=await import('@/apps/queue/internal/queuePortAdapter');
+    const staff={actorType:'staff' as const,actorId:'1',tenantId:tenant,membershipId:'fixture-member',viewLocationId:null};
+    const actorGuard=vi.spyOn(composition,'buildStaffActorContext').mockResolvedValue(staff);
+    const hooks=createQueuePortHooks({tenantId:tenant,actor:staff,occupancy:createLegacyWorkforceOccupancyAdapter(tenant),publishOutbox:(tx,event)=>publishPlatformOutboxEvent(tx,{tenantId:tenant,...event})} as import('@/apps/queue/public/ports').QueueSchedulingPorts);
+    const hookGuard=vi.spyOn(composition,'buildQueuePortHooksForActor').mockResolvedValue(hooks);
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE,global=process.env.BOOKING_V2_SLOT_CLAIMS_MODE;
+    process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';process.env.BOOKING_V2_SLOT_CLAIMS_MODE='off';
+    const {QUICK_QUEUE_SERVICE_ID}=await import('@/lib/quickQueueConfig');
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let baseline=0;
+    try{
+      await readyScopedTest(seed);
+      const now=(await seed.request().query('SELECT SYSUTCDATETIME() n')).recordset[0].n as Date,hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(now));
+      const from=hour<4?'23:00':hour>=21?'20:00':'00:00',to=hour<4||hour>=21?'06:00':'23:59';
+      await seed.request().input('from',mssql.VarChar(5),from).input('to',mssql.VarChar(5),to).query("UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime=@from,EndTime=@to WHERE EmpID=9 AND BranchID=1;UPDATE dbo.TblEmp SET DefaultCheckInTime=@from,DefaultCheckOutTime=@to WHERE EmpID=9");
+      await seed.request().input('q',mssql.Int,QUICK_QUEUE_SERVICE_ID).input('tenant',mssql.UniqueIdentifier,tenant).input('foreign',mssql.UniqueIdentifier,foreign).query(`
+        IF NOT EXISTS(SELECT 1 FROM dbo.TblPro WHERE ProID=@q) INSERT dbo.TblPro(ProID,TenantId,ProName,ProNameAr,SPrice1,DurationMinutes,isDeleted,ProType,CatID) VALUES(@q,@tenant,N'Quick fixture',N'خدمة',200,30,0,N'service',1);
+        INSERT dbo.TblPro(ProID,TenantId,ProName,ProNameAr,SPrice1,DurationMinutes,isDeleted,ProType,CatID) VALUES(9077,@tenant,N'Unknown duration fixture',N'اختبار',200,NULL,0,N'service',1),(9078,@foreign,N'Foreign fixture',N'اختبار',200,30,0,N'service',1);
+      `);
+      baseline=Number((await seed.request().query("SELECT ISNULL(MAX(QueueTicketID),0) n FROM dbo.QueueTickets")).recordset[0].n);
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      const {POST}=await import('@/app/api/queue/route'),quick=await import('@/app/api/operations/queue/quick/route');
+      const call=(body:Record<string,unknown>)=>POST(new NextRequest('https://fixture.invalid/api/queue',{method:'POST',body:JSON.stringify(body)}));
+      const body={clientId:7,empId:9,priority:0,services:[{proId:77,qty:2,price:1,durationMinutes:1}],notes:'fixture-scope-queue'};
+      const invalid=await call({...body,clientId:70});expect(invalid.status).toBeGreaterThanOrEqual(400);
+      expect((await call({...body,services:[{proId:9077,qty:1}]})).status).toBeGreaterThanOrEqual(400);
+      expect((await call({...body,services:[{proId:9078,qty:1}]})).status).toBeGreaterThanOrEqual(400);
+      const first=await call(body);expect(first.status,JSON.stringify(await first.clone().json())).toBe(201);const data=await first.json();expect(data.ticket).toMatchObject({empId:9,clientId:7,durationMinutes:60});
+      const id=Number(data.ticketId),proof=await pool!.request().input('id',mssql.Int,id).query("SELECT ClientID,EmpID,BranchID,DurationMinutes,CreatedByUserID FROM dbo.QueueTickets WHERE QueueTicketID=@id;SELECT ProID,Qty,DurationMinutes,Price FROM dbo.QueueTicketServices WHERE QueueTicketID=@id;SELECT COUNT(*) n FROM dbo.QueueTicketHistory WHERE QueueTicketID=@id");
+      let rows=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(rows[0][0]).toMatchObject({ClientID:7,EmpID:9,BranchID:1,DurationMinutes:60,CreatedByUserID:1});expect(rows[1]).toEqual([{ProID:77,Qty:2,DurationMinutes:30,Price:200}]);expect(rows[2][0].n).toBe(1);
+      const count=async()=>Number((await pool!.request().input('baseline',mssql.Int,baseline).query("SELECT COUNT(*) n FROM dbo.QueueTickets WHERE QueueTicketID>@baseline")).recordset[0].n);
+      const before=await count();await pool!.request().batch("CREATE TRIGGER dbo.FixtureFailQueueLine ON dbo.QueueTicketServices AFTER INSERT AS BEGIN IF EXISTS(SELECT 1 FROM inserted WHERE ProID=77) THROW 51800,'fixture line failure',1; END");
+      try{expect((await call({...body,clientId:null,services:[{proId:77,qty:1}]})).status).toBeGreaterThanOrEqual(400);expect(await count()).toBe(before);}finally{await pool!.request().batch("DROP TRIGGER dbo.FixtureFailQueueLine");}
+      const nearestBody={...body,clientId:null,empId:null,services:[{proId:77,qty:1}]};
+      const concurrent=await Promise.all([call(nearestBody),call(nearestBody)]);expect(concurrent.some(r=>r.status===201)).toBe(true);
+      for(const response of concurrent)if(response.status===201)expect((await response.json()).ticket).toMatchObject({empId:9,durationMinutes:30});else expect(response.status).toBeGreaterThanOrEqual(400);
+      const intervals=(await pool!.request().input('base',mssql.Int,baseline).query("SELECT EstimatedStartTime,DurationMinutes FROM dbo.QueueTickets WHERE QueueTicketID>@base AND EmpID=9 ORDER BY EstimatedStartTime")).recordset;
+      for(let i=1;i<intervals.length;i++)expect(new Date(intervals[i].EstimatedStartTime).getTime()).toBeGreaterThanOrEqual(new Date(intervals[i-1].EstimatedStartTime).getTime()+intervals[i-1].DurationMinutes*60000);
+      const q=await quick.POST();expect(q.status,JSON.stringify(await q.clone().json())).toBe(200);expect(await q.json()).toMatchObject({ok:true,empId:9,serviceDurationMinutes:30});
+      const preForeign=await count();await pool!.request().input('q',mssql.Int,QUICK_QUEUE_SERVICE_ID).input('foreign',mssql.UniqueIdentifier,foreign).query('UPDATE dbo.TblPro SET TenantId=@foreign WHERE ProID=@q');
+      try{expect((await quick.POST()).status).toBeGreaterThanOrEqual(400);expect(await count()).toBe(preForeign);}finally{await pool!.request().input('q',mssql.Int,QUICK_QUEUE_SERVICE_ID).input('tenant',mssql.UniqueIdentifier,tenant).query('UPDATE dbo.TblPro SET TenantId=@tenant WHERE ProID=@q');}
+    }finally{
+      allowFixturePool=false;for(const spy of [...guards,actorGuard,hookGuard])spy.mockRestore();
+      await pool!.request().input('base',mssql.Int,baseline).query("DELETE dbo.QueueTicketHistory WHERE QueueTicketID>@base;DELETE dbo.QueueTicketServices WHERE QueueTicketID>@base;DELETE dbo.QueueTickets WHERE QueueTicketID>@base;DELETE dbo.TblPro WHERE ProID IN(9077,9078);UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+      if(global===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=global;
+    }
+  },120000);
 });
