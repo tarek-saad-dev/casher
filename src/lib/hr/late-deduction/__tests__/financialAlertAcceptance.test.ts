@@ -158,6 +158,27 @@ describe('late WhatsApp scan: warn from HR scheduled start, never booking start'
     expect(m.sentWhatsapp).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('suppresses exempt escalation without claiming a send slot (inline=%s)', async (sendInline) => {
+    m.employeeRows = [{ ...scheduledEmployee, LateDeductionExempt: 1 }];
+    for (const now of ['14:01:00', '15:00:00']) {
+      m.now = now;
+      const result = await runLateDeductionAlertScan({
+        businessDate: '2026-11-14', branchId: 2, sendInline,
+      });
+      expect(result).toMatchObject({ candidates: 1, notified: 0, errors: 0 });
+    }
+    expect(m.mark).not.toHaveBeenCalled();
+    expect(m.queuedWhatsapp).not.toHaveBeenCalled();
+    expect(m.sentWhatsapp).not.toHaveBeenCalled();
+  });
+
+  it.each(['12:16:00', '13:01:00'])('keeps exempt reminders at %s', async (now) => {
+    m.now = now;
+    m.employeeRows = [{ ...scheduledEmployee, LateDeductionExempt: 1 }];
+    expect(await run()).toMatchObject({ notified: 1, errors: 0 });
+    expect(m.queuedWhatsapp).toHaveBeenCalledOnce();
+  });
+
   it('skips HR day off even when a booking shift exists', async () => {
     m.now = '13:20:00';
     m.employeeRows = [{ ...scheduledEmployee, IsWorkingDay: 0 }];
