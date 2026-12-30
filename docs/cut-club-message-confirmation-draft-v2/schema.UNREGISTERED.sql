@@ -12,24 +12,27 @@ IF COL_LENGTH(N'dbo.CutClubCustomerSession',N'AuthMethod') IS NOT NULL
  OR COL_LENGTH(N'dbo.CutClubCustomerSession',N'AuthProofMethod') IS NOT NULL
  OR COL_LENGTH(N'dbo.CutClubCustomerSession',N'AuthVerifiedAtUtc') IS NOT NULL
  OR COL_LENGTH(N'dbo.CutClubCustomerSession',N'OtpVerifiedAtUtc') IS NOT NULL
+ OR COL_LENGTH(N'dbo.CutClubCustomerSession',N'AuthProofChallengeID') IS NOT NULL
  OR OBJECT_ID(N'dbo.CutClubMessagePending',N'U') IS NOT NULL
  THROW 51522,'Unexpected proof schema exists; inspect rather than mutate',1;
 
 ALTER TABLE dbo.CutClubCustomerSession ADD
  AuthProofMethod VARCHAR(24) NULL,
  AuthVerifiedAtUtc DATETIME2(3) NULL,
- OtpVerifiedAtUtc DATETIME2(3) NULL;
+ OtpVerifiedAtUtc DATETIME2(3) NULL,
+ AuthProofChallengeID UNIQUEIDENTIFIER NULL;
 -- Existing rows retain all NULL (unknown); older writers also remain unknown.
 -- Only successful OTP consumption may issue explicit OTP provenance.
 -- Message confirmation never populates OtpVerifiedAtUtc; re-auth issues a new OTP session.
 EXEC(N'ALTER TABLE dbo.CutClubCustomerSession WITH CHECK ADD CONSTRAINT CK_CutClubSession_AuthProof
  CHECK (
- (AuthProofMethod IS NULL AND AuthVerifiedAtUtc IS NULL AND OtpVerifiedAtUtc IS NULL)
- OR (AuthProofMethod IS NOT NULL AND AuthProofMethod=''OTP'' AND AuthVerifiedAtUtc IS NOT NULL
+ (AuthProofMethod IS NULL AND AuthVerifiedAtUtc IS NULL AND OtpVerifiedAtUtc IS NULL AND AuthProofChallengeID IS NULL)
+ OR (AuthProofMethod IS NOT NULL AND AuthProofMethod=''OTP'' AND AuthVerifiedAtUtc IS NOT NULL AND AuthProofChallengeID IS NOT NULL
  AND OtpVerifiedAtUtc IS NOT NULL AND OtpVerifiedAtUtc=AuthVerifiedAtUtc AND AuthVerifiedAtUtc<=CreatedAtUtc)
- OR (AuthProofMethod IS NOT NULL AND AuthProofMethod=''WHATSAPP_MESSAGE'' AND AuthVerifiedAtUtc IS NOT NULL
+ OR (AuthProofMethod IS NOT NULL AND AuthProofMethod=''WHATSAPP_MESSAGE'' AND AuthVerifiedAtUtc IS NOT NULL AND AuthProofChallengeID IS NOT NULL
  AND OtpVerifiedAtUtc IS NULL AND AuthVerifiedAtUtc<=CreatedAtUtc)
  )');
+EXEC(N'CREATE UNIQUE INDEX UX_CutClubSession_AuthProofChallenge ON dbo.CutClubCustomerSession(TenantId,AuthProofMethod,AuthProofChallengeID) WHERE AuthProofChallengeID IS NOT NULL');
 
 CREATE TABLE dbo.CutClubMessagePending (
  TokenDigest CHAR(64) NOT NULL CONSTRAINT PK_CutClubMessagePending PRIMARY KEY,
