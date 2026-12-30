@@ -1,0 +1,50 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {describe,expect,it} from 'vitest';
+import {buildInsertColumns,type QueueTicketsSchema} from '../../../src/lib/queueSchema';
+
+const read=(p:string)=>fs.readFileSync(path.join(process.cwd(),p),'utf8');
+function files(root:string):string[]{
+  return fs.readdirSync(root,{withFileTypes:true}).flatMap(e=>{
+    const full=path.join(root,e.name);
+    if(e.isDirectory())return ['__tests__','fixtures','node_modules'].includes(e.name)?[]:files(full);
+    return e.isFile()&&/\.(ts|tsx|js|mjs|cjs|sql|py|sh|ps1)$/i.test(e.name)&&!/[.]test[.]/.test(e.name)?[full]:[];
+  });
+}
+describe('queue duration draft safety and source writer inventory',()=>{
+  it('reports all direct QueueTickets mutations and potential SQL writer files for independent review',()=>{
+    const roots=['src','scripts','db'].filter(p=>fs.existsSync(p));
+    const direct:Array<{path:string;verbs:string[]}>=[],potential:string[]=[];
+    const target=/\b(?:INSERT\s+(?:INTO\s+)?|UPDATE\s+|MERGE\s+(?:INTO\s+)?|DELETE\s+(?:FROM\s+)?)(?:\[?dbo\]?\s*\.\s*)?\[?QueueTickets\]?(?=\s|[(;])/gi;
+    for(const file of roots.flatMap(files)){
+      const src=read(file);if(!/QueueTickets/i.test(src))continue;
+      const p=file.split(path.sep).join('/');
+      const writes=[...src.matchAll(target)].map(m=>m[0].trim().split(/\s/)[0].toUpperCase());
+      if(writes.length)direct.push({path:p,verbs:[...new Set(writes)].sort()});
+      else if(/\b(?:INSERT|UPDATE|MERGE|DELETE|BULK\s+INSERT)\b/i.test(src))potential.push(p);
+    }
+    console.log('QUEUE_DURATION_DIRECT_WRITER_INVENTORY '+JSON.stringify(direct.sort((a,b)=>a.path.localeCompare(b.path))));
+    console.log('QUEUE_DURATION_POTENTIAL_WRITER_INVENTORY '+JSON.stringify(potential.sort()));
+    for(const p of ['src/app/api/queue/route.ts','src/lib/operationsQueueCreateCore.ts'])
+      expect(direct.find(x=>x.path===p)?.verbs).toContain('INSERT');
+  });
+  it('canonical legacy route and operations core persist computed durations, never an invented migration value',()=>{
+    const legacy=read('src/app/api/queue/route.ts'),core=read('src/lib/operationsQueueCreateCore.ts'),schema=read('src/lib/queueSchema.ts');
+    expect(legacy).toContain('const hasDurMin = existingCols.has("DurationMinutes")');
+    expect(legacy).toContain('hasDurMin ? ", DurationMinutes" : ""');
+    expect(legacy).toContain('insReq.input("durMin", sql.Int, customerDur)');
+    expect(core).toContain('const serviceDur = servicePlan.totalDurationMinutes');
+    expect(core).toContain("ticketRequest.input('durationMinutes', sql.Int, serviceDur)");
+    expect(schema).toContain("columns.push('DurationMinutes')");
+    expect(schema).toContain("paramNames.push('@durationMinutes')");
+    const missing=buildInsertColumns({hasDurationMinutes:false,allColumns:[]} as QueueTicketsSchema);
+    const present=buildInsertColumns({hasDurationMinutes:true,allColumns:['durationminutes']} as QueueTicketsSchema);
+    expect(missing.columns).not.toContain('DurationMinutes');
+    expect(present.paramNames[present.columns.indexOf('DurationMinutes')]).toBe('@durationMinutes');
+    const draft=read('docs/casher-queue-duration-draft/add-nullable-duration.sql');
+    expect(draft).toContain('ALTER TABLE dbo.QueueTickets ADD DurationMinutes int NULL');
+    expect(draft).not.toMatch(/\b(?:UPDATE|INSERT|DELETE|MERGE)\b/i);
+    expect(draft).toContain('c.default_object_id=0');expect(draft).toContain('@@TRANCOUNT = 0');
+  
+  });
+});
