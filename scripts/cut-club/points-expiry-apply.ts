@@ -3,14 +3,15 @@
  * CUT CLUB points expiry, APPLY, on the VPS. Owner approval: Tarek 2026-12-25 21:45Z
  * ("طبّقه دلوقتي على الـ1,778 عميل") after the dry run (1,778 customers, 117,383 points).
  *
- * For each active points wallet of the CUT CLUB tenant: a customer who visited in the last N days keeps
- * the whole balance (rule changed by Tarek 2026-12-30 05:07Z, "أطبّق الاتنين": the days count from the last visit).
- * Otherwise the points that stay are the points earned in the last N days (refunds of earned points subtract),
- * capped at the balance; the rest expire. Each expiry is one ledger row (MovementType POINTS_EXPIRED, negative
+ * For each active points wallet of the CUT CLUB tenant: the points that stay are the points
+ * earned in the last N days (refunds of earned points subtract), capped at the balance;
+ * the rest expire. Each expiry is one ledger row (MovementType POINTS_EXPIRED, negative
  * delta, before/after) and the wallet balance goes down by the same amount, in one small
  * transaction per wallet with the balance re-read under lock. Nothing is deleted.
  * Lifetime totals (which tiers read), gems, vouchers and bookings are not touched.
  * Idempotent: a wallet that already has this run's key is skipped.
+ * Tarek 2026-12-30 05:45Z: every point expires 90 days after it was earned (the short-lived last-visit rule is gone),
+ * applied to current balances now and nightly.
  *
  * Prints counts and amounts only (Actions logs are public).
  */
@@ -33,16 +34,14 @@ const cents = (v: unknown) => Math.round(Number(v) * 100);
 
 async function main() {
   const { getPool, closePool, sql } = await import('../../src/lib/db');
-  const { visitedInWindowSql } = await import('../../src/lib/cut-club/memberReviewPoints');
   const days = Number(process.env.EXPIRY_DAYS || 90);
   const runKey = String(process.env.EXPIRY_RUN_KEY || '');
   if (!Number.isInteger(days) || days < 30 || days > 3650) throw new Error('EXPIRY_DAYS must be 30..3650');
-  if (!/^[0-9]{8}$/.test(runKey)) throw new Error('EXPIRY_RUN_KEY must be YYYYMMDD');
+  if (!/^[0-9]{8}[a-z]?$/.test(runKey)) throw new Error('EXPIRY_RUN_KEY must be YYYYMMDD, or YYYYMMDD and one letter for another manual run that day');
   const tenant = String(process.env.CUT_CLUB_AUTH_TENANT_ID || '').trim().toLowerCase();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(tenant)) throw new Error('CUT_CLUB_AUTH_TENANT_ID missing');
   const keyFor = (loyaltyId: number) => `points-expiry:${days}d:${runKey}:${loyaltyId}`;
-  const note = `انتهت صلاحية النقاط بعد ${days} يوم من غير زيارة`;
-  const visitedSql = visitedInWindowSql(days, 'cl');
+  const note = `انتهت صلاحية نقاط أقدم من ${days} يوم`;
 
   try {
     const pool = await getPool();
@@ -84,12 +83,11 @@ async function main() {
               ISNULL(SUM(CASE WHEN l.PointsDelta>0 AND l.MovementType NOT LIKE '%REVERS%' THEN l.PointsDelta ELSE 0 END),0)
               + ISNULL(SUM(CASE WHEN l.PointsDelta<0 AND l.MovementType LIKE '%REVERS%' THEN l.PointsDelta ELSE 0 END),0)
               FROM dbo.TblLoyaltyPointLedger l
-              WHERE l.ClientID=cl.ClientID AND l.CreatedAt>=DATEADD(DAY,-${days},GETDATE())),0) AS R,
-            ${visitedSql} AS V
+              WHERE l.ClientID=cl.ClientID AND l.CreatedAt>=DATEADD(DAY,-${days},GETDATE())),0) AS R
           FROM dbo.TblClientLoyalty cl JOIN dbo.TblClient c ON c.ClientID=cl.ClientID AND c.TenantId=@tenant
           WHERE cl.IsActive=1 AND cl.PointsBalance>0)
-        SELECT ISNULL(SUM(CASE WHEN V=0 AND B > CASE WHEN R<0 THEN 0 ELSE R END THEN 1 ELSE 0 END),0) AS W,
-          ISNULL(SUM(CASE WHEN V=0 AND B > CASE WHEN R<0 THEN 0 ELSE R END THEN B - CASE WHEN R<0 THEN 0 ELSE R END ELSE 0 END),0) AS P
+        SELECT SUM(CASE WHEN B > CASE WHEN R<0 THEN 0 ELSE R END THEN 1 ELSE 0 END) AS W,
+          ISNULL(SUM(CASE WHEN B > CASE WHEN R<0 THEN 0 ELSE R END THEN B - CASE WHEN R<0 THEN 0 ELSE R END ELSE 0 END),0) AS P
         FROM w`)).recordset[0];
       const planWallets = Number(plan?.W ?? 0), planPoints = Number(plan?.P ?? 0);
       console.log(`Would expire tonight: ${fmt(planWallets)} wallets, ${fmt(planPoints)} points (limits ${fmt(maxWallets)} wallets, ${fmt(maxPoints)} points)`);
@@ -107,7 +105,7 @@ async function main() {
         await tx.begin(sql.ISOLATION_LEVEL.READ_COMMITTED);
         try {
           const r = (await new sql.Request(tx).input('tenant', sql.UniqueIdentifier, tenant).input('loyalty', sql.Int, loyaltyId).input('key', sql.NVarChar(100), keyFor(loyaltyId)).query<{
-            ClientID: number; PointsBalance: number; EarnedInWindow: number; Visited: number; Done: number;
+            ClientID: number; PointsBalance: number; EarnedInWindow: number; Done: number;
           }>(`
             SELECT cl.ClientID, cl.PointsBalance,
               ISNULL((SELECT
@@ -115,7 +113,6 @@ async function main() {
                 + ISNULL(SUM(CASE WHEN l.PointsDelta<0 AND l.MovementType LIKE '%REVERS%' THEN l.PointsDelta ELSE 0 END),0)
                 FROM dbo.TblLoyaltyPointLedger l
                 WHERE l.ClientID=cl.ClientID AND l.CreatedAt>=DATEADD(DAY,-${days},GETDATE())),0) AS EarnedInWindow,
-              ${visitedSql} AS Visited,
               CASE WHEN EXISTS(SELECT 1 FROM dbo.TblLoyaltyPointLedger x WHERE x.IdempotencyKey=@key) THEN 1 ELSE 0 END AS Done
             FROM dbo.TblClientLoyalty cl WITH (UPDLOCK, ROWLOCK)
             JOIN dbo.TblClient c ON c.ClientID=cl.ClientID AND c.TenantId=@tenant
@@ -124,7 +121,7 @@ async function main() {
           if (Number(r.Done) === 1) { skippedDone++; await tx.rollback(); break; }
           const before = cents(r.PointsBalance);
           const recent = Math.max(0, cents(r.EarnedInWindow));
-          const keep = Number(r.Visited) === 1 ? Math.max(before, 0) : Math.min(Math.max(before, 0), recent);
+          const keep = Math.min(Math.max(before, 0), recent);
           const expire = before - keep;
           if (expire <= 0) { skippedKept++; await tx.rollback(); break; }
           const w = () => new sql.Request(tx).input('tenant', sql.UniqueIdentifier, tenant).input('loyalty', sql.Int, loyaltyId)
@@ -154,7 +151,7 @@ async function main() {
     console.log('=== Points expiry APPLIED ===');
     console.log(`Wallets expired now: ${fmt(applied)} (whole balance: ${fmt(allGone)})`);
     console.log(`Points expired now: ${fmt(expiredCents / 100)} (from ${fmt(balanceBeforeCents / 100)} held by those wallets)`);
-    console.log(`Wallets kept whole (visited in the window, or all points recent): ${fmt(skippedKept)}`);
+    console.log(`Wallets kept whole (all points recent): ${fmt(skippedKept)}`);
     console.log(`Wallets already expired by this run key: ${fmt(skippedDone)}`);
     console.log(`Balance changed during write, retried: ${fmt(changedRetry)}`);
     console.log(`Wallets that failed: ${fmt(failed)}`);
