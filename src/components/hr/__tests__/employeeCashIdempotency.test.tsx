@@ -4,6 +4,7 @@ import {render,fireEvent,screen,waitFor,cleanup} from '@testing-library/react';
 import type {ReactNode} from 'react';
 import type {CartItem,PaymentMethod} from '@/lib/types';
 import TipsModal from '@/components/pos/TipsModal';
+import EmployeeAdditionalTargetModal from '@/components/hr/EmployeeAdditionalTargetModal';
 import EmployeeFundingModal from '@/components/hr/EmployeeFundingModal';
 
 vi.mock('@/components/ui/dialog',()=>({
@@ -27,17 +28,17 @@ function expectStable(calls:Recorded[]){
  expect(calls[2].key).not.toBe(calls[0].key);
  expect(calls.every(x=>x.header===x.key)).toBe(true);
 }
-function recorder(type:'tip'|'funding',calls:Recorded[]){
+function recorder(type:'tip'|'funding'|'target',calls:Recorded[]){
  return vi.fn(async(url:RequestInfo|URL,init?:RequestInit)=>{
   if(init?.method!=='POST'){
-    const data=String(url).includes('/api/incomes/meta')?{paymentMethods:[{PaymentID:1,PaymentMethod:'Cash'}]}:{balance:0};
+    const data=type==='target'?{dayTargetTotal:0,monthTargetTotal:0,dayTargetEarned:0,dayAdditionalTarget:0,empName:'QA',branchCode:'GLEEM'}:String(url).includes('/api/incomes/meta')?{paymentMethods:[{PaymentID:1,PaymentMethod:'Cash'}]}:{balance:0};
     return {ok:true,status:200,json:async()=>data} as Response;
   }
   const body=String(init.body),key=JSON.parse(body).idempotencyKey;
   const header=new Headers(init.headers).get('idempotency-key')??'';
   calls.push({key,body,header});
   if(calls.length===1)throw new Error('network lost');
-  const data=type==='tip'?{employeeName:'QA',tipAmount:15,ledgerDualWrite:true,tipWhatsApp:false}:{employeeName:'QA',amount:75,newBalance:75};
+  const data=type==='target'?{empName:'QA',amountAdded:100,newDayTargetTotal:100}:type==='tip'?{employeeName:'QA',tipAmount:15,ledgerDualWrite:true,tipWhatsApp:false}:{employeeName:'QA',amount:75,newBalance:75};
   return {ok:true,status:200,json:async()=>data} as Response;
  });
 }
@@ -59,5 +60,15 @@ describe('mounted payment forms keep one intent across uncertain network and ren
   const submit=async()=>{await screen.findByRole('option',{name:'Cash'});const selects=screen.getAllByRole('combobox');fireEvent.change(selects[0],{target:{value:'7'}});fireEvent.change(selects[1],{target:{value:'1'}});fireEvent.change(screen.getByPlaceholderText('0.00'),{target:{value:'75'}});fireEvent.click(screen.getByRole('button',{name:'تأكيد التمويل'}));};
   await submit();await screen.findByText('network lost');fireEvent.click(screen.getByRole('button',{name:'تأكيد التمويل'}));await waitFor(()=>expect(onSuccess).toHaveBeenCalledTimes(1));
   view.rerender(<EmployeeFundingModal {...props} open={false}/>);view.rerender(<EmployeeFundingModal {...props} open/>);await submit();await waitFor(()=>expect(onSuccess).toHaveBeenCalledTimes(2));expectStable(records);
+ });
+
+ it('additional target keeps hidden key across network loss and renews for next intended noncash credit',async()=>{
+  const records:Recorded[]=[];vi.stubGlobal('fetch',recorder('target',records));
+  const onClose=vi.fn(),onSuccess=vi.fn(),employees=[{EmpID:7,EmpName:'QA'}],branches=[{branchId:1,branchCode:'GLEEM',branchName:'Gleem'}];
+  const props={onClose,onSuccess,employees,branches,dualWriteEnabled:true,defaultEmpId:7,defaultBranchId:1,defaultDate:'2026-12-25'};
+  const view=render(<EmployeeAdditionalTargetModal {...props} open/>);
+  const submit=async()=>{fireEvent.change(screen.getByPlaceholderText('مثلاً 100'),{target:{value:'100'}});await waitFor(()=>expect(screen.getByRole('button',{name:'إضافة التارجت'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'إضافة التارجت'}));};
+  await submit();await screen.findByText('network lost');fireEvent.click(screen.getByRole('button',{name:'إضافة التارجت'}));await waitFor(()=>expect(onSuccess).toHaveBeenCalledTimes(1));
+  view.rerender(<EmployeeAdditionalTargetModal {...props} open={false}/>);view.rerender(<EmployeeAdditionalTargetModal {...props} open/>);await submit();await waitFor(()=>expect(onSuccess).toHaveBeenCalledTimes(2));expectStable(records);
  });
 });

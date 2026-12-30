@@ -15,6 +15,7 @@ import { executeUnifiedExpenseReversalDraft } from '../unifiedEmployeeExpenseRev
 import { executeUnifiedCarryoverDraft, executeUnifiedCarryoverReversalDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
 import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
+import {postAdditionalTargetSourceDraft} from '../unifiedAdditionalTargetSourceDraft';
 import {prepareUnifiedLateCaseScopeDraft,runUnifiedLateCaseDraft} from '../unifiedLateCaseTransactionDraft';
 import {dispatchUnifiedAttendanceNoticeDraft} from '../unifiedAttendanceNoticeDraft';
 import {postLegacyCapturedIncomeReturnDraft} from '@/apps/treasury/internal/reverseLegacyCapturedIncomeDraft';
@@ -903,5 +904,27 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
   const rev=await query("SELECT BeforeMinor,AfterMinor FROM dbo.EmployeeExpensePayrollDeductionRevision WHERE EmpID=46 ORDER BY RevisionNumber");
   assert.deepEqual(rev.recordset.map(r=>[Number(r.BeforeMinor),Number(r.AfterMinor)]),[[0,200],[200,300],[300,400],[400,0]]);
   const final=await query("SELECT SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END) Balance FROM dbo.TblEmpLedgerEntry WHERE EmpID=46 AND IsVoided=0");assert.equal(Number(final.recordset[0].Balance),10);
+ });
+
+ it('manual additional target is one ordinary noncash credit, exact hidden request replay and fresh second intent',async()=>{
+  await query(`
+   INSERT dbo.TblEmp(EmpID,TenantId,EmpName) VALUES(47,'${tenant}',N'fixture bonus');
+   INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
+   VALUES(3,47,'2026-12-30',N'debit',N'advance',3,'2026-12',N'LegacyDebt',47);`);
+  const scope=req(109,47).scope,base={requestKey:'bonus-intent-47A',workDate:'2026-12-30',amountMinor:1000,actorUserId:7,notes:'fixture manual bonus'};
+  async function inTx<T>(fn:(tx:sql.Transaction)=>Promise<T>){const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);try{const r=await fn(tx);await tx.commit();return r;}catch(e){try{await tx.rollback()}catch{}throw e;}}
+  const before=await totals(),first=await inTx(tx=>postAdditionalTargetSourceDraft(tx,scope,base));
+  assert.equal(first.idempotentReplay,false);assert.equal(first.newDayTargetTotal,10);assert.equal(first.monthTargetTotalAfter,10);
+  const replay=await inTx(tx=>postAdditionalTargetSourceDraft(tx,scope,base));assert.deepEqual(replay,{...first,idempotentReplay:true});
+  await assert.rejects(()=>inTx(tx=>postAdditionalTargetSourceDraft(tx,scope,{...base,amountMinor:1001})));
+  const second=await inTx(tx=>postAdditionalTargetSourceDraft(tx,scope,{...base,requestKey:'bonus-intent-47B',amountMinor:200}));
+  assert.equal(second.previousDayTargetTotal,10);assert.equal(second.newDayTargetTotal,12);assert.notEqual(first.ledgerEntryId,second.ledgerEntryId);
+  assert.equal((await totals()).cash,before.cash);
+  const proof=await query("SELECT SourceKind,OriginalSliceMinor,InitialDebtAbsorbedMinor FROM dbo.EmployeeExpenseAllocationSource WHERE EmpID=47 ORDER BY SourceSliceID");
+  assert.deepEqual(proof.recordset.map(r=>[r.SourceKind,Number(r.OriginalSliceMinor),Number(r.InitialDebtAbsorbedMinor)]),[['bonus',1000,300],['bonus',200,0]]);
+  await run(req(109,47,900));
+  const result=await query("SELECT BalanceAfterMinor,SourceStatus FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=47 AND Kind=N'expense'");
+  assert.deepEqual(result.recordset.map(r=>[Number(r.BalanceAfterMinor),r.SourceStatus]),[[0,'allocated']]);
+  await assert.rejects(()=>query("UPDATE dbo.EmployeeExpenseManualTargetRequest SET AmountMinor=AmountMinor"));
  });
 });

@@ -220,4 +220,18 @@ BEGIN SET NOCOUNT ON;
   THROW 51682,''Invalid attendance notice transition'',1;
 END');
 
+
+CREATE TABLE dbo.EmployeeExpenseManualTargetRequest(
+ TenantID uniqueidentifier NOT NULL,BranchID int NOT NULL,EmpID int NOT NULL,PayrollMonth char(7) NOT NULL,WorkDate date NOT NULL,
+ RequestKey nvarchar(80) NOT NULL,IntentHash binary(32) NOT NULL,LedgerEntryID int NOT NULL,SourceSliceID bigint NOT NULL,
+ AmountMinor bigint NOT NULL,PreviousDayMinor bigint NOT NULL,PreviousMonthMinor bigint NOT NULL,ActorUserID int NOT NULL,
+ CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_EmployeeExpenseManualTarget_Created DEFAULT SYSUTCDATETIME(),
+ CONSTRAINT PK_EmployeeExpenseManualTargetRequest PRIMARY KEY(TenantID,BranchID,RequestKey),
+ CONSTRAINT UQ_EmployeeExpenseManualTarget_Source UNIQUE(TenantID,SourceSliceID),
+ CONSTRAINT CK_EmployeeExpenseManualTarget_Scope CHECK(BranchID>0 AND EmpID>0 AND LedgerEntryID>0 AND SourceSliceID>0 AND ActorUserID>0 AND PayrollMonth>='2026-12' AND PayrollMonth=CONVERT(char(7),WorkDate,126)),
+ CONSTRAINT CK_EmployeeExpenseManualTarget_Amounts CHECK(AmountMinor BETWEEN 1 AND 9007199254740991 AND PreviousDayMinor BETWEEN 0 AND 9007199254740991 AND PreviousMonthMinor BETWEEN 0 AND 9007199254740991),
+ CONSTRAINT FK_EmployeeExpenseManualTarget_Source FOREIGN KEY(SourceSliceID,TenantID,BranchID,EmpID,PayrollMonth) REFERENCES dbo.EmployeeExpenseAllocationSource(SourceSliceID,TenantID,BranchID,EmpID,PayrollMonth)
+);
+EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpenseManualTargetRequest_Immutable ON dbo.EmployeeExpenseManualTargetRequest AFTER UPDATE,DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51685,''Manual target request is immutable'',1; END');
+
 COMMIT TRANSACTION;
