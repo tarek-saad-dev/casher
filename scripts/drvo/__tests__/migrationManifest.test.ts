@@ -54,7 +54,7 @@ describe('DRVO migration manifest', () => {
     expect(duration.migrationId).toBe(69);expect(duration.dependencies).toEqual(['booking-prerequisites']);
     expect(duration.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
     expect(duration.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/069-queue-ticket-duration/schema.sql')));
-    expect(duration.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(duration.checksum).toBe('70d5d2abb7be902ccacc5f6a555bf3aa912b1d571e1041345b42035a7a98e4ef');
     const platform = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'platform-core')!;
     const treasury = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'treasury-movement-registry')!;
     const holdKey = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'booking-hold-key')!;
