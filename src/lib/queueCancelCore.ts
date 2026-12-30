@@ -36,6 +36,67 @@ export class CancelQueueTicketError extends Error {
   }
 }
 
+/** Scoped terminal cancellation is a single caller-owned transaction, unlike legacy best-effort related booking cancellation. */
+async function cancelScopedQueueTicketIfApplicable(db:Awaited<ReturnType<typeof getPool>>,input:CancelQueueTicketInput):Promise<CancelQueueTicketResult|null>{
+  const {cutScopedClaimsModeConfigured,resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(!cutScopedClaimsModeConfigured())return null;
+  const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  const denied=()=>new CancelQueueTicketError(409,'SCOPED_QUEUE_UNPROVEN');
+  try{
+    const q=await tx.request().input('id',sql.Int,input.ticketId).query<{
+      TicketCode:string;Status:string;BookingID:number|null;EmpID:number;ClientID:number|null;BranchID:number;
+      QueueDate:Date;EstimatedStartTime:Date;DurationMinutes:number;
+    }>(`SELECT TicketCode,Status,BookingID,EmpID,ClientID,BranchID,QueueDate,EstimatedStartTime,DurationMinutes
+        FROM dbo.QueueTickets WITH(UPDLOCK,HOLDLOCK) WHERE QueueTicketID=@id`);
+    const row=q.recordset[0];if(q.recordset.length!==1||!row)throw denied();
+    if(await resolveCutScopedClaimModeInTx(tx,{tenantId:null,branchId:row.BranchID,empId:row.EmpID})!=='cut_enforce'){
+      await tx.rollback();return null;
+    }
+    if(row.BranchID!==input.sessionBranchId)throw denied();
+    const status=String(row.Status).toLowerCase();
+    if(['cancelled','done','completed','skipped','no_show'].includes(status)){
+      await tx.rollback();return {ok:true,message:'الدور في حالة نهائية بالفعل',queueTicketId:input.ticketId,ticketCode:row.TicketCode,status:row.Status,bookingCancelled:false};
+    }
+    if(!['waiting','called','arrived'].includes(status)||!Number.isSafeInteger(row.DurationMinutes)||row.DurationMinutes<=0||
+      !row.EstimatedStartTime||!Number.isFinite(new Date(row.EstimatedStartTime).getTime()))throw denied();
+    let bookingCancelled=false;
+    if(row.BookingID!=null){
+      // Linked cancellation without booking cancellation needs a separately reviewed restore-to-booking lifecycle.
+      if(!input.cancelBooking)throw denied();
+      const b=await tx.request().input('id',sql.Int,row.BookingID).query<{
+        BranchID:number;AssignedEmpID:number;ClientID:number;Status:string;ConvertedInvID:number|null;ConvertedInvType:string|null;
+        AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;TenantId:string;
+      }>(`SELECT b.BranchID,b.AssignedEmpID,b.ClientID,b.Status,b.ConvertedInvID,b.ConvertedInvType,b.AbsoluteStartUtc,b.AbsoluteEndUtc,c.TenantId
+      FROM dbo.Bookings b WITH(UPDLOCK,HOLDLOCK) JOIN dbo.TblClient c WITH(HOLDLOCK) ON c.ClientID=b.ClientID WHERE b.BookingID=@id`);
+      const x=b.recordset[0];
+      if(b.recordset.length!==1||!x||x.BranchID!==row.BranchID||x.AssignedEmpID!==row.EmpID||x.ClientID!==row.ClientID||
+        x.ConvertedInvID!==null||x.ConvertedInvType!==null||!x.AbsoluteStartUtc||!x.AbsoluteEndUtc||
+        !['pending','confirmed','rescheduled','arrived','queued'].includes(String(x.Status).toLowerCase()))throw denied();
+      const binding={tenantId:x.TenantId,branchId:x.BranchID,empId:x.AssignedEmpID};
+      if(await resolveCutScopedClaimModeInTx(tx,binding)!=='cut_enforce')throw denied();
+      await assertExactScopedBookingClaimsInTx(tx,{...binding,bookingId:row.BookingID,startAt:new Date(x.AbsoluteStartUtc),endAt:new Date(x.AbsoluteEndUtc)});
+      const {bindBookingSlotClaimTx}=await import('@/lib/booking/claims/BookingSlotClaimSqlStore');
+      const claims=bindBookingSlotClaimTx(tx),n=(await claims.listByBookingId(row.BookingID)).length;
+      const upd=await tx.request().input('id',sql.Int,row.BookingID).input('status',sql.NVarChar(30),x.Status)
+        .input('reason',sql.NVarChar(500),input.reason?('Queue cancelled: '+input.reason).slice(0,500):'Queue ticket cancelled')
+        .query(`UPDATE dbo.Bookings SET Status=N'cancelled',CancelledAt=GETDATE(),CancelReason=@reason,UpdatedAt=GETDATE()
+         WHERE BookingID=@id AND Status=@status AND ConvertedInvID IS NULL AND ConvertedInvType IS NULL;SELECT @@ROWCOUNT n;`);
+      if(Number(upd.recordset[0]?.n)!==1||await claims.deleteByBookingId(row.BookingID)!==n)throw denied();
+      bookingCancelled=true;
+    }
+    const upd=await tx.request().input('id',sql.Int,input.ticketId).input('status',sql.NVarChar(30),row.Status)
+      .query("UPDATE dbo.QueueTickets SET Status=N'cancelled',CancelledAt=GETDATE() WHERE QueueTicketID=@id AND Status=@status;SELECT @@ROWCOUNT n;");
+    if(Number(upd.recordset[0]?.n)!==1)throw denied();
+    if(input.useExtractedEventDelivery)await bridgeQueuePublishCancelledEvent({queuePortHooks:input.queuePortHooks},tx,{queueTicketId:input.ticketId,ticketCode:row.TicketCode});
+    await tx.commit();
+    try{const {AvailabilityMutationNotifier}=await import('@/lib/booking/AvailabilityMutationNotifier');const day=new Date(row.QueueDate).toISOString().slice(0,10);
+      await AvailabilityMutationNotifier.queueOccupancyChanged({employeeId:row.EmpID,businessDate:day,branchId:row.BranchID,reason:'ops_queue_cancel'});
+      if(bookingCancelled)await AvailabilityMutationNotifier.bookingOccupancyChanged({employeeId:row.EmpID,businessDate:day,branchId:row.BranchID,reason:'ops_queue_cancel_booking'});
+    }catch{/* optional cache only */}
+    return {ok:true,message:'تم إلغاء الدور بنجاح',queueTicketId:input.ticketId,ticketCode:row.TicketCode,status:'cancelled',bookingCancelled};
+  }catch(err){try{await tx.rollback();}catch{}throw err;}
+}
+
 export async function cancelQueueTicketCore(
   input: CancelQueueTicketInput,
 ): Promise<CancelQueueTicketResult> {
@@ -50,6 +111,8 @@ export async function cancelQueueTicketCore(
   } = input;
 
   const db = await getPool();
+  const scoped=await cancelScopedQueueTicketIfApplicable(db,input);
+  if(scoped)return scoped;
   const transaction = new sql.Transaction(db);
 
   const checkRes = await db

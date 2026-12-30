@@ -90,7 +90,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.TblBookingCashierHandoff(HandoffID INT IDENTITY PRIMARY KEY,BookingID INT,Status NVARCHAR(20) NULL);
       CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
       CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20));
-      ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL;
+      ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL, CancelledAt DATETIME2 NULL, CancelReason NVARCHAR(500) NULL;
       ALTER TABLE dbo.TblBranch ADD IsActive BIT,PublicBookingEnabled BIT,LifecycleStatus NVARCHAR(30);
       CREATE TABLE dbo.QueueBookingSettings(BranchID INT,SalonName NVARCHAR(50),Timezone NVARCHAR(50),Currency NVARCHAR(10),BookingEnabled BIT,AllowSpecificBarber BIT,AllowNearestBarber BIT,DefaultMode NVARCHAR(30),SlotIntervalMinutes INT,MaxBookingDaysAhead INT,MinNoticeMinutes INT,DefaultServiceDurationMinutes INT,DefaultServiceMinutes INT);
       INSERT dbo.QueueBookingSettings VALUES(1,N'CUT Fixture',N'Africa/Cairo',N'EGP',1,1,1,N'specific',15,14,30,30,30),(0,N'Other fixture',N'Asia/Tokyo',N'JPY',0,0,0,N'nearest',30,1,120,90,90);
