@@ -298,9 +298,14 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       const {POST}=await import('@/app/api/expenses/route');
       const api=(n:number,amount:number,product=true)=>POST(new NextRequest('http://localhost/api/expenses',{method:'POST',body:JSON.stringify({expINID:5,paymentMethodId:1,amount,idempotencyKey:key(n),
         employeeWithdrawal:{employeeId:3,expectedBranchId:7,...(product?{purpose:'product',creditPostingId:employee3.posting.PostingID}:{})}})}));
-      const beforeApi=await totals(),beforeApiCash=(await cash()).length;
-      expect((await api(460,1,false)).status).toBe(409);
-      expect(await totals()).toEqual(beforeApi);expect((await cash()).length).toBe(beforeApiCash);
+      // No ordinary-only cap: the one generic expense still creates one real
+      // debit and one cash row, without inventing legacy product attribution.
+      const beforeGeneric=await totals(),beforeGenericCash=(await cash()).length;
+      expect((await api(460,1,false)).status).toBe(201);
+      const afterGeneric=await totals();expect(afterGeneric.ledgerCount).toBe(beforeGeneric.ledgerCount+1);
+      expect(afterGeneric.allocations).toBe(beforeGeneric.allocations);expect((await cash()).length).toBe(beforeGenericCash+1);
+      expect((await api(460,1,false)).status).toBe(200);expect(await totals()).toEqual(afterGeneric);
+      const beforeApi=afterGeneric,beforeApiCash=(await cash()).length;
       const response=await api(461,5);expect(response.status).toBe(201);
       const body=await response.json();expect(body.productTargetAllocatedMinor).toBe(500);
       const afterApi=await totals();expect(afterApi.ledgerCount).toBe(beforeApi.ledgerCount+1);expect(afterApi.allocations).toBe(beforeApi.allocations+1);
