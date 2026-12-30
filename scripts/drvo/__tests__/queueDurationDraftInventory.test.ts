@@ -28,6 +28,18 @@ describe('queue duration draft safety and source writer inventory',()=>{
     for(const p of ['src/app/api/queue/route.ts','src/lib/operationsQueueCreateCore.ts','src/app/api/operations/bookings/[id]/arrive/route.ts'])
       expect(direct.find(x=>x.path===p)?.verbs).toContain('INSERT');
   });
+  it('reports exact legacy lifecycle endpoint callers and keeps historical duration unmodified',()=>{
+    const route='src/app/api/admin/migrate-queue-lifecycle/route.ts';
+    const callers=['src','scripts','db'].filter(p=>fs.existsSync(p)).flatMap(files)
+      .map(p=>p.split(path.sep).join('/')).filter(p=>p!==route&&read(p).includes('migrate-queue-lifecycle'));
+    console.log('QUEUE_LIFECYCLE_ENDPOINT_CALLER_INVENTORY '+JSON.stringify(callers.sort()));
+    const admin=read(route),timing=read('src/lib/queue/lifecycleKnownTimingSql.ts');
+    expect(admin).toContain('requirePlatformOperator()');expect(admin).toContain('CREATE TABLE dbo.QueueTicketStatusHistory');
+    expect(admin).toContain('query(queueLifecycleKnownTimingSql)');
+    expect(timing).not.toMatch(/\bDurationMinutes\s*=/i);
+    expect(timing).not.toContain('QueueTicketServices');expect(timing).not.toContain('ISNULL(qt.DurationMinutes, 30)');
+    expect(timing).toContain('AND qt.DurationMinutes > 0');
+  });
   it('canonical legacy route and operations core persist computed durations, never an invented migration value',()=>{
     const legacy=read('src/app/api/queue/route.ts'),core=read('src/lib/operationsQueueCreateCore.ts'),schema=read('src/lib/queueSchema.ts');
     expect(legacy).toContain('const hasDurMin = existingCols.has("DurationMinutes")');
