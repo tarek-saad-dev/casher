@@ -57,6 +57,24 @@ describe.skipIf(!enabled)('070 exact registered immutable additive migration / i
     }finally{await late.rollback().catch(()=>undefined);}
     expect((await readUnifiedExpenseEvidenceCatalog(pool)).tableCount).toBe(0);
     expect(await snapshot()).toEqual(before);
+    // Independently exercise a schema-scoped trigger collision and constraint
+    // collision on unrelated tables, before any new evidence table is created.
+    await pool.request().batch("CREATE TABLE dbo.FixtureCollision(ID int); EXEC(N'CREATE TRIGGER dbo.EmployeeExpenseAllocationEvent_Immutable ON dbo.FixtureCollision AFTER INSERT AS BEGIN SET NOCOUNT ON; END');");
+    const triggerBefore=(await pool.request().query("SELECT OBJECT_DEFINITION(OBJECT_ID(N'dbo.EmployeeExpenseAllocationEvent_Immutable')) AS Definition")).recordset;
+    await expect(migration.apply(ctx)).rejects.toThrow('partially collide');
+    expect((await pool.request().query("SELECT OBJECT_DEFINITION(OBJECT_ID(N'dbo.EmployeeExpenseAllocationEvent_Immutable')) AS Definition")).recordset).toEqual(triggerBefore);
+    expect((await readUnifiedExpenseEvidenceCatalog(pool)).tableCount).toBe(0);
+    await pool.request().batch("DROP TRIGGER dbo.EmployeeExpenseAllocationEvent_Immutable; ALTER TABLE dbo.FixtureCollision ADD CONSTRAINT CK_EmployeeExpenseAllocationEvent_IDs CHECK(ID>0);");
+    const constraintBefore=(await pool.request().query("SELECT definition,is_disabled,is_not_trusted FROM sys.check_constraints WHERE name=N'CK_EmployeeExpenseAllocationEvent_IDs'")).recordset;
+    await expect(migration.apply(ctx)).rejects.toThrow('partially collide');
+    expect((await pool.request().query("SELECT definition,is_disabled,is_not_trusted FROM sys.check_constraints WHERE name=N'CK_EmployeeExpenseAllocationEvent_IDs'")).recordset).toEqual(constraintBefore);
+    expect((await readUnifiedExpenseEvidenceCatalog(pool)).tableCount).toBe(0);
+    expect(await snapshot()).toEqual(before);
+    await pool.request().batch("DROP TABLE dbo.FixtureCollision;");
+    // Every declared schema-scoped name is explicitly guarded.
+    const guard=schema.slice(0,schema.indexOf('CREATE TABLE dbo.EmployeeExpenseAllocationEvent'));
+    const declared=[...schema.matchAll(/CREATE TABLE dbo\.(\w+)\s*\(/g),...schema.matchAll(/CONSTRAINT\s+(\w+)\s+(?:PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY|DEFAULT)/gi),...schema.matchAll(/CREATE OR ALTER TRIGGER dbo\.(\w+)/g)].map(m=>m[1]);
+    for(const name of declared)expect(guard).toContain("N'"+name+"'");
     await pool.request().batch("CREATE TABLE dbo.EmployeeExpenseAllocationEvent(ID int);");
     await expect(migration.apply(ctx)).rejects.toThrow('HOLD');
     expect((await readUnifiedExpenseEvidenceCatalog(pool)).tableCount).toBe(1);
