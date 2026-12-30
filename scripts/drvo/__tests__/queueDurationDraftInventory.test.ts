@@ -37,8 +37,9 @@ describe('queue duration draft safety and source writer inventory',()=>{
     expect(core).toContain("ticketRequest.input('durationMinutes', sql.Int, serviceDur)");
     expect(schema).toContain("columns.push('DurationMinutes')");
     expect(schema).toContain("paramNames.push('@durationMinutes')");
-    const missing=buildInsertColumns({hasDurationMinutes:false,allColumns:[]} as QueueTicketsSchema);
-    const present=buildInsertColumns({hasDurationMinutes:true,allColumns:['durationminutes']} as QueueTicketsSchema);
+    const fixture:QueueTicketsSchema={hasEstimatedDurationMinutes:false,hasEstimatedEndTime:false,hasEstimatedWaitMinutes:false,hasWaitingCountAtCreation:false,hasCreatedAt:false,hasCreatedTime:false,hasAnnouncedAt:false,hasCalledAt:false,hasUpdatedAt:false,hasClientID:false,hasTicketNumber:false,hasTicketPrefix:false,hasQueueTime:false,hasPriority:false,hasNotes:false,hasSource:false,hasBookingID:false,hasCustomerName:false,hasCustomerPhone:false,hasDurationMinutes:false,hasExpectedStartAt:false,hasExpectedEndAt:false,hasBranchID:false,allColumns:[]};
+    const missing=buildInsertColumns(fixture);
+    const present=buildInsertColumns({...fixture,hasDurationMinutes:true,allColumns:['durationminutes']});
     expect(missing.columns).not.toContain('DurationMinutes');
     expect(present.paramNames[present.columns.indexOf('DurationMinutes')]).toBe('@durationMinutes');
     const draft=read('docs/casher-queue-duration-draft/add-nullable-duration.sql');
