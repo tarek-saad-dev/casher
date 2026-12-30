@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, isAuthResult } from '@/lib/api-auth';
 import { getPool, sql } from '@/lib/db';
 import { cutClubTenant, normalizeCutClubPhone } from '@/lib/cut-club/memberOtp';
-import { CLIENT_PHONE_SQL, EARNED_IN_WINDOW_SQL, POINTS_EXPIRY_DAYS, splitPointsByAge } from '@/lib/cut-club/memberReviewPoints';
+import { CLIENT_PHONE_SQL, EARNED_IN_WINDOW_SQL, POINTS_EXPIRY_DAYS, splitPointsByAge, visitedInWindowSql } from '@/lib/cut-club/memberReviewPoints';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -40,9 +40,9 @@ export async function GET(req:NextRequest){
     const rows=await db.request()
       .input('tenant',sql.UniqueIdentifier,tenant).input('phone',sql.NVarChar(20),a.PhoneNormalized)
       .query<{ClientID:number;Name:string|null;Mobile:string|null;TotalVisits:number|null;HasLoyalty:number;LinkedElsewhere:number;
-        PointsBalance:number|null;EarnedInWindow:number|null;LastVisitDate:Date|null;TierNameAr:string|null}>(`
+        PointsBalance:number|null;EarnedInWindow:number|null;VisitedInWindow:number|null;LastVisitDate:Date|null;TierNameAr:string|null}>(`
         SELECT TOP (20) c.ClientID,c.Name,c.Mobile,cl.TotalVisits,cl.PointsBalance,cl.LastVisitDate,
-          lt.TierNameAr,pts.EarnedInWindow,
+          lt.TierNameAr,pts.EarnedInWindow,${visitedInWindowSql()} AS VisitedInWindow,
           CASE WHEN cl.ClientLoyaltyID IS NULL THEN 0 ELSE 1 END AS HasLoyalty,
           CASE WHEN EXISTS (SELECT 1 FROM dbo.CutClubMemberAccount m
                             WHERE m.TenantId=@tenant AND m.LegacyClientID=c.ClientID
@@ -62,7 +62,7 @@ export async function GET(req:NextRequest){
       .map(r=>({
         clientId:r.ClientID,name:r.Name?.trim()||null,
         visits:r.TotalVisits??null,hasLoyalty:r.HasLoyalty===1,linkedElsewhere:r.LinkedElsewhere===1,
-        points:r.HasLoyalty===1?splitPointsByAge(r.PointsBalance,r.EarnedInWindow):null,
+        points:r.HasLoyalty===1?splitPointsByAge(r.PointsBalance,r.EarnedInWindow,r.VisitedInWindow):null,
         lastVisit:r.LastVisitDate??null,tierName:r.TierNameAr?.trim()||null,
       }));
     return reply({ok:true,duplicatePhone:items.length>1,expiryDays:POINTS_EXPIRY_DAYS,items});
