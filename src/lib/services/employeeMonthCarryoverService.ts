@@ -233,7 +233,7 @@ export async function reverseEmployeeMonthCarryover(p:MonthCarryoverReversal,aut
     // Discover only immutable scoped event months before taking write locks;
     // the adapter re-proves both events and canonical pair inside the write transaction.
     const found=await db.request().input('tenant',sql.UniqueIdentifier,p.tenantId).input('branch',sql.Int,p.branchId).input('emp',sql.Int,p.empId).input('group',sql.UniqueIdentifier,groupId).query(`SELECT TOP(3) Kind,PayrollMonth,AmountMinor FROM dbo.EmployeeExpenseAllocationEvent WHERE TenantID=@tenant AND BranchID=@branch AND EmpID=@emp AND TransferGroupID=@group AND Kind IN(N'transfer-out',N'transfer-in');`);
-    const source=found.recordset.find(x=>x.Kind==='transfer-out'),dest=found.recordset.find(x=>x.Kind==='transfer-in');
+    const source=found.recordset.find((x:{Kind:string})=>x.Kind==='transfer-out'),dest=found.recordset.find((x:{Kind:string})=>x.Kind==='transfer-in');
     if(found.recordset.length!==2||!source||!dest||!Number.isSafeInteger(Number(source.AmountMinor))||Number(source.AmountMinor)<=0||Number(source.AmountMinor)!==Number(dest.AmountMinor))throw new MonthCarryoverError('ترحيل قديم غير موثق؛ يحتاج مراجعة دون تغيير القيد');
     const hex=createHash('sha256').update(JSON.stringify(['unified-carryover-reversal-v1',p.tenantId.toLowerCase(),p.branchId,p.empId,groupId])).digest('hex');
     const requestId=hex.slice(0,8)+'-'+hex.slice(8,12)+'-4'+hex.slice(13,16)+'-8'+hex.slice(17,20)+'-'+hex.slice(20,32);
