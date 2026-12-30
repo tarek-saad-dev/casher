@@ -67,7 +67,7 @@ describe('mounted payment forms keep one intent across uncertain network and ren
   const onClose=vi.fn(),onSuccess=vi.fn(),employees=[{EmpID:7,EmpName:'QA'}],branches=[{branchId:1,branchCode:'GLEEM',branchName:'Gleem'}];
   const props={onClose,onSuccess,employees,branches,dualWriteEnabled:true,defaultEmpId:7,defaultBranchId:1,defaultDate:'2026-12-25'};
   const view=render(<EmployeeAdditionalTargetModal {...props} open/>);
-  const submit=async()=>{fireEvent.change(screen.getByPlaceholderText('مثلاً 100'),{target:{value:'100'}});await waitFor(()=>expect(screen.getByRole('button',{name:'إضافة التارجت'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'إضافة التارجت'}));};
+  const submit=async()=>{fireEvent.change(screen.getByPlaceholderText('مثلاً 100'),{target:{value:'100'}});await waitFor(()=>expect((screen.getByRole('button',{name:'إضافة التارجت'}) as HTMLButtonElement).disabled).toBe(false));fireEvent.click(screen.getByRole('button',{name:'إضافة التارجت'}));};
   await submit();await screen.findByText('network lost');fireEvent.click(screen.getByRole('button',{name:'إضافة التارجت'}));await waitFor(()=>expect(onSuccess).toHaveBeenCalledTimes(1));
   view.rerender(<EmployeeAdditionalTargetModal {...props} open={false}/>);view.rerender(<EmployeeAdditionalTargetModal {...props} open/>);await submit();await waitFor(()=>expect(onSuccess).toHaveBeenCalledTimes(2));expectStable(records);
  });
