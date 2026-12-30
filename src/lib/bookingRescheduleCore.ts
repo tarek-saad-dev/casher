@@ -847,7 +847,7 @@ export async function rescheduleBookingMove(args: {
     const scopedMoveMode=sourceMode==='cut_enforce';
     let scopedOwner:string|null|undefined;
     if(scopedMoveMode){
-      if(source==='operations_affected'||source==='operations_affected_bulk'||source==='staff_patch_reschedule'){
+      if(source==='operations_affected'||source==='operations_affected_bulk'||source==='staff_patch_reschedule'||source==='operations_staff_reschedule'){
         if(!scopedAffectedActor||!schedulingPortHooks||schedulingPortHooks.tenantId.toLowerCase()!==scopedAffectedActor.tenantId.toLowerCase()||effectiveBranchId!==scopedAffectedActor.branchId)throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
         const {assertScopedAffectedActorInTx}=await import('@/lib/booking/claims/scopedAffectedActor');
         const actor=await assertScopedAffectedActorInTx(transaction,{bookingId,actor:scopedAffectedActor,userId});
@@ -871,7 +871,7 @@ export async function rescheduleBookingMove(args: {
        OR EXISTS(SELECT 1 FROM dbo.BookingOfferRedemption WITH(HOLDLOCK) WHERE BookingID=@id) THEN 1 ELSE 0 END Blocked`);
       if(deps.recordset.length!==1||deps.recordset[0]?.Blocked!==0)throw Error('SCOPED_CLAIMS_UNPROVEN');
       scopedOwner=await assertExactScopedBookingClaimsInTx(transaction,{...sourceBinding,bookingId,startAt:booking.startAt,endAt:booking.endAt});
-      if(source==='staff_patch_reschedule'&&String(locked.Status).toLowerCase()==='rescheduled'&&!isCrossBarber&&!branchChanged&&proposedStart.getTime()===interval.startMs&&proposedEnd.getTime()===interval.endMs){
+      if((source==='operations_staff_reschedule'||(source==='staff_patch_reschedule'&&String(locked.Status).toLowerCase()==='rescheduled'))&&!isCrossBarber&&!branchChanged&&proposedStart.getTime()===interval.startMs&&proposedEnd.getTime()===interval.endMs){
         await transaction.commit();
         return {bookingId,oldStartAt:booking.startAt.toISOString(),oldEndAt:booking.endAt.toISOString(),oldEmpId:booking.assignedEmpId,oldEmpName:booking.empName,
           newStartAt:booking.startAt.toISOString(),newEndAt:booking.endAt.toISOString(),newEmpId:booking.assignedEmpId,newEmpName:booking.empName,durationMinutes,customerName:booking.clientName};

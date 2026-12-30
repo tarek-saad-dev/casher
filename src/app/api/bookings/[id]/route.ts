@@ -97,9 +97,18 @@ export async function GET(_req: NextRequest, context: RouteContext) {
       createdByUserName: booking.CreatedByUserName,
     });
 
+    // Response hint only for the hard-latched scoped mode; not an authorization.
+    // OFF returns the identical response shape and performs no extra query.
+    const {cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    let scopedCanonicalArrival=false;
+    if(branch.canOperate&&typeof branch.tenantId==='string'&&cutScopedClaimsRequested(branch.tenantId)&&[1,3].includes(Number(booking.BranchID))){
+      const proof=await db.request().input('id',sql.Int,booking.BookingID).input('tenant',sql.UniqueIdentifier,branch.tenantId).query<{Owned:number}>(`SELECT CASE WHEN COUNT_BIG(*)=1 AND (SELECT COUNT_BIG(*) FROM dbo.Location WHERE LegacyBranchId IN(1,3) AND Status=N'active')=2 AND EXISTS(SELECT 1 FROM dbo.Location ml JOIN dbo.TblBranch mb ON mb.BranchID=ml.LegacyBranchId WHERE ml.LegacyBranchId=1 AND ml.TenantId=@tenant AND ml.Status=N'active' AND mb.IsActive=1 AND mb.BranchCode=N'GLEEM') AND EXISTS(SELECT 1 FROM dbo.Location ml JOIN dbo.TblBranch mb ON mb.BranchID=ml.LegacyBranchId WHERE ml.LegacyBranchId=3 AND ml.TenantId=@tenant AND ml.Status=N'active' AND mb.IsActive=1 AND mb.BranchCode=N'CAMP_CAESAR') THEN 1 ELSE 0 END Owned FROM dbo.Bookings b JOIN dbo.TblClient c ON c.ClientID=b.ClientID AND c.TenantId=@tenant JOIN dbo.TblEmp e ON e.EmpID=b.AssignedEmpID AND e.TenantId=@tenant AND e.isActive=1 JOIN dbo.Location l ON l.LegacyBranchId=b.BranchID AND l.TenantId=@tenant AND l.Status=N'active' WHERE b.BookingID=@id AND b.BranchID IN(1,3)`);
+      scopedCanonicalArrival=proof.recordset.length===1&&proof.recordset[0].Owned===1;
+    }
     // Build enriched booking object with normalized times
     const enrichedBooking = {
       ...booking,
+      ...(scopedCanonicalArrival?{scopedCanonicalArrival:true}:{}),
       originKind: origin.kind,
       originLabel: origin.label,
       // Normalized Cairo datetime fields
@@ -166,6 +175,19 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 
     const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
     if(cutLegacyWriterFenced(branch.tenantId,Number(cur.recordset[0].BranchID))){
+      if(action==='start_service'||action==='complete'){
+        if(typeof branch.tenantId!=='string'||branch.userId!==userID||!branch.canOperate||!Number.isSafeInteger(bookingId)||String(bookingId)!==id)
+          return NextResponse.json({ok:false,code:'SCOPED_BOOKING_LINKED_QUEUE_UNPROVEN'},{status:409});
+        const {mutateScopedBookingLinkedQueueInTx}=await import('@/lib/booking/claims/scopedBookingLinkedQueue');
+        const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        try{
+          const result=await mutateScopedBookingLinkedQueueInTx(tx,{bookingId,actor:{tenantId:branch.tenantId,branchId:Number(cur.recordset[0].BranchID),userId:userID},userId:userID,action});
+          if(!result.handled){await tx.rollback();return NextResponse.json({ok:false,code:'SCOPED_BOOKING_LINKED_QUEUE_UNPROVEN'},{status:409});}
+          await tx.commit();
+          if(result.changed)try{const {AvailabilityMutationNotifier}=await import('@/lib/booking/AvailabilityMutationNotifier');await AvailabilityMutationNotifier.queueOccupancyChanged({employeeId:result.empId,businessDate:result.businessDate,branchId:result.branchId,reason:'scoped_linked_booking_'+action});}catch{/* after commit */}
+          return NextResponse.json({ok:true,action,previousStatus:cur.recordset[0].Status,assignedEmpId:result.empId,bookingDate:result.businessDate,branchId:result.branchId});
+        }catch{try{await tx.rollback();}catch{}return NextResponse.json({ok:false,code:'SCOPED_BOOKING_LINKED_QUEUE_UNPROVEN',error:'يلزم وجود تذكرة طابور مرتبطة بالحجز لإتمام الإجراء'},{status:409});}
+      }
       if(action==='confirm'||action==='no_show'){
         if(typeof branch.tenantId!=='string'||branch.userId!==userID||!Number.isSafeInteger(bookingId)||String(bookingId)!==id)
           return NextResponse.json({ok:false,code:'SCOPED_STAFF_STATUS_UNPROVEN'},{status:409});
