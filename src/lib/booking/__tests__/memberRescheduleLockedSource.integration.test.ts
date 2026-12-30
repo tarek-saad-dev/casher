@@ -482,6 +482,12 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     await tx.request().input('day',mssql.Date,input.approvedOffer.workDate).input('est',mssql.DateTime2,new Date(startMs)).input('dur',mssql.Int,dur).input('status',mssql.NVarChar(20),status)
       .query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes) VALUES(700,N'FIX-Q',1,@status,9,@est,@day,SYSUTCDATETIME(),@dur)");
   }
+  it('registered 069 standalone runner is idempotent on the approved disposable pool',async()=>{
+    const ctx={pool:pool!,database:'last132_agent',appCommitSha:null};
+    expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(true);
+    await queueTicketDurationMigration.apply(ctx);
+    expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(true);
+  });
   it('registered 069 nullable queue duration schema preserves historical unknowns and strict read uses only proven new duration',async()=>{
     await inTransaction(async tx=>{
       await omitLegacyStorage(tx);
