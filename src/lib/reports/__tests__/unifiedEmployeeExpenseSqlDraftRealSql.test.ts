@@ -896,9 +896,12 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
   const later=await runCase(3);assert.equal(later.noticeIds.length,1);
   assert.deepEqual(await dispatchUnifiedAttendanceNoticeDraft(db,later.noticeIds[0],sender),{attempted:true,state:'uncertain'});
   assert.deepEqual(await dispatchUnifiedAttendanceNoticeDraft(db,later.noticeIds[0],sender),{attempted:false});assert.equal(attempts,2);
+  const pending=await runCase(4);assert.equal(pending.noticeIds.length,1);
   const cancel=await runCase(0);assert.equal(cancel.noticeIds.length,0);
+  assert.deepEqual(await dispatchUnifiedAttendanceNoticeDraft(db,pending.noticeIds[0],sender),{attempted:false});assert.equal(attempts,2);
+  const skipped=await query('SELECT NoticeState FROM dbo.EmployeeExpenseAttendanceNotice WHERE NoticeID='+pending.noticeIds[0]);assert.equal(skipped.recordset[0].NoticeState,'skipped');
   const rev=await query("SELECT BeforeMinor,AfterMinor FROM dbo.EmployeeExpensePayrollDeductionRevision WHERE EmpID=46 ORDER BY RevisionNumber");
-  assert.deepEqual(rev.recordset.map(r=>[Number(r.BeforeMinor),Number(r.AfterMinor)]),[[0,200],[200,300],[300,0]]);
+  assert.deepEqual(rev.recordset.map(r=>[Number(r.BeforeMinor),Number(r.AfterMinor)]),[[0,200],[200,300],[300,400],[400,0]]);
   const final=await query("SELECT SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END) Balance FROM dbo.TblEmpLedgerEntry WHERE EmpID=46 AND IsVoided=0");assert.equal(Number(final.recordset[0].Balance),10);
  });
 });

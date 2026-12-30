@@ -51,6 +51,8 @@ async function sendFinalConfirmationOnce(params: {
   nextAmount?: number | null;
   nextLateMinutes?: number | null;
   alreadyNotifiedAt?: string | null;
+  previousStatus?:string|null;
+  nextStatus?:string|null;
 }): Promise<void> {
   const amountChanged =
     params.previousAmount != null &&
@@ -62,7 +64,9 @@ async function sendFinalConfirmationOnce(params: {
     Number(params.previousLateMinutes) !== Number(params.nextLateMinutes);
 
   if(params.db.deferNotice){
-    if(!params.alreadyNotifiedAt||amountChanged||lateChanged)await params.db.deferNotice({caseId:params.caseId,empId:params.empId,branchId:params.branchId,text:params.text,event:params.event});
+    const exactAmountChanged=(params.previousAmount??null)!==(params.nextAmount??null);
+    const statusChanged=params.previousStatus!=null&&params.nextStatus!=null&&params.previousStatus!==params.nextStatus;
+    if(!params.alreadyNotifiedAt||exactAmountChanged||lateChanged||statusChanged)await params.db.deferNotice({caseId:params.caseId,empId:params.empId,branchId:params.branchId,text:params.text,event:params.event});
     return;
   }
 
@@ -333,6 +337,7 @@ export async function finalizeLateDeductionOnCheckIn(
         nextAmount: null,
         nextLateMinutes: lateMinutes,
         alreadyNotifiedAt: existing?.notifiedFinalAt,
+        previousStatus:existing?.status,nextStatus:row.status,
       });
     }
     return {
@@ -391,6 +396,7 @@ export async function finalizeLateDeductionOnCheckIn(
         nextAmount: null,
         nextLateMinutes: lateMinutes,
         alreadyNotifiedAt: existing?.notifiedFinalAt,
+        previousStatus:existing?.status,nextStatus:row.status,
       });
     }
     return {
@@ -442,6 +448,7 @@ export async function finalizeLateDeductionOnCheckIn(
         nextAmount: null,
         nextLateMinutes: lateMinutes,
         alreadyNotifiedAt: existing?.notifiedFinalAt,
+        previousStatus:existing?.status,nextStatus:row.status,
       });
     }
     return {
@@ -520,6 +527,7 @@ export async function finalizeLateDeductionOnCheckIn(
       nextAmount: calc.amount,
       nextLateMinutes: lateMinutes,
       alreadyNotifiedAt: existing?.notifiedFinalAt,
+      previousStatus:existing?.status,nextStatus:row.status,
     });
   }
 
