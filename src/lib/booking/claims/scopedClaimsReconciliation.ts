@@ -30,7 +30,7 @@ function exactSlots(rows:Claim[],emp:number,branch:number,start:number,end:numbe
  * hold tokens, customer data, raw SQL errors or config. An incomplete inventory
  * is not a clean result.
  */
-export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId:string):Promise<Report>{
+export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId:string,deadline=Date.now()+5000):Promise<Report>{
  const counters=fresh();let scopeVerified=false;
  const incomplete=()=>({...counters,scopeVerified,complete:false,ready:false});
  const tenant=tenantId.toLowerCase();
@@ -42,7 +42,7 @@ export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId
   const pair=await tx.request().query<{BranchID:number;BranchCode:string;TenantId:string}>(`SELECT b.BranchID,b.BranchCode,l.TenantId FROM dbo.TblBranch b WITH(HOLDLOCK) JOIN dbo.Location l WITH(HOLDLOCK) ON l.LegacyBranchId=b.BranchID AND l.Status=N'active' WHERE b.BranchID IN(1,3) AND b.IsActive=1 ORDER BY b.BranchID`);
   const rows=pair.recordset;if(rows.length!==2||rows[0].BranchID!==1||rows[0].BranchCode.toUpperCase()!=='GLEEM'||rows[1].BranchID!==3||rows[1].BranchCode.toUpperCase()!=='CAMP_CAESAR'||rows.some(row=>!eq(row.TenantId,tenant)))return incomplete();
   scopeVerified=true;
-  const request=()=>tx.request().input('tenant',sql.UniqueIdentifier,tenant);
+  const request=()=>{if(Date.now()>deadline)throw Error('SCOPED_RECONCILIATION_BUDGET');return tx.request().input('tenant',sql.UniqueIdentifier,tenant);};
   type Booking=StoredArrivalInterval&{BookingID:number;BranchID:number;EmpID:number;EmpTenant:string;EmpActive:boolean;ClientTenant:string;ConvertedInvID:number|null;ConvertedInvType:string|null};
   const bookings=(await request().query<Booking>(`SELECT TOP(251) b.BookingID,b.BranchID,b.AssignedEmpID EmpID,e.TenantId EmpTenant,e.isActive EmpActive,c.TenantId ClientTenant,b.ConvertedInvID,b.ConvertedInvType,
      b.BookingDate,b.StartTime,b.EndTime,b.PublicWorkDate,b.PublicDayOffset,b.AbsoluteStartUtc,b.AbsoluteEndUtc
@@ -71,6 +71,9 @@ export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId
     WHERE a.Status=N'assigned' AND (a.EndAtUtc>SYSUTCDATETIME() OR a.EndAtUtc IS NULL) AND (b.Status IS NULL OR b.Status NOT IN(N'cancelled',N'no_show'))
        AND (a.BranchID IN(1,3) OR a.TenantId=CONVERT(nvarchar(100),@tenant) OR e.TenantId=@tenant OR b.BranchID IN(1,3)) ORDER BY a.RequestID`)).recordset;
   if([bookings,holds,queues,addons].some(rows=>rows.length>ROW_CAP)||claims.length>CLAIM_CAP)return incomplete();
+  // Cross-scope structural neighbours are examined only to fail closed. Do not
+  // include any outside-pair row counts in a two-branch manager projection.
+  if([bookings,holds,queues,addons,claims].some(rows=>rows.some(row=>![1,3].includes(row.BranchID))))return incomplete();
   const bookingIds=new Set(bookings.map(b=>b.BookingID)),activeHoldTokens=new Set(holds.filter(h=>ms(h.ExpiresAt)>now).map(h=>h.HoldKey));
   const byBooking=new Map<number,Claim[]>(),byHold=new Map<string,Claim[]>();
   for(const c of claims){
@@ -118,6 +121,7 @@ export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId
    if(a.bookingId!==null&&a.bookingId===b.bookingId&&((a.kind==='booking'&&b.kind==='queue')||(a.kind==='queue'&&b.kind==='booking')))continue;
    counters.conflictingIntervals++;
   }
+  if(Date.now()>deadline)return incomplete();
   const ready=counters.bookingClaimMismatches===0&&counters.holdClaimMismatches===0&&counters.expiredActiveHolds===0&&counters.orphanClaims===0&&counters.queueTimingMismatches===0&&counters.addonTimingMismatches===0&&counters.conflictingIntervals===0;
   return {...counters,scopeVerified,complete:true,ready};
  }catch{return incomplete();} // fixed safe output; caller must end its read transaction.
