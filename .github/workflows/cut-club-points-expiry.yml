@@ -118,7 +118,7 @@ jobs:
           set -euo pipefail
           [[ "$DAYS" =~ ^[0-9]{2,4}$ ]] || { echo "days must be a whole number" >&2; exit 1; }
           [[ "$CONFIRM" == "EXPIRE" ]] || { echo "confirm must be EXPIRE" >&2; exit 1; }
-          [[ "$EXPIRY_RUN_KEY" =~ ^[0-9]{8}$ ]] || { echo "run_key must be YYYYMMDD" >&2; exit 1; }
+          [[ "$EXPIRY_RUN_KEY" =~ ^[0-9]{8}[a-z]?$ ]] || { echo "run_key must be YYYYMMDD (or YYYYMMDD and one letter for a second manual run that day)" >&2; exit 1; }
           remote_dir="/home/casher/migration-runs/points-expiry-apply-$RUN_KEY"
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
           rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
