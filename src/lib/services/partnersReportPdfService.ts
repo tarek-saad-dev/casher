@@ -36,16 +36,19 @@ function formatCurrency(amount: number): string {
 
 /** The employee PDF shows the same net-only section as screen and print. */
 export function renderPartnerEmployeeNetPdfTable(
-  rows: ReadonlyArray<Pick<PartnersMonthlyReportResponse['employeeSummary'][number], 'employeeName' | 'entitlement'>>,
+  rows: ReadonlyArray<Pick<PartnersMonthlyReportResponse['employeeSummary'][number], 'employeeName' | 'entitlement' | 'historicalSalaryAndTarget'>>,
   showTotals: boolean,
   total: number | null | undefined,
+  historicalTotal?: number,
 ): string {
+  const historical = historicalTotal !== undefined;
+  const label = historical ? 'راتب + تارجت' : 'صافي المستحق';
   const net = (amount: number | null | undefined) => amount == null ? 'يحتاج مراجعة' : formatCurrency(amount);
   const body = rows.length ? rows.map(row => `<tr><td class="name">${escapeHtml(row.employeeName)}</td>
-    <td class="num">${net(row.entitlement?.net)}</td></tr>`).join('')
+    <td class="num">${net(historical ? row.historicalSalaryAndTarget : row.entitlement?.net)}</td></tr>`).join('')
     : '<tr><td colspan="2">لا توجد بيانات موظفين</td></tr>';
-  return `<table class="data"><thead><tr><th>الموظف</th><th>صافي المستحق</th></tr></thead><tbody>${body}
-    ${showTotals ? `<tr class="total"><td>الإجمالي</td><td class="num">${net(total)}</td></tr>` : ''}
+  return `<table class="data"><thead><tr><th>الموظف</th><th>${label}</th></tr></thead><tbody>${body}
+    ${showTotals ? `<tr class="total"><td>الإجمالي</td><td class="num">${net(historical ? historicalTotal : total)}</td></tr>` : ''}
     </tbody></table>`;
 }
 
@@ -468,8 +471,8 @@ export async function generatePartnersReportPDF(input: PartnersReportPdfInput): 
     const partLabel = employeeChunks.length > 1 ? `تفاصيل الموظفين (${index + 1}/${employeeChunks.length})` : 'تفاصيل الموظفين';
     return `${headerHtml(brandName, title, periodLabel)}
       <h2 class="section-title">${partLabel}</h2>
-      <p class="section-note">صافي المستحق حسب أرقام هذا التقرير، وليس مبلغًا مدفوعًا. لا يغيّر هذا العرض حساب توزيع الأرباح.</p>
-      ${renderPartnerEmployeeNetPdfTable(chunk, index === employeeChunks.length - 1, report.employeeSummaryTotals.totalNetEntitlement)}`;
+      <p class="section-note">${report.employeeSummaryTotals.historicalTotalSalaryAndTarget !== undefined ? 'عرض تاريخي: الراتب + التارجت، وليس صافي الخصومات أو مبلغ الصرف. لا يغيّر توزيع الأرباح.' : 'صافي المستحق حسب أرقام هذا التقرير، وليس مبلغًا مدفوعًا. لا يغيّر هذا العرض حساب توزيع الأرباح.'}</p>
+      ${renderPartnerEmployeeNetPdfTable(chunk, index === employeeChunks.length - 1, report.employeeSummaryTotals.totalNetEntitlement, report.employeeSummaryTotals.historicalTotalSalaryAndTarget)}`;
   });
 
   const expensesInner = `

@@ -100,3 +100,23 @@ it('screen and printable employee table show the same net only, even from detail
   expect(renderPartnerEmployeeNetPdfTable(report.employeeSummary.map(r => ({...r, entitlement:undefined})), true, null))
     .toContain('يحتاج مراجعة');
 });
+
+it('historical report uses the legacy value for screen and PDF without changing P&L or guessing net', () => {
+ const legacy={...report, period:{...report.period,year:2026,month:11},
+   employeeSummary:report.employeeSummary.map(row=>({...row,historicalSalaryAndTarget:7000.25,entitlement:{basis:'controlled',net:null} as const})),
+   employeeSummaryTotals:{...report.employeeSummaryTotals,totalNetEntitlement:null,historicalTotalSalaryAndTarget:7000.25}};
+ const safe=serializePartnerReport(legacy,'controlled',partner);
+ expect(safe.employeeSummary[0].entitlement).toEqual({net:null});
+ expect(safe.employeeSummary[0].historicalSalaryAndTarget).toBe(7000.25);
+ expect(safe.employeeSummaryTotals.historicalTotalSalaryAndTarget).toBe(7000.25);
+ expect(safe.summary).toEqual(report.summary);
+ expect(safe.classifiedPartnerSplit).toEqual(report.classifiedPartnerSplit);
+ expect(JSON.stringify(safe)).not.toContain('ledgerSalary');
+ for(const html of [renderToStaticMarkup(<PartnersEmployeesSection rows={legacy.employeeSummary} totals={legacy.employeeSummaryTotals} loading={false}/>) ,
+   renderPartnerEmployeeNetPdfTable(legacy.employeeSummary,true,null,legacy.employeeSummaryTotals.historicalTotalSalaryAndTarget)]) {
+   expect(html).toContain('راتب + تارجت');
+   expect(html).toContain('7,000.25');
+   expect(html).not.toContain('يحتاج مراجعة');
+   expect(html).not.toContain('86,940');
+ }
+});
