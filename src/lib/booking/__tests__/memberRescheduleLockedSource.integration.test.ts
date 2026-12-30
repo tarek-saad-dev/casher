@@ -1436,4 +1436,54 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }finally{guard.mockRestore();if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
   });
 
+  it('affected scoped actor proof rejects wrong tenant, wrong authorized branch and mismatched user before a move',async()=>{
+    const {assertScopedAffectedActorInTx}=await import('../claims/scopedAffectedActor');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);await putScopedBooking(tx,9054,strictInterval);
+      const actor={tenantId:tenant,branchId:1,userId:1};
+      expect(await assertScopedAffectedActorInTx(tx,{bookingId:9054,actor,userId:1},env)).toMatchObject({handled:true,branchId:1,empId:9});
+      await expect(assertScopedAffectedActorInTx(tx,{bookingId:9054,actor:{...actor,tenantId:foreign},userId:1},env)).rejects.toThrow();
+      await expect(assertScopedAffectedActorInTx(tx,{bookingId:9054,actor:{...actor,branchId:3},userId:1},env)).rejects.toThrow();
+      await expect(assertScopedAffectedActorInTx(tx,{bookingId:9054,actor,userId:2},env)).rejects.toThrow();
+    });
+  });
+
+  it('actual canonical staff conversion wrapper uses scoped actor before invoice/replay and serializable claim terminalization',async()=>{
+    const {convertBooking}=await import('@/apps/booking/application/convertBooking');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await readyScopedTest(seed);await putScopedBooking(seed,9055,strictInterval);
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9055,startAt:strictInterval.startAt,endAt:strictInterval.endAt});
+      await seed.request().query("UPDATE dbo.Bookings SET BookingDate='2027-01-20' WHERE BookingID=9055;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9055,77,9,1,200,12)");
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    let invoices=0;
+    const makeDeps=(tid:string)=>({
+      tenantId:tid,actor:{actorType:'staff',actorId:'1',tenantId:tid,membershipId:'fixture',viewLocationId:null},
+      calendar:{resolveFinancialWriteContext:async()=>({scope:'SHIFT',businessDayId:1,shiftInstanceId:1,businessDate:'2027-01-20'})},
+      conversion:{createServiceInvoice:async(tx:mssql.Transaction)=>{
+        invoices++;await tx.request().query("INSERT dbo.TblinvServHead(BranchID,ClientID,invDate,invType,invID) VALUES(1,7,'2027-01-20',N'service',9055)");
+        return {legacyInvId:9055,legacyInvType:'service'};
+      }},
+      publishOutbox:async()=>{},
+    } as unknown as BookingSchedulingPorts);
+    allowFixturePool=true;
+    try{
+      const args={bookingId:9055,locationId:1,userId:1,idempotencyKey:'fixture-conversion'};
+      expect(await convertBooking(makeDeps(foreign),args)).toMatchObject({ok:false});expect(invoices).toBe(0);
+      expect(await convertBooking(makeDeps(tenant),args)).toMatchObject({ok:true,invoiceId:9055,idempotentReplay:false});expect(invoices).toBe(1);
+      expect(await convertBooking(makeDeps(foreign),args)).toMatchObject({ok:false});
+      expect(await convertBooking(makeDeps(tenant),args)).toMatchObject({ok:true,invoiceId:9055,idempotentReplay:true});expect(invoices).toBe(1);
+      const after=await pool!.request().query("SELECT Status,ConvertedInvID FROM dbo.Bookings WHERE BookingID=9055;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9055;SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=9055");
+      const sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'completed',ConvertedInvID:9055});expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9055;DELETE dbo.BookingServices WHERE BookingID=9055;DELETE dbo.Bookings WHERE BookingID=9055;DELETE dbo.TblinvServHead WHERE invID=9055;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
+
 });
