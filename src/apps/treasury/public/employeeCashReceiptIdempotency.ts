@@ -2,6 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
+import {CLEARING_METHOD_NAME} from '@/lib/clearingMethod';
 import { findRegistryByKey, insertRegistryRow } from '../internal/idempotencyStore';
 
 export class EmployeeCashCommandInputError extends Error {}
@@ -28,7 +29,7 @@ const minor=(n:number)=>Math.round(n*100);
 export function createEmployeeCashIntent(input:Input):Intent {
  const request=normalizedKey(input.idempotencyKey);
  if(!request)throw new EmployeeCashCommandInputError('حدّث صفحة النظام ثم أعد تسجيل العملية؛ مفتاح منع التكرار مطلوب ولم تُسجّل الحركة');
- const key=`employee-cash:${input.kind}:${input.branchId}:${request}`;
+ const key=`employee-cash:${input.kind}:${request}`; // tenant-scoped registry, branch remains fingerprint-bound
  const amountMinor=minor(input.amount);
  const fingerprint=createHash('sha256').update(JSON.stringify([input.kind,input.tenantId.toLowerCase(),input.branchId,input.businessDayId,
   input.shiftMoveId,input.date,input.empId,input.methodId,input.userId,amountMinor,input.extras])).digest('hex');
@@ -43,11 +44,12 @@ function previousFromRef(intent:Intent, ref:string|null):number {
 }
 /** Real-money receipts cannot use a virtual split/clearing payment method. Lock master data in the cash transaction. */
 export async function assertRealEmployeeCashMethod(tx:Transaction,intent:Intent) {
- const result=await new sql.Request(tx).input('method',sql.Int,intent.methodId).input('tenant',sql.UniqueIdentifier,intent.tenantId).query(`
+ const result=await new sql.Request(tx).input('method',sql.Int,intent.methodId).input('tenant',sql.UniqueIdentifier,intent.tenantId).input('clearingName',sql.NVarChar(200),CLEARING_METHOD_NAME).query(`
+ DECLARE @configured int,@count bigint;
+ SELECT @count=COUNT_BIG(*),@configured=MAX(TRY_CONVERT(int,Value)) FROM dbo.TblSettingValues WITH(UPDLOCK,HOLDLOCK) WHERE Name=N'SplitClearingMethodID';
  SELECT PaymentID FROM dbo.TblPaymentMethods WITH(UPDLOCK,HOLDLOCK)
- WHERE PaymentID=@method AND TenantId=@tenant
- AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WITH(UPDLOCK,HOLDLOCK)
-   WHERE Name=N'SplitClearingMethodID' AND (TRY_CONVERT(int,Value)=@method OR TRY_CONVERT(int,Value) IS NULL))
+ WHERE PaymentID=@method AND TenantId=@tenant AND @count=1 AND @configured>0 AND @configured<>@method
+   AND ISNULL(LTRIM(RTRIM(PaymentMethod)),N'')<>N'' AND LTRIM(RTRIM(PaymentMethod))<>@clearingName;
  `);
  if(result.recordset.length!==1)throw new EmployeeCashCommandInputError('طريقة الدفع غير موجودة أو ليست طريقة تحصيل حقيقية');
 }

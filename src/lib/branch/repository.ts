@@ -247,8 +247,8 @@ export async function getUserBranchAccess(
     .input('branchId', sql.Int, branchId)
     .query(`
       SELECT ${ACCESS_SELECT}
-      FROM dbo.TblUserBranchAccess uba
-      INNER JOIN dbo.TblBranch b ON b.BranchID = uba.BranchID
+      FROM dbo.TblUserBranchAccess uba ${tx?'WITH(HOLDLOCK)':''}
+      INNER JOIN dbo.TblBranch b ${tx?'WITH(HOLDLOCK)':''} ON b.BranchID = uba.BranchID
       WHERE uba.UserID = @userId AND uba.BranchID = @branchId AND ${ACCESS_TENANT_SCOPE}
     `);
   if (!result.recordset[0]) return null;

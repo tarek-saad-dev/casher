@@ -257,6 +257,7 @@ export async function POST(req: NextRequest) {
         }
         const result = await createExpenseThroughTreasury(transaction, treasuryPorts, {
           locationId: owned.ownership.branchId,
+          expectedCurrent:{businessDayId:activeDay.ID,businessDate:invDate,shiftInstanceId:shiftMoveID},
           amount,
           categoryId: body.expINID,
           paymentMethodId: body.paymentMethodId,
@@ -329,7 +330,7 @@ export async function POST(req: NextRequest) {
                 throw Object.assign(new Error('صلاحية الموظف أو الفرع غير متاحة.'),{statusCode:409});
             },
             verifyOperationalContext:async(tx)=>{
-              const ctx=await treasuryPorts.calendar.resolveFinancialWriteContext(tx,treasuryPorts.actor,{locationId:gated.branch.branchId});
+              const ctx=await treasuryPorts.calendar.resolveFinancialWriteContext(tx,treasuryPorts.actor,{locationId:gated.branch.branchId,expectedCurrent:{businessDayId:activeDay.ID,businessDate:invDate,shiftInstanceId:shiftMoveID}});
               if(ctx.scope!=='SHIFT'||ctx.shiftInstanceId!==shiftMoveID||ctx.businessDayId!==activeDay.ID||ctx.businessDate!==invDate)
                 throw Object.assign(new Error('تغيرت ملكية اليوم أو الوردية قبل تسجيل المصروف.'),{statusCode:409});
             },

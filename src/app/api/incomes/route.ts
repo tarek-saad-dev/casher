@@ -439,6 +439,7 @@ export async function POST(req: NextRequest) {
 
       const result = await createIncomeThroughTreasury(transaction, treasuryPorts, {
         locationId: branchId,
+        expectedCurrent:{businessDayId:owned.ownership.businessDayId!,businessDate:invDate,shiftInstanceId:owned.ownership.shiftMoveId!},
         amount: amountNum,
         categoryId: Number(expInId),
         paymentMethodId: Number(paymentMethodId),
