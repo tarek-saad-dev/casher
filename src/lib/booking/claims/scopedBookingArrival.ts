@@ -41,7 +41,7 @@ export async function arriveScopedBookingInTx(tx:Transaction,input:{bookingId:nu
      q.DurationMinutes!==canonical.durationMinutes||!q.TicketCode||!Number.isFinite(new Date(q.EstimatedStartTime).getTime()))throw deny();
    return {...response,created:false,queueTicketId:q.QueueTicketID,ticketCode:q.TicketCode,estimatedStartTime:new Date(q.EstimatedStartTime).toISOString()};
  }
- if(row.QueueTicketID!==null||!['confirmed','arrived','queued'].includes(row.Status))throw deny();
+ if(row.QueueTicketID!==null||!['pending','confirmed','rescheduled','arrived','queued'].includes(row.Status))throw deny();
  const dependency=await tx.request().input('id',sql.Int,input.bookingId).query<{Blocked:number}>(`
  SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.TblBookingCashierHandoff WITH(HOLDLOCK) WHERE BookingID=@id AND Status IN(N'pending',N'loaded',N'charged'))
  OR EXISTS(SELECT 1 FROM dbo.TblBookingAddonTransferRequest WITH(HOLDLOCK) WHERE BookingID=@id AND Status IN(N'pending',N'assigned')) THEN 1 ELSE 0 END Blocked`);

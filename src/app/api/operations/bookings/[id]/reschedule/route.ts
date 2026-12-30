@@ -35,6 +35,18 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       );
     }
 
+    const {admitScopedOperationsMove}=await import('@/lib/booking/claims/scopedOperationsMoveAdmission');
+    const scoped=await admitScopedOperationsMove({id,bookingId,session,newStartAt,operationalDate,targetEmpId});
+    if(scoped.kind==='denied')return NextResponse.json({ok:false,code:'NOT_FOUND'},{status:404});
+    if(scoped.kind==='invalid')return NextResponse.json({ok:false,code:'INVALID_REQUEST'},{status:409});
+    if(scoped.kind==='scoped'){
+      try{
+        const actor=await buildStaffActorContext(scoped.userId,scoped.tenantId),schedulingPortHooks=await buildSchedulingPortHooksForActor(actor);
+        const result=await rescheduleOpsBooking({bookingId,newStartAt:scoped.newStartAt,operationalDate:scoped.operationalDate,source:'operations_staff_reschedule',userId:scoped.userId,targetEmpId:scoped.targetEmpId,targetBranchId:scoped.branchId,
+          scopedAffectedActor:{tenantId:scoped.tenantId,branchId:scoped.branchId,userId:scoped.userId},schedulingPortHooks});
+        return NextResponse.json({ok:true,...result});
+      }catch{return NextResponse.json({ok:false,code:'SCOPED_STAFF_MOVE_UNPROVEN',message:'تعذر إثبات الموعد أو صلاحية النقل'},{status:409});}
+    }
     const moveInput = {
       bookingId,
       newStartAt,

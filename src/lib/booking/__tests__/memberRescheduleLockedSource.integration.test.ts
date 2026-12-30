@@ -1716,7 +1716,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       try{
         await arrivalSeed.request().input('from',mssql.VarChar(5),from).input('to',mssql.VarChar(5),to).query("UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime=@from,EndTime=@to WHERE EmpID=9 AND BranchID=1");
         await putScopedBooking(arrivalSeed,9071,{...strictInterval,businessDate:currentDay,startAt:currentStart,endAt:currentEnd});await putScopedBooking(arrivalSeed,9072,{...strictInterval,businessDate:currentDay,startAt:currentStart,endAt:currentEnd});
-        await arrivalSeed.request().input('day',mssql.Date,currentDay).input('calendar',mssql.Date,calendar).input('offset',mssql.Int,offset).input('st',mssql.VarChar(5),hm(currentStart)).input('end',mssql.VarChar(5),hm(currentEnd)).query("UPDATE dbo.Bookings SET Status=N'pending',BookingDate=@calendar,PublicWorkDate=@day,PublicDayOffset=@offset,StartTime=@st,EndTime=@end,Source=N'phone' WHERE BookingID=9071;UPDATE dbo.Bookings SET Status=N'arrived',BookingDate=@calendar,PublicWorkDate=@day,PublicDayOffset=@offset,StartTime=@st,EndTime=@end,Source=N'phone' WHERE BookingID=9072;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9071,77,9,1,200,30)");
+        await arrivalSeed.request().input('day',mssql.Date,currentDay).input('calendar',mssql.Date,calendar).input('offset',mssql.Int,offset).input('st',mssql.VarChar(5),hm(currentStart)).input('end',mssql.VarChar(5),hm(currentEnd)).query("UPDATE dbo.Bookings SET Status=N'pending',BookingDate=@calendar,PublicWorkDate=@day,PublicDayOffset=@offset,StartTime=@st,EndTime=@end,Source=N'phone' WHERE BookingID=9071;UPDATE dbo.Bookings SET Status=N'cancelled',BookingDate=@calendar,PublicWorkDate=@day,PublicDayOffset=@offset,StartTime=@st,EndTime=@end,Source=N'phone' WHERE BookingID=9072;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9071,77,9,1,200,30)");
         await txClaimBookingInterval(bindBookingSlotClaimTx(arrivalSeed),{empId:9,branchId:1,bookingId:9071,startAt:currentStart,endAt:currentEnd});await arrivalSeed.commit();
       }catch(err){await arrivalSeed.rollback();throw err;}
       const detailPath='/api/bookings/9071';
@@ -1725,7 +1725,9 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       const received=await arrival.POST(req('/api/operations/bookings/9071/arrive','POST',{priority:1}),context(9071));expect(received.status,JSON.stringify(await received.clone().json())).toBe(201);const ticket=(await received.json()).queueTicketId;
       const replay=await arrival.POST(req('/api/operations/bookings/9071/arrive','POST',{priority:1}),context(9071));expect(replay.status).toBe(200);expect((await replay.json()).queueTicketId).toBe(ticket);
       const patch=(id:number,action:string)=>detail.PATCH(req('/api/bookings/'+id,'PATCH',{action}),context(id));
+      await pool!.request().query("UPDATE dbo.Bookings SET Status=N'arrived' WHERE BookingID=9072");
       expect((await patch(9072,'start_service')).status).toBe(409);
+      await pool!.request().query('DELETE dbo.Bookings WHERE BookingID=9072');
       const started=await patch(9071,'start_service');expect(started.status,JSON.stringify(await started.clone().json())).toBe(200);
       expect((await patch(9071,'start_service')).status).toBe(200);
       const completed=await patch(9071,'complete');expect(completed.status,JSON.stringify(await completed.clone().json())).toBe(200);expect((await patch(9071,'complete')).status).toBe(200);
