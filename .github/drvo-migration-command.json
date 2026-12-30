@@ -1,12 +1,12 @@
 {
-  "action": "PLAN",
+  "action": "APPLY",
   "requested_by": "tarek-saad-dev",
   "pr_number": 982,
   "target_sha": "c79fc3e2fb0628770e7434935ad562a59748ca91",
-  "manifest_digest": "",
+  "manifest_digest": "7d597b8265610ef8552b9fcb23be93da8ebb0496dc12bb96b2244e1f8f761991",
   "migrations": [
     "queue-ticket-duration"
   ],
   "backup_reference": "",
-  "approval": ""
+  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
 }
