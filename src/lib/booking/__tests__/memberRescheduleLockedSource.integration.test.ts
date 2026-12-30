@@ -1386,4 +1386,54 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }finally{scopedReleaseFixture.enabled=saved;}
   });
 
+  it('legacy staff create bridge admits only exact confirmed single-employee terms and stable request key, never guesses a midnight date or client',async()=>{
+    const {parseScopedLegacyStaffCreate,lockScopedExistingClientInTx}=await import('../claims/scopedStaffBookingCreate');
+    const valid={clientId:7,empId:9,bookingDate:'2027-01-20',startTime:'14:00',status:'confirmed',source:'phone',services:[{proId:77,qty:1,empId:9}]};
+    expect(parseScopedLegacyStaffCreate(valid,'stable-request-key')).toMatchObject({clientId:7,empId:9,date:'2027-01-20',time:'14:00',dayOffset:0,serviceIds:[77],requestKey:'stable-request-key'});
+    for(const bad of [{...valid,clientId:null},{...valid,empId:null},{...valid,status:'pending'},{...valid,startTime:'01:00'},{...valid,services:[{proId:77,qty:2}]},{...valid,services:[{proId:77,empId:29}]},{...valid,services:[{proId:77,price:1}]}])expect(parseScopedLegacyStaffCreate(bad,'stable-request-key')).toBeNull();
+    expect(parseScopedLegacyStaffCreate(valid,null)).toBeNull();
+    await inTransaction(async tx=>{
+      const src=(await tx.request().query('SELECT Name,Mobile FROM dbo.TblClient WHERE ClientID=7')).recordset[0];
+      expect(src).toBeTruthy();
+      const {normalizePublicBookingPhone}=await import('@/lib/publicBookingHelpers');
+      const args={clientId:7,tenantId:tenant,name:String(src.Name).trim(),phone:normalizePublicBookingPhone(src.Mobile??'')};
+      expect(await lockScopedExistingClientInTx(tx,args)).toBe(7);
+      await expect(lockScopedExistingClientInTx(tx,{...args,tenantId:foreign})).rejects.toThrow();
+      await expect(lockScopedExistingClientInTx(tx,{...args,name:'Different identity'})).rejects.toThrow();
+    });
+  });
+
+  it('scoped staff cancellation requires exact tenant record, source claims, and no unresolved linked dependencies',async()=>{
+    const {cancelScopedStaffBookingInTx}=await import('../claims/scopedStaffBookingCancel');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);const day=shiftBusinessDate(getCairoBusinessDate(),6),start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0})),end=new Date(start.getTime()+1800000);
+      await putScopedBooking(tx,9053,{...strictInterval,businessDate:day,startAt:start,endAt:end});
+      await tx.request().input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='15:00',EndTime='15:30',Source=N'website' WHERE BookingID=9053");
+      const claims=bindBookingSlotClaimTx(tx);await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9053,startAt:start,endAt:end});
+      const args={bookingId:9053,tenantId:tenant,branchId:1,userId:1,reason:'synthetic review'};
+      await expect(cancelScopedStaffBookingInTx(tx,{...args,tenantId:foreign},env)).rejects.toThrow();
+      await tx.request().query("INSERT dbo.TblBookingAddonTransferRequest(BookingID,RequestID,Status) VALUES(9053,9053,N'assigned')");
+      await expect(cancelScopedStaffBookingInTx(tx,args,env)).rejects.toThrow();
+      expect((await claims.listByBookingId(9053)).length).toBe(6);
+      await tx.request().query('DELETE dbo.TblBookingAddonTransferRequest WHERE RequestID=9053');
+      expect(await cancelScopedStaffBookingInTx(tx,args,env)).toMatchObject({handled:true,cancelled:true});
+      expect(await cancelScopedStaffBookingInTx(tx,args,env)).toMatchObject({handled:true,cancelled:false});
+      expect((await claims.listByBookingId(9053)).length).toBe(0);
+      const after=await tx.request().query("SELECT Status,CancelReason FROM dbo.Bookings WHERE BookingID=9053");expect(after.recordset[0]).toMatchObject({Status:'cancelled',CancelReason:'synthetic review'});
+    });
+  });
+
+  it('development booking time migration denies scoped mode before pool access',async()=>{
+    const auth=await import('@/lib/api-auth');const guard=vi.spyOn(auth,'requireDevelopmentAdmin').mockResolvedValue({ok:true} as Awaited<ReturnType<typeof auth.requireDevelopmentAdmin>>);
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    try{
+      const {POST}=await import('@/app/api/admin/bookings-migrate/route');
+      const response=await POST(new NextRequest('https://fixture.invalid/api/admin/bookings-migrate',{method:'POST',body:'{}'}));
+      expect(response.status).toBe(409);expect(await response.json()).toMatchObject({code:'SCOPED_BOOKING_MIGRATION_UNAVAILABLE'});
+    }finally{guard.mockRestore();if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
+  });
+
 });
