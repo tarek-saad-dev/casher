@@ -31,19 +31,31 @@ export async function mutateScopedQueueInTx(tx:Transaction,input:ScopedQueueMuta
     if(await resolveCutScopedClaimModeInTx(tx,{...binding,empId:input.transferEmpId!},env)!=='cut_enforce')throw deny();
   }else if(old===next)return {handled:true,newStatus:old};
   else if(!(transitions[old]??[]).includes(next))throw deny(); // cancellation uses canonical cancel core.
-  let linked:{bookingId:number;startAt:Date;endAt:Date;status:string;ownerKey:string|null}|null=null;
+  let linked:{bookingId:number;startAt:Date;endAt:Date;status:string;ownerKey:string|null;converted:boolean}|null=null;
   if(row.BookingID!==null){
     if(['skipped','no_show','waiting'].includes(next))throw deny();
-    const b=await tx.request().input('id',sql.Int,row.BookingID).query<{BranchID:number;AssignedEmpID:number;ClientID:number;Status:string;ConvertedInvID:number|null;ConvertedInvType:string|null;AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;TenantId:string}>(`
-      SELECT b.BranchID,b.AssignedEmpID,b.ClientID,b.Status,b.ConvertedInvID,b.ConvertedInvType,b.AbsoluteStartUtc,b.AbsoluteEndUtc,c.TenantId
+    const b=await tx.request().input('id',sql.Int,row.BookingID).query<{BranchID:number;AssignedEmpID:number;ClientID:number;Status:string;ConvertedInvID:number|null;ConvertedInvType:string|null;QueueTicketID:number|null;AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;TenantId:string}>(`
+      SELECT b.BranchID,b.AssignedEmpID,b.ClientID,b.Status,b.ConvertedInvID,b.ConvertedInvType,b.QueueTicketID,b.AbsoluteStartUtc,b.AbsoluteEndUtc,c.TenantId
       FROM dbo.Bookings b WITH(UPDLOCK,HOLDLOCK) JOIN dbo.TblClient c WITH(HOLDLOCK) ON c.ClientID=b.ClientID WHERE b.BookingID=@id`);
     const x=b.recordset[0];if(b.recordset.length!==1||!x||x.BranchID!==row.BranchID||x.AssignedEmpID!==row.EmpID||x.ClientID!==row.ClientID||
-      x.ConvertedInvID!==null||x.ConvertedInvType!==null||!x.AbsoluteStartUtc||!x.AbsoluteEndUtc||
-      !['confirmed','pending','rescheduled','arrived','queued','in_service'].includes(String(x.Status).toLowerCase()))throw deny();
+      (x.QueueTicketID!==null&&x.QueueTicketID!==input.ticketId)||!x.AbsoluteStartUtc||!x.AbsoluteEndUtc)throw deny();
     if(await resolveCutScopedClaimModeInTx(tx,{...binding,tenantId:x.TenantId},env)!=='cut_enforce')throw deny();
     const startAt=new Date(x.AbsoluteStartUtc),endAt=new Date(x.AbsoluteEndUtc);
-    const ownerKey=await assertExactScopedBookingClaimsInTx(tx,{...binding,bookingId:row.BookingID,startAt,endAt});
-    linked={bookingId:row.BookingID,startAt,endAt,status:x.Status,ownerKey};
+    const converted=x.ConvertedInvID!==null||x.ConvertedInvType!==null;
+    let ownerKey:string|null=null;
+    if(converted){
+      // A cashier can post before actual service ends; queue remains authoritative until done.
+      if(next!=='done'||old!=='in_service'||x.Status!=='completed'||x.QueueTicketID!==input.ticketId||
+        x.ConvertedInvID===null||x.ConvertedInvType===null)throw deny();
+      const invoice=await tx.request().input('inv',sql.Int,x.ConvertedInvID).input('type',sql.NVarChar(20),x.ConvertedInvType)
+        .query<{BranchID:number;ClientID:number}>(`SELECT BranchID,ClientID FROM dbo.TblinvServHead WITH(UPDLOCK,HOLDLOCK) WHERE invID=@inv AND invType=@type`);
+      if(invoice.recordset.length!==1||invoice.recordset[0].BranchID!==row.BranchID||invoice.recordset[0].ClientID!==row.ClientID||
+        (await bindBookingSlotClaimTx(tx).listByBookingId(row.BookingID)).length!==0)throw deny();
+    }else{
+      if(!['confirmed','pending','rescheduled','arrived','queued','in_service'].includes(String(x.Status).toLowerCase()))throw deny();
+      ownerKey=await assertExactScopedBookingClaimsInTx(tx,{...binding,bookingId:row.BookingID,startAt,endAt});
+    }
+    linked={bookingId:row.BookingID,startAt,endAt,status:x.Status,ownerKey,converted};
   }
   const start=next==='in_service'?new Date(row.Now):new Date(row.EstimatedStartTime);
   if(next==='done'){
@@ -75,7 +87,7 @@ export async function mutateScopedQueueInTx(tx:Transaction,input:ScopedQueueMuta
     .query(`INSERT dbo.QueueTicketHistory(QueueTicketID,OldStatus,NewStatus,ActionType,[${actorCol}],Notes) VALUES(@id,@old,@next,@action,@user,@notes);
       IF @old<>@next AND OBJECT_ID(N'dbo.QueueTicketStatusHistory',N'U') IS NOT NULL
       INSERT dbo.QueueTicketStatusHistory(QueueTicketID,OldStatus,NewStatus,ChangedByUserID,Source,Notes) VALUES(@id,@old,@next,@user,N'operator',@notes);`);
-  if(linked&&(next==='in_service'||next==='done')){
+  if(linked&&!linked.converted&&(next==='in_service'||next==='done')){
     const upd=await tx.request().input('id',sql.Int,linked.bookingId).input('old',sql.NVarChar(30),linked.status).input('next',sql.NVarChar(30),next==='done'?'completed':'in_service')
       .query('UPDATE dbo.Bookings SET Status=@next,UpdatedAt=GETDATE() WHERE BookingID=@id AND Status=@old AND ConvertedInvID IS NULL AND ConvertedInvType IS NULL; SELECT @@ROWCOUNT n;');
     if(Number(upd.recordset[0]?.n)!==1)throw deny();
