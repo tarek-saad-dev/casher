@@ -9,6 +9,11 @@ name: CUT PASS Switch
 #                   the CUT PASS design doc through the admin APIs as a real admin (no direct table writes):
 #                   one catalog service per card (no duration, so not bookable online), the card, ACTIVE.
 #                   Nothing sells or gets used while CUT_PASS_ENABLED is off.
+#   monthly-plan  : read only. The five monthly cards (owner's table, 2026-12-30) with list value, price and
+#                   saving, and the old cards that monthly-apply stops selling.
+#   monthly-apply : owner's ask 2026-12-30 05:02Z ("اعتمد ان دول يبقو الكروت"). Adds the five monthly cards
+#                   through the admin APIs (service, card, ACTIVE), then pauses the three starter cards and
+#                   removes their catalog services. Cards customers already bought keep working.
 on:
   workflow_dispatch:
     inputs:
@@ -21,10 +26,12 @@ on:
           - report
           - starter-plan
           - starter-apply
+          - monthly-plan
+          - monthly-apply
           - 'on'
           - 'off'
       run_as_user_id:
-        description: 'starter-apply: admin UserID the cards are saved as'
+        description: 'starter-apply / monthly-apply: admin UserID the cards are saved as'
         required: false
         default: ''
       starter_ids:
@@ -137,6 +144,40 @@ jobs:
               --towel="$towel" --mask="$mask" --cat="$cat" --prices="$PRICES"
           else
             npx tsx scripts/cut-pass/starter-cards-admin.ts --mode=plan
+          fi
+          REMOTE
+
+      - name: Monthly cards
+        if: inputs.action == 'monthly-plan' || inputs.action == 'monthly-apply'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          ACTION: ${{ inputs.action }}
+          RUN_AS: ${{ inputs.run_as_user_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" == "monthly-apply" ]]; then
+            [[ "$RUN_AS" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "invalid run_as_user_id" >&2; exit 1; }
+          else
+            RUN_AS=""
+          fi
+          remote_dir="/home/casher/migration-runs/cut-pass-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' ACTION='$ACTION' RUN_AS='$RUN_AS' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .cut-pass-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          if [[ "$ACTION" == "monthly-apply" ]]; then
+            npx tsx scripts/cut-pass/monthly-cards-admin.ts --mode=apply --run-as="$RUN_AS"
+          else
+            npx tsx scripts/cut-pass/monthly-cards-admin.ts --mode=plan
           fi
           REMOTE
 

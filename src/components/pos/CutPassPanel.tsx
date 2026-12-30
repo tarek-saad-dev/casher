@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Ticket } from 'lucide-react';
 import type { ChosenPassUnit } from '@/lib/cut-pass/posLines';
+import { cutPassTheme } from '@/lib/cut-pass/cardTheme';
 
 type Unit = { unitId: number; proId: number; name: string; isBonus: boolean };
 type Pass = { clientPassId: number; nameAr: string; expiresAt: string; units: Unit[]; usedCount: number; totalCount: number };
@@ -47,7 +48,7 @@ export default function CutPassPanel(props: {
     <div className="mt-2 space-y-2 rounded-lg border border-primary/30 bg-primary/10 p-3" data-testid="cut-pass-panel">
       {requests.map((r) => (
         <div key={r.requestId} className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground" data-testid="cut-pass-request">
-          <span className="flex items-center gap-1 font-bold"><Ticket className="h-4 w-4" aria-hidden />طالب {r.nameAr} من CUT CLUB · {r.price} جنيه</span>
+          <span className="flex items-center gap-1 font-bold"><Ticket className="h-4 w-4" aria-hidden style={{ color: cutPassTheme(r.nameAr).accent }} />طالب {r.nameAr} من CUT CLUB · {r.price} جنيه</span>
           {onAddCard && (
             <button type="button" onClick={() => onAddCard({ saleProId: r.saleProId, nameAr: r.nameAr })}
               className="min-h-11 rounded-md border border-primary/40 bg-background px-3 py-2 text-sm font-medium text-foreground hover:bg-primary/15">
@@ -67,9 +68,9 @@ export default function CutPassPanel(props: {
         }
         const countOf = (u: Unit) => p.units.filter((x) => x.proId === u.proId && x.isBonus === u.isBonus && !chosenIds.has(x.unitId)).length;
         return (
-          <div key={p.clientPassId} className="space-y-2">
+          <div key={p.clientPassId} className="space-y-2 border-s-4 ps-2" style={{ borderColor: cutPassTheme(p.nameAr).accent }} data-theme={cutPassTheme(p.nameAr).key}>
             <div className="flex items-center justify-between gap-2 text-sm text-foreground">
-              <span className="flex items-center gap-1 font-bold"><Ticket className="h-4 w-4" aria-hidden />{p.nameAr}</span>
+              <span className="flex items-center gap-1 font-bold"><Ticket className="h-4 w-4" aria-hidden style={{ color: cutPassTheme(p.nameAr).accent }} />{p.nameAr}</span>
               <span className="text-xs text-muted-foreground">فاضل {left} من {p.totalCount} · لحد {fmtDate(p.expiresAt)}</span>
             </div>
             <div className="flex flex-wrap gap-2">
