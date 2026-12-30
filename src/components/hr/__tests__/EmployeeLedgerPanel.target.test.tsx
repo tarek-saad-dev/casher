@@ -217,7 +217,8 @@ describe('EmployeeLedgerPanel target separation', () => {
     productEnabled=true;
     render(<EmployeeLedgerPanel />);
     expect(await screen.findByRole('columnheader',{name:'تارجت منتجات'})).toBeInTheDocument();
-    expect(screen.getByText(/بعد تارجت المنتجات:/)).toBeInTheDocument();
+    expect(screen.queryByText(/بعد تارجت المنتجات:/)).not.toBeInTheDocument();
+    expect(screen.getByText(/بيتضاف لرصيد الموظف أوتوماتيك/)).toBeInTheDocument();
     expect(screen.getAllByText('تارجت').length).toBeGreaterThanOrEqual(2);
   });
 

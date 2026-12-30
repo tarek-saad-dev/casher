@@ -340,8 +340,12 @@ const LEDGER_BUCKET_SELECT = `
   ISNULL(SUM(CASE
     WHEN l.ID IS NOT NULL
      AND l.EntryDirection = N'credit'
-     AND l.EntryReason IN (N'target', N'commission', N'bonus')
-    THEN l.Amount ELSE 0 END), 0) AS TargetCredits,
+     AND l.EntryReason IN (N'target', N'commission', N'bonus', N'product_target')
+    THEN l.Amount
+    WHEN l.ID IS NOT NULL
+     AND l.EntryDirection = N'debit'
+     AND l.EntryReason = N'product_target_reversal'
+    THEN -l.Amount ELSE 0 END), 0) AS TargetCredits,
   ISNULL(SUM(CASE WHEN l.EntryDirection = N'credit' AND l.EntryReason = N'target' THEN l.Amount ELSE 0 END),0) AS ExactTargetCredits,
   ISNULL(SUM(CASE WHEN l.EntryDirection = N'debit' AND l.EntryReason = N'deduction' THEN l.Amount ELSE 0 END),0) AS ActualDeductionDebits,
   ISNULL(SUM(CASE

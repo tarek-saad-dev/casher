@@ -14,7 +14,8 @@ vi.mock('@/lib/db',()=>({sql:{
 }}));
 vi.mock('@/apps/treasury/internal/idempotencyStore',()=>({findRegistryByKey:vi.fn(async()=>h.prior?{CashMoveId:42}:null)}));
 vi.mock('@/lib/services/productTargetWithdrawalPurpose',()=>({authorizeEmployeeWithdrawalPurpose:vi.fn()}));
-vi.mock('@/lib/services/productPayoutCashMutationGuard',()=>({assertNoUntypedProductWithdrawal:vi.fn()}));
+const untyped=vi.hoisted(()=>vi.fn());
+vi.mock('@/lib/services/productPayoutCashMutationGuard',()=>({assertNoUntypedProductWithdrawal:untyped}));
 const tx={} as Transaction;
 const ports={tenantId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',actor:{actorId:'1'},calendar:{resolveFinancialWriteContext:async()=>({scope:'SHIFT',shiftInstanceId:1,businessDayId:2,businessDate:'2026-12-26'})},moneyMovement:{post:h.post}} as unknown as TreasuryWritePorts;
 const input={locationId:1,categoryId:8,paymentMethodId:1,amount:10,idempotencyKey:'x'};
@@ -42,5 +43,10 @@ describe('employee expense policy in the treasury creation path',()=>{
     expect(await createExpenseThroughTreasury(tx,ports,input)).toEqual({cashMoveId:42,idempotentReplay:true});
     expect(h.post).toHaveBeenCalledTimes(1);
     expect(h.lookup.mock.calls.some(([q])=>q.includes('TblEmpExpensePolicy'))).toBe(false);
+  });
+  it('records an advance for an employee with product target without any purpose check (one balance)',async()=>{
+    untyped.mockRejectedValue(Object.assign(new Error('يلزم تحديد الغرض'),{statusCode:409}));
+    expect(await createExpenseThroughTreasury(tx,ports,{...input,amount:150})).toEqual({cashMoveId:42,idempotentReplay:false});
+    expect(untyped).not.toHaveBeenCalled();
   });
 });

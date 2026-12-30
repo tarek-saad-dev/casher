@@ -1,7 +1,6 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
 import { authorizeEmployeeWithdrawalPurpose,type EmployeeWithdrawalPurpose } from '@/lib/services/productTargetWithdrawalPurpose';
-import { assertNoUntypedProductWithdrawal } from '@/lib/services/productPayoutCashMutationGuard';
 import { sql } from '@/lib/db';
 import { assertEmployeeExpenseCategoryAllowed } from '@/lib/hr/employeeExpensePolicy';
 import type { TreasuryWritePorts } from '@/lib/treasuryComposition';
@@ -102,7 +101,8 @@ export async function createExpenseThroughTreasury(
     idempotencyKey: input.idempotencyKey,
   });
 
-  if (!prior&&!input.employeePurpose) await assertNoUntypedProductWithdrawal(tx,ports.tenantId,cashMoveId);
+  // Product target is part of the employee's one balance (owner 2026-12-30):
+  // an advance is deducted from that balance with no purpose choice.
   return {
     cashMoveId,
     idempotentReplay: prior != null && prior.CashMoveId === cashMoveId,
