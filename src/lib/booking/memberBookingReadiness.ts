@@ -216,13 +216,17 @@ export async function readMemberRescheduleSchemaFacts(){
 /** Signed-manager route only; generic BFF routes cannot request this projection. */
 export async function readManagerScopedClaimsReconciliation(actor:import('./claims/managerScopedClaimsReconciliation').ManagerReconciliationActor):Promise<import('./claims/managerScopedClaimsReconciliation').ManagerReconciliationResult>{
   const {validReconciliationActor,emptyScopedManagerReport,readManagerReconciliationFromProvenPool}=await import('./claims/managerScopedClaimsReconciliation');
-  const unavailable=()=>({denied:false as const,report:emptyScopedManagerReport()});
-  let tenant:string;try{tenant=cutClubTenant();}catch{return unavailable();}
+  const unavailable=(reason:import('./claims/scopedClaimsReconciliation').ReconciliationReason='READ_UNAVAILABLE')=>({denied:false as const,report:emptyScopedManagerReport(reason)});
+  let tenant:string;try{tenant=cutClubTenant();}catch{return unavailable('CUT_SCOPE_UNPROVEN');}
   if(!validReconciliationActor(actor,tenant))return {denied:true};
   const result:{value:import('./claims/managerScopedClaimsReconciliation').ManagerReconciliationResult}={value:unavailable()};
   const r=await readMemberBookingReadinessInternal(true,undefined,async (db,scope,expectedDb,expectedLogin)=>{
     result.value=await readManagerReconciliationFromProvenPool(db,actor,scope,expectedDb,expectedLogin);
   });
-  if(!r.localTarget||!r.localSqlServer||!r.databaseIdentityMatches||!r.principalIdentityMatches||!r.cutCanonicalPairVerified||!r.bookingEntitled||!r.rescheduleSchemaReady)return unavailable();
+  if(!r.localTarget||!r.localSqlServer||!r.databaseIdentityMatches||!r.principalIdentityMatches)return unavailable('LOCAL_IDENTITY_UNPROVEN');
+  if(!r.metadataVisible)return unavailable('INSTALLED_SCHEMA_UNPROVEN');
+  if(!r.cutAuthConfigured||!r.cutCanonicalPairVerified)return unavailable('CUT_SCOPE_UNPROVEN');
+  if(!r.bookingEntitled||!r.memberSessionSchemaReady)return unavailable('ENTITLEMENT_OR_MEMBER_SCHEMA_UNPROVEN');
+  if(!r.rescheduleSchemaReady)return unavailable('INSTALLED_SCHEMA_UNPROVEN');
   return result.value;
 }

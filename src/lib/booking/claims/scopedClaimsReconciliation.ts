@@ -11,7 +11,15 @@ const eq=(a:unknown,b:string)=>typeof a==='string'&&a.toLowerCase()===b;
 const ms=(v:unknown)=>v instanceof Date?v.getTime():NaN;
 const positive=(n:unknown)=>Number.isSafeInteger(n)&&Number(n)>0;
 type Counters={activeBookings:number;bookingClaimMismatches:number;activeHolds:number;holdClaimMismatches:number;expiredActiveHolds:number;orphanClaims:number;activeQueues:number;queueTimingMismatches:number;assignedAddons:number;addonTimingMismatches:number;conflictingIntervals:number};
-type Report=Counters&{scopeVerified:boolean;complete:boolean;ready:boolean};
+export const RECONCILIATION_REASONS=['NONE','LOCAL_IDENTITY_UNPROVEN','CUT_SCOPE_UNPROVEN','ENTITLEMENT_OR_MEMBER_SCHEMA_UNPROVEN','INSTALLED_SCHEMA_UNPROVEN','TRANSACTION_UNPROVEN','LOCK_OR_TIMEOUT','BUDGET_EXCEEDED','ROW_LIMIT','SOURCE_SCOPE_UNPROVEN','SOURCE_BINDING_UNPROVEN','CLAIM_BINDING_UNPROVEN','READ_UNAVAILABLE'] as const;
+export type ReconciliationReason=typeof RECONCILIATION_REASONS[number];
+export function reconciliationFailureReason(error:unknown,deadline:number):ReconciliationReason{
+ if(Date.now()>deadline)return 'BUDGET_EXCEEDED';
+ const e=error as {number?:unknown;code?:unknown;originalError?:{info?:{number?:unknown}}}|null;
+ if(e?.number===1222||e?.originalError?.info?.number===1222||e?.code==='ETIMEOUT')return 'LOCK_OR_TIMEOUT';
+ return 'READ_UNAVAILABLE';
+}
+type Report=Counters&{scopeVerified:boolean;complete:boolean;ready:boolean;incompleteReason:ReconciliationReason};
 type Claim={EmpID:number;BranchID:number;AbsoluteSlotStartUtc:Date;ClaimType:string;HoldToken:string|null;BookingID:number|null;OwnerKey:string|null;ExpiresAtUtc:Date|null;EmpTenant:string;EmpActive:boolean;BBranch:number|null;BEmp:number|null;BClientTenant:string|null;HBranch:number|null;HEmp:number|null;HSession:string|null;HExpires:Date|null};
 type Interval={emp:number;start:number;end:number;kind:'booking'|'hold'|'queue'|'addon';bookingId:number|null};
 const fresh=():Counters=>({activeBookings:0,bookingClaimMismatches:0,activeHolds:0,holdClaimMismatches:0,expiredActiveHolds:0,orphanClaims:0,activeQueues:0,queueTimingMismatches:0,assignedAddons:0,addonTimingMismatches:0,conflictingIntervals:0});
@@ -32,15 +40,15 @@ function exactSlots(rows:Claim[],emp:number,branch:number,start:number,end:numbe
  */
 export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId:string,deadline=Date.now()+5000):Promise<Report>{
  const counters=fresh();let scopeVerified=false;
- const incomplete=()=>({...fresh(),scopeVerified,complete:false,ready:false});
+ const incomplete=(incompleteReason:ReconciliationReason)=>({...fresh(),scopeVerified,complete:false,ready:false,incompleteReason});
  const tenant=tenantId.toLowerCase();
- if(!uuid.test(tenant)||!eq(process.env.CUT_CLUB_AUTH_TENANT_ID??'',tenant))return incomplete();
+ if(!uuid.test(tenant)||!eq(process.env.CUT_CLUB_AUTH_TENANT_ID??'',tenant))return incomplete('CUT_SCOPE_UNPROVEN');
  try{
   const state=await tx.request().query<{Depth:number;State:number;Isolation:number;Now:Date}>(`SELECT @@TRANCOUNT Depth,XACT_STATE() State,transaction_isolation_level Isolation,SYSUTCDATETIME() [Now] FROM sys.dm_exec_sessions WHERE session_id=@@SPID`);
-  const s=state.recordset[0];if(state.recordset.length!==1||!s||s.Depth<1||s.State!==1||s.Isolation!==4||!Number.isFinite(ms(s.Now)))return incomplete();
+  const s=state.recordset[0];if(state.recordset.length!==1||!s||s.Depth<1||s.State!==1||s.Isolation!==4||!Number.isFinite(ms(s.Now)))return incomplete('TRANSACTION_UNPROVEN');
   const now=ms(s.Now);
   const pair=await tx.request().query<{BranchID:number;BranchCode:string;TenantId:string}>(`SELECT b.BranchID,b.BranchCode,l.TenantId FROM dbo.TblBranch b WITH(HOLDLOCK) JOIN dbo.Location l WITH(HOLDLOCK) ON l.LegacyBranchId=b.BranchID AND l.Status=N'active' WHERE b.BranchID IN(1,3) AND b.IsActive=1 ORDER BY b.BranchID`);
-  const rows=pair.recordset;if(rows.length!==2||rows[0].BranchID!==1||rows[0].BranchCode.toUpperCase()!=='GLEEM'||rows[1].BranchID!==3||rows[1].BranchCode.toUpperCase()!=='CAMP_CAESAR'||rows.some(row=>!eq(row.TenantId,tenant)))return incomplete();
+  const rows=pair.recordset;if(rows.length!==2||rows[0].BranchID!==1||rows[0].BranchCode.toUpperCase()!=='GLEEM'||rows[1].BranchID!==3||rows[1].BranchCode.toUpperCase()!=='CAMP_CAESAR'||rows.some(row=>!eq(row.TenantId,tenant)))return incomplete('CUT_SCOPE_UNPROVEN');
   scopeVerified=true;
   const request=()=>{if(Date.now()>deadline)throw Error('SCOPED_RECONCILIATION_BUDGET');return tx.request().input('tenant',sql.UniqueIdentifier,tenant);};
   type Booking=StoredArrivalInterval&{BookingID:number;BranchID:number;EmpID:number;EmpTenant:string;EmpActive:boolean;ClientTenant:string;ConvertedInvID:number|null;ConvertedInvType:string|null};
@@ -71,10 +79,10 @@ export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId
     LEFT JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=a.AssignedEmpID LEFT JOIN dbo.TblEmp oe WITH(HOLDLOCK) ON oe.EmpID=a.OriginalEmpID LEFT JOIN dbo.TblClient bc WITH(HOLDLOCK) ON bc.ClientID=b.ClientID LEFT JOIN dbo.BookingServices bs WITH(HOLDLOCK) ON bs.BookingServiceID=a.BookingServiceID
     WHERE a.Status=N'assigned' AND (a.EndAtUtc>SYSUTCDATETIME() OR a.EndAtUtc IS NULL) AND (b.Status IS NULL OR b.Status NOT IN(N'cancelled',N'no_show'))
        AND (a.BranchID IN(1,3) OR a.TenantId=CONVERT(nvarchar(100),@tenant) OR e.TenantId=@tenant OR b.BranchID IN(1,3)) ORDER BY a.RequestID`)).recordset;
-  if([bookings,holds,queues,addons].some(rows=>rows.length>ROW_CAP)||claims.length>CLAIM_CAP)return incomplete();
+  if([bookings,holds,queues,addons].some(rows=>rows.length>ROW_CAP)||claims.length>CLAIM_CAP)return incomplete('ROW_LIMIT');
   // Cross-scope structural neighbours are examined only to fail closed. Do not
   // include any outside-pair row counts in a two-branch manager projection.
-  if([bookings,holds,queues,addons,claims].some(rows=>rows.some(row=>![1,3].includes(row.BranchID))))return incomplete();
+  if([bookings,holds,queues,addons,claims].some(rows=>rows.some(row=>![1,3].includes(row.BranchID))))return incomplete('SOURCE_SCOPE_UNPROVEN');
   // Binding/tenant ownership is an admission gate, not a counter category.
   // Do not disclose even aggregate row counts for corrupt foreign/unknown links.
   const holdPrefix='t:'+tenant+':sc1_';
@@ -84,15 +92,15 @@ export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId
     holds.some(h=>!validBinding(h,tenant)||!holdOwner(h.HoldKey,h.SessionKey))||
     queues.some(q=>!validBinding(q,tenant)||(q.ClientID!==null&&!eq(q.ClientTenant,tenant))||(q.BookingID!==null&&(q.ClientID===null||q.BBranch!==q.BranchID||q.BEmp!==q.EmpID||q.BClient!==q.ClientID||q.BQueue!==q.QueueTicketID)))||
     addons.some(a=>!validBinding(a,tenant)||!eq(a.TenantId,tenant)||!eq(a.BClientTenant,tenant)||!eq(a.OriginalEmpTenant,tenant)||a.OriginalEmpActive!==true||
-      a.BBranch!==a.BranchID||a.BEmp!==a.OriginalEmpID||a.EmpID===a.OriginalEmpID||a.LineBookingId!==a.BookingID||a.LineEmpId!==a.EmpID||a.LineProId!==a.ProID))return incomplete();
+      a.BBranch!==a.BranchID||a.BEmp!==a.OriginalEmpID||a.EmpID===a.OriginalEmpID||a.LineBookingId!==a.BookingID||a.LineEmpId!==a.EmpID||a.LineProId!==a.ProID))return incomplete('SOURCE_BINDING_UNPROVEN');
   for(const c of claims){
-    if(!validBinding(c,tenant))return incomplete();
+    if(!validBinding(c,tenant))return incomplete('CLAIM_BINDING_UNPROVEN');
     if(c.ClaimType==='BOOKING'){
-      if(c.BookingID===null||c.HoldToken!==null||c.BBranch!==c.BranchID||c.BEmp!==c.EmpID||!eq(c.BClientTenant,tenant)||(c.OwnerKey!==null&&(typeof c.OwnerKey!=='string'||!/^[0-9a-f]{64}$/.test(c.OwnerKey))))return incomplete();
+      if(c.BookingID===null||c.HoldToken!==null||c.BBranch!==c.BranchID||c.BEmp!==c.EmpID||!eq(c.BClientTenant,tenant)||(c.OwnerKey!==null&&(typeof c.OwnerKey!=='string'||!/^[0-9a-f]{64}$/.test(c.OwnerKey))))return incomplete('CLAIM_BINDING_UNPROVEN');
     }else if(c.ClaimType==='HOLD'){
       const owner=holdOwner(c.HoldToken,c.HSession);
-      if(c.HoldToken===null||c.BookingID!==null||c.HBranch!==c.BranchID||c.HEmp!==c.EmpID||!owner||c.OwnerKey!==owner||!Number.isFinite(ms(c.HExpires))||ms(c.ExpiresAtUtc)!==ms(c.HExpires))return incomplete();
-    }else return incomplete();
+      if(c.HoldToken===null||c.BookingID!==null||c.HBranch!==c.BranchID||c.HEmp!==c.EmpID||!owner||c.OwnerKey!==owner||!Number.isFinite(ms(c.HExpires))||ms(c.ExpiresAtUtc)!==ms(c.HExpires))return incomplete('CLAIM_BINDING_UNPROVEN');
+    }else return incomplete('CLAIM_BINDING_UNPROVEN');
   }
   const bookingIds=new Set(bookings.map(b=>b.BookingID)),activeHoldTokens=new Set(holds.filter(h=>ms(h.ExpiresAt)>now).map(h=>h.HoldKey));
   const byBooking=new Map<number,Claim[]>(),byHold=new Map<string,Claim[]>();
@@ -141,8 +149,8 @@ export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId
    if(a.bookingId!==null&&a.bookingId===b.bookingId&&((a.kind==='booking'&&b.kind==='queue')||(a.kind==='queue'&&b.kind==='booking')))continue;
    counters.conflictingIntervals++;
   }
-  if(Date.now()>deadline)return incomplete();
+  if(Date.now()>deadline)return incomplete('BUDGET_EXCEEDED');
   const ready=counters.bookingClaimMismatches===0&&counters.holdClaimMismatches===0&&counters.expiredActiveHolds===0&&counters.orphanClaims===0&&counters.queueTimingMismatches===0&&counters.addonTimingMismatches===0&&counters.conflictingIntervals===0;
-  return {...counters,scopeVerified,complete:true,ready};
- }catch{return incomplete();} // fixed safe output; caller must end its read transaction.
+  return {...counters,scopeVerified,complete:true,ready,incompleteReason:'NONE'};
+ }catch(error){return incomplete(reconciliationFailureReason(error,deadline));} // fixed safe output only; caller ends read transaction.
 }

@@ -209,7 +209,8 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
    expect((await call()).status).toBe(403);expect(poolCalls).toBe(before);
    managerAuth.requireBranchReportAccess.mockResolvedValueOnce({userId:700,tenantId:tenant,branchId:1,canViewReports:false});
    expect((await call()).status).toBe(403);expect(poolCalls).toBe(before);
-   let result=await call();expect(result.status).toBe(200);expect(await result.json()).toMatchObject({scopeVerified:false,complete:false,structuralReady:false,activeBookings:0});
+   let result=await call();expect(result.status).toBe(200);expect(await result.json()).toMatchObject({incompleteReason:'INSTALLED_SCHEMA_UNPROVEN',scopeVerified:false,complete:false,structuralReady:false,activeBookings:0});
+   target='cloud';try{const calls=poolCalls;const wrongPool=await(await call()).json();expect(wrongPool).toMatchObject({incompleteReason:'LOCAL_IDENTITY_UNPROVEN',complete:false,activeBookings:0});expect(poolCalls).toBe(calls);}finally{target='local';}
    // Fixture-only replay of installed schema and exact two branch reporting grants.
    await pool!.request().query(`
      CREATE UNIQUE INDEX UX_RescheduleFixture_Claim ON dbo.TblBookingSlotClaim(EmpID,AbsoluteSlotStartUtc);
@@ -231,21 +232,37 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
       SELECT TOP(1) 9031,N'PRIVATE-FIXTURE-CODE',1,ClientID,9030,@day,'15:00','15:30',N'confirmed',@day,0,@start,@end FROM dbo.TblClient WHERE TenantId=@tenant ORDER BY ClientID
    `);
    result=await call();expect(result.status).toBe(200);const mismatch=await result.json();
-   expect(result.headers.get('Cache-Control')).toContain('no-store');expect(mismatch).toMatchObject({scopeVerified:true,complete:true,structuralReady:false,activeBookings:1,bookingClaimMismatches:1});
+   expect(result.headers.get('Cache-Control')).toContain('no-store');expect(mismatch).toMatchObject({incompleteReason:'NONE',scopeVerified:true,complete:true,structuralReady:false,activeBookings:1,bookingClaimMismatches:1});
    for(const secret of [tenant,member,'9030','9031','PRIVATE-FIXTURE-CODE','Private Fixture Employee','last132_agent','drvo_agent'])expect(JSON.stringify(mismatch)).not.toContain(secret);
    await pool!.request().input('start',mssql.DateTime2,start).query(`INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType,HoldToken,ExpiresAtUtc)
      SELECT 9031,9030,1,DATEADD(minute,v.n,@start),N'BOOKING',NULL,NULL FROM (VALUES(0),(5),(10),(15),(20),(25))v(n)`);
-   const clean=await(await call()).json();expect(clean).toMatchObject({scopeVerified:true,complete:true,structuralReady:true,activeBookings:1,bookingClaimMismatches:0});
+   const clean=await(await call()).json();expect(clean).toMatchObject({incompleteReason:'NONE',scopeVerified:true,complete:true,structuralReady:true,activeBookings:1,bookingClaimMismatches:0});
+   const lock=new mssql.Transaction(pool!);await lock.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+   try{
+    await lock.request().query("UPDATE dbo.Bookings SET Notes=N'PRIVATE-LOCK-FIXTURE' WHERE BookingID=9031");
+    const blocked=await(await call()).json();expect(blocked).toMatchObject({incompleteReason:'LOCK_OR_TIMEOUT',complete:false,structuralReady:false,activeBookings:0,orphanClaims:0});
+    expect(JSON.stringify(blocked)).not.toContain('PRIVATE-LOCK-FIXTURE');
+   }finally{await lock.rollback();}
+   await pool!.request().query("UPDATE dbo.TblBranch SET BranchCode=N'FIXTURE-WRONG' WHERE BranchID=3");
+   try{expect(await(await call()).json()).toMatchObject({incompleteReason:'CUT_SCOPE_UNPROVEN',complete:false,activeBookings:0});}
+   finally{await pool!.request().query("UPDATE dbo.TblBranch SET BranchCode=N'CAMP_CAESAR' WHERE BranchID=3");}
+   await pool!.request().query(`
+     WITH n AS(SELECT ROW_NUMBER() OVER(ORDER BY a.n,b.n,c.n) i FROM (VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9))a(n) CROSS JOIN (VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9))b(n) CROSS JOIN (VALUES(0),(1),(2))c(n))
+     INSERT dbo.Bookings(BookingID,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,Status,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc)
+     SELECT 20000+n.i,N'CAP-FIXTURE',b.BranchID,b.ClientID,b.AssignedEmpID,b.BookingDate,b.StartTime,b.EndTime,N'confirmed',b.PublicWorkDate,b.PublicDayOffset,b.AbsoluteStartUtc,b.AbsoluteEndUtc FROM n CROSS JOIN dbo.Bookings b WHERE b.BookingID=9031 AND n.i<=251`);
+   try{const capped=await(await call()).json();expect(capped).toMatchObject({incompleteReason:'ROW_LIMIT',complete:false,structuralReady:false,activeBookings:0,bookingClaimMismatches:0,orphanClaims:0});expect(JSON.stringify(capped)).not.toContain('CAP-FIXTURE');}
+   finally{await pool!.request().query("DELETE dbo.Bookings WHERE BookingID BETWEEN 20001 AND 20251");}
+
    const proof=await pool!.request().query("SELECT (SELECT COUNT(*) FROM dbo.Bookings WHERE BookingID=9031) bookings,(SELECT COUNT(*) FROM dbo.TblBookingSlotClaim WHERE BookingID=9031) claims,@@LOCK_TIMEOUT lockTimeout");
    expect(proof.recordset[0]).toMatchObject({bookings:1,claims:6,lockTimeout:-1});
    await pool!.request().query("UPDATE dbo.TblBookingSlotClaim SET BranchID=4 WHERE BookingID=9031");
-   const outside=await(await call()).json();expect(outside).toMatchObject({complete:false,structuralReady:false,activeBookings:0,bookingClaimMismatches:0,orphanClaims:0});
+   const outside=await(await call()).json();expect(outside).toMatchObject({incompleteReason:'SOURCE_SCOPE_UNPROVEN',complete:false,structuralReady:false,activeBookings:0,bookingClaimMismatches:0,orphanClaims:0});
    expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9031 AND BranchID=4")).recordset[0].n).toBe(6);
    await pool!.request().query("UPDATE dbo.TblBookingSlotClaim SET BranchID=1 WHERE BookingID=9031;INSERT dbo.TblEmp VALUES(9033,'513d433e-f36b-1410-8820-009ec495c7e2',N'Foreign fixture employee',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.Bookings(BookingID,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,Status,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc) SELECT 9032,N'FOREIGN-FIXTURE',1,ClientID,9033,BookingDate,StartTime,EndTime,N'confirmed',PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=9031");
-   const foreignInside=await(await call()).json();expect(foreignInside).toMatchObject({complete:false,structuralReady:false,activeBookings:0,bookingClaimMismatches:0,activeQueues:0,orphanClaims:0});
+   const foreignInside=await(await call()).json();expect(foreignInside).toMatchObject({incompleteReason:'SOURCE_BINDING_UNPROVEN',complete:false,structuralReady:false,activeBookings:0,bookingClaimMismatches:0,activeQueues:0,orphanClaims:0});
    expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.Bookings WHERE BookingID=9032 AND AssignedEmpID=9033")).recordset[0].n).toBe(1);
    await pool!.request().query("DELETE dbo.Bookings WHERE BookingID=9032;UPDATE dbo.TblBookingSlotClaim SET EmpID=9033 WHERE BookingID=9031");
-   const foreignClaim=await(await call()).json();expect(foreignClaim).toMatchObject({complete:false,structuralReady:false,activeBookings:0,orphanClaims:0});
+   const foreignClaim=await(await call()).json();expect(foreignClaim).toMatchObject({incompleteReason:'CLAIM_BINDING_UNPROVEN',complete:false,structuralReady:false,activeBookings:0,orphanClaims:0});
    expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9031 AND EmpID=9033")).recordset[0].n).toBe(6);
    managerAuth.requireAdmin.mockResolvedValueOnce({...actor,tenantId:'513d433e-f36b-1410-8820-009ec495c7e2'});
    const calls=poolCalls;expect((await call()).status).toBe(403);expect(poolCalls).toBe(calls);
