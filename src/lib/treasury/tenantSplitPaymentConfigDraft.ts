@@ -36,7 +36,7 @@ export function unpackTenantSplitPaymentConfigDraft(rows: readonly ConfigRow[]):
 }
 export async function readTenantSplitPaymentConfigDraft(executor: ConnectionPool | Transaction, verifiedTenantId: string): Promise<SplitPaymentConfig> {
   const tenantId=requireMasterDataTenantId(verifiedTenantId,'tenant split payment');
-  const result=await new sql.Request(executor)
+  const result=await executor.request()
     .input('tenantId',sql.UniqueIdentifier,tenantId)
     .input('clearingName',sql.NVarChar(200),CLEARING_METHOD_NAME)
     .input('expenseName',sql.NVarChar(200),SPLIT_EXPENSE_CAT_NAME)
