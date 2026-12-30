@@ -1,0 +1,29 @@
+name: Unified expense draft (isolated SQL)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/lib/reports/unifiedEmployeeExpense*'
+      - 'src/lib/reports/__tests__/unifiedEmployeeExpense*'
+      - 'src/app/api/expenses/route.ts'
+      - 'docs/finance/unified-employee-expense-evidence-draft.sql'
+      - '.github/workflows/unified-employee-expense-draft-disposable.yml'
+      - 'scripts/test-fixtures/run-unified-expense-draft-sql.sh'
+permissions:
+  contents: read
+jobs:
+  disposable:
+    if: github.repository == 'tarek-saad-dev/casher' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/unified-product-partner-cost-attribution-draft'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: bash scripts/test-fixtures/run-unified-expense-draft-sql.sh

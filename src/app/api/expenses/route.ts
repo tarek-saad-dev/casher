@@ -1,3 +1,5 @@
+import type { Transaction } from 'mssql';
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE, executeUnifiedEmployeeExpenseSqlDraft } from '@/lib/reports/unifiedEmployeeExpenseSqlDraft';
 import { EmployeeExpensePolicyError } from '@/lib/hr/employeeExpensePolicy';
 import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { allocateExistingProductWithdrawal } from '@/lib/services/productTargetWithdrawalPurpose';
@@ -245,7 +247,7 @@ export async function POST(req: NextRequest) {
         : `expense:${owned.ownership.branchId}:${requestId}`;
 
     try {
-      const created = await withUnitOfWork(async ({ transaction }) => {
+      const postCanonicalExpense = async (transaction: Transaction) => {
         if (employeeTenant && employeeScope) {
           const mapping = await resolveExactEmployeeWithdrawal(new sql.Request(transaction), employeeTenant, employeeScope.employeeId!, true);
           if (!mapping || mapping.categoryId !== body.expINID) throw new Error('EMPLOYEE_WITHDRAWAL_LINK_REQUIRED');
@@ -299,7 +301,35 @@ export async function POST(req: NextRequest) {
           idempotentReplay: result.idempotentReplay,
           productTargetAllocatedMinor,
         };
-      });
+      };
+      // Draft route wiring deliberately OFF; all existing write paths continue
+      // unchanged. The initial adapter is restricted to explicit ordinary employee
+      // expenses until the other writers and product claim lifecycle are proved.
+      const created = UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE && employeeTenant && employeeScope && explicit && !productIntent
+        ? await executeUnifiedEmployeeExpenseSqlDraft({
+            db,actorUserId:userID,signedTenantId:employeeTenant,signedActiveBranchId:gated.branch.branchId,
+            intent:{
+              scope:{tenantId:employeeTenant,employeeId:employeeScope.employeeId!,branchId:gated.branch.branchId,payrollMonth:invDate.slice(0,7)},
+              requestId:idempotencyKey,amountMinor:Math.round(amount*100),paymentMethodId:body.paymentMethodId,
+              categoryId:body.expINID,businessDayId:activeDay.ID,shiftMoveId:shiftMoveID,notes:notesText,
+            },
+            authorizeSignedScope:async()=>{
+              const expenses=await requirePageAccess('/expenses');
+              const hr=await requirePageAccess('/admin/hr');
+              if(!isAuthResult(expenses)||!isAuthResult(hr)||expenses.userId!==userID||hr.userId!==userID||
+                expenses.tenantId!==employeeTenant||hr.tenantId!==employeeTenant||employeeScope.expectedBranchId!==gated.branch.branchId)
+                throw Object.assign(new Error('صلاحية الموظف أو الفرع غير متاحة.'),{statusCode:409});
+            },
+            verifyOperationalContext:async(tx)=>{
+              const ctx=await treasuryPorts.calendar.resolveFinancialWriteContext(tx,treasuryPorts.actor,{locationId:gated.branch.branchId});
+              if(ctx.scope!=='SHIFT'||ctx.shiftInstanceId!==shiftMoveID||ctx.businessDayId!==activeDay.ID||ctx.businessDate!==invDate)
+                throw Object.assign(new Error('تغيرت ملكية اليوم أو الوردية قبل تسجيل المصروف.'),{statusCode:409});
+            },
+            postCanonicalExpense,
+            replayResult:receipt=>({cashMoveId:receipt.cashMoveId,invID:receipt.invID,ledgerResult:{ledgerDualWrite:true,outcome:undefined},
+              idempotentReplay:true,productTargetAllocatedMinor:0}),
+          })
+        : await withUnitOfWork(({ transaction }) => postCanonicalExpense(transaction));
 
       const advanceWa = productIntent || employeeTenant && created.idempotentReplay ? { scheduled: false } : await maybeScheduleAdvanceWhatsAppFromExpenseCategory({
         branchId: gated.branch.branchId,
