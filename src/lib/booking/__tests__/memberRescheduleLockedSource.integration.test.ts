@@ -2,6 +2,7 @@ import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import mssql from 'mssql';
 import {NextRequest} from 'next/server';
 import {randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 
 const enabled = process.env.CI === 'true' && process.env.CUT_CLUB_EPHEMERAL_SQL === '1' &&
   process.env.CUT_CLUB_EPHEMERAL_HOST === '127.0.0.1';
@@ -480,6 +481,43 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     await tx.request().input('day',mssql.Date,input.approvedOffer.workDate).input('est',mssql.DateTime2,new Date(startMs)).input('dur',mssql.Int,dur).input('status',mssql.NVarChar(20),status)
       .query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes) VALUES(700,N'FIX-Q',1,@status,9,@est,@day,SYSUTCDATETIME(),@dur)");
   }
+  it('draft nullable queue duration schema preserves historical unknowns and strict read uses only proven new duration',async()=>{
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      const startMs=input.approvedOffer.startMs-60*60000;
+      await tx.request().query('ALTER TABLE dbo.QueueTickets DROP COLUMN DurationMinutes');
+      await tx.request().input('day',mssql.Date,input.approvedOffer.workDate).input('est',mssql.DateTime2,new Date(startMs))
+        .query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime) VALUES(699,N'FIX-OLD',1,N'waiting',9,@est,@day,SYSUTCDATETIME())");
+      const migration=readFileSync('docs/casher-queue-duration-draft/add-nullable-duration.sql','utf8');
+      await tx.request().batch(migration);await tx.request().batch(migration);
+      const schema=await tx.request().query("SELECT c.is_nullable,c.default_object_id,t.name AS typeName FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.QueueTickets',N'U') AND c.name=N'DurationMinutes'");
+      expect(schema.recordset).toEqual([{is_nullable:true,default_object_id:0,typeName:'int'}]);
+      expect((await tx.request().query('SELECT DurationMinutes FROM dbo.QueueTickets WHERE QueueTicketID=699')).recordset[0].DurationMinutes).toBeNull();
+      const strict=()=>buildQueueIntervalsForEmps(tx as unknown as mssql.ConnectionPool,[9],input.approvedOffer.workDate,new Date(),999,{failHard:true,installedSchemaOnly:true});
+      await expect(strict()).rejects.toThrow('QUEUE_DURATION_UNPROVEN');
+      await tx.request().query('UPDATE dbo.QueueTickets SET DurationMinutes=0 WHERE QueueTicketID=699');
+      await expect(strict()).rejects.toThrow('QUEUE_DURATION_UNPROVEN');
+      // Synthetic fixture closes old ticket; historical production rows are never rewritten.
+      await tx.request().query("UPDATE dbo.QueueTickets SET DurationMinutes=NULL,Status=N'completed' WHERE QueueTicketID=699");
+      const plan=await tx.request().query('SELECT SUM(DurationMinutes) AS duration FROM dbo.TblPro WHERE ProID=77');
+      const computed=plan.recordset[0].duration;expect(computed).toBe(30);
+      await queueSnapshot(tx,input,computed,startMs);
+      const rows=await tx.request().query('SELECT QueueTicketID,DurationMinutes FROM dbo.QueueTickets WHERE QueueTicketID IN(699,700) ORDER BY QueueTicketID');
+      expect(rows.recordset).toEqual([{QueueTicketID:699,DurationMinutes:null},{QueueTicketID:700,DurationMinutes:computed}]);
+      const intervals=(await strict()).get(9)??[];
+      expect(intervals).toHaveLength(1);expect(intervals[0].end.getTime()-intervals[0].start.getTime()).toBe(computed*60000);
+    });
+  });
+  it('draft queue duration refuses incompatible existing column without changing it',async()=>{
+    await inTransaction(async tx=>{
+      await tx.request().query('ALTER TABLE dbo.QueueTickets ALTER COLUMN DurationMinutes nvarchar(10) NULL');
+      const migration=readFileSync('docs/casher-queue-duration-draft/add-nullable-duration.sql','utf8');
+      await expect(tx.request().batch(migration)).rejects.toThrow('Queue duration schema incompatible');
+      const proof=await tx.request().query("SELECT t.name AS typeName FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.QueueTickets',N'U') AND c.name=N'DurationMinutes'");
+      expect(proof.recordset[0].typeName).toBe('nvarchar');
+    });
+  });
   it('strict actual move accepts proved absent legacy objects and valid authoritative ticket head duration without creating tables',async()=>{
     process.env.BOOKING_V2_SLOT_CLAIMS_MODE='enforce';
     await inTransaction(async tx=>{
