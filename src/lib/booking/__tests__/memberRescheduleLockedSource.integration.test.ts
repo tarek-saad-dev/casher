@@ -1574,7 +1574,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       const now=(await pool!.request().query('SELECT SYSUTCDATETIME() n')).recordset[0].n as Date;
       const nightDay=getCairoBusinessDate(now),hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(now));
       const nightTime=hour<4?'04:30':'01:00',nightEnd=hour<4?'05:00':'01:30';
-      await pool!.request().query("UPDATE dbo.TblBranch SET DefaultOpenTime='18:00',DefaultCloseTime='06:00',UpdatedAt=SYSUTCDATETIME() WHERE BranchID=1;UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime='18:00',EndTime='06:00' WHERE EmpID=9 AND BranchID=1");
+      await pool!.request().query("UPDATE dbo.TblBranch SET DefaultOpenTime='18:00',DefaultCloseTime='06:00',UpdatedAt=SYSUTCDATETIME() WHERE BranchID=1;UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime='18:00',EndTime='06:00' WHERE EmpID=9 AND BranchID=1;UPDATE dbo.TblEmp SET DefaultCheckInTime='18:00',DefaultCheckOutTime='06:00' WHERE EmpID=9;DELETE dbo.TblEmpWorkSchedule WHERE EmpID=9;INSERT dbo.TblEmpWorkSchedule(EmpID,DayOfWeek,IsWorkingDay,StartTime,EndTime) SELECT 9,d,1,'18:00','06:00' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d)");
       const {invalidatePublicBookingBranchContextCache}=await import('@/lib/booking/publicBookingBranchContext');invalidatePublicBookingBranchContextCache('GLEEM');
       const night=await POST(request({...body,bookingDate:nightDay,startTime:nightTime,endTime:nightEnd,dayOffset:1},'fixture-staff-overnight-02'));
       const nightData=await night.json();expect(night.status,JSON.stringify(nightData)+' '+fixtureError).toBe(201);const nightId=Number(nightData.bookingId);
