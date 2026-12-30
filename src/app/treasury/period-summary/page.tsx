@@ -343,7 +343,7 @@ export default function TreasuryPeriodSummaryPage() {
       <div className="max-w-[1600px] mx-auto space-y-5">
 
         {/* ── Header ──────────────────────────────────────────────────────── */}
-        <PageHeader title="ملخص الخزنة الدوري" description="جدول تجميعي لحركات الخزنة يومياً خلال الفترة المحددة" icon={<CalendarDays />} eyebrow="الإدارة المالية">
+        <PageHeader title="ملخص الخزنة الدوري" description="ملخص يومي للخزنة. حتى 30 نوفمبر 2026: العرض التاريخي؛ من 1 ديسمبر 2026: الحركات الفعلية دون القيود المعكوسة أو قيود عكسها." icon={<CalendarDays />} eyebrow="الإدارة المالية">
           <div className="flex items-center gap-2">
             {/* Refresh lives once, as عرض in the filter bar below (same handler). */}
             <button
