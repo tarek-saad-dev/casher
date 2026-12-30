@@ -1,3 +1,5 @@
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
+import { prepareMappedEmployeeIncomeDraft, completeMappedEmployeeIncomeDraft } from '@/lib/reports/unifiedEmployeeMappedIncomeDraft';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { getSession } from '@/lib/session';
@@ -342,6 +344,10 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const draftMappedIncome = UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE && !storeIncomeKind
+        ? await prepareMappedEmployeeIncomeDraft(transaction, {
+          tenantId: String(session.TenantId), branchId, categoryId: Number(expInId), businessDate: invDate,
+        }) : null;
       const result = await createIncomeThroughTreasury(transaction, treasuryPorts, {
         locationId: branchId,
         amount: amountNum,
@@ -356,9 +362,23 @@ export async function POST(req: NextRequest) {
         outcome: 'skipped_store_income',
       };
       if (!storeIncomeKind) {
-        fundingSync = await syncEmployeeFundingFromCashMove(transaction, result.cashMoveId, {
-          createdByUserId: session.UserID,
-        });
+        if (UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE && result.idempotentReplay) {
+          // A replay never mutates a previously committed ledger row.
+          fundingSync = await completeMappedEmployeeIncomeDraft(transaction, draftMappedIncome, {
+            cashMoveId: result.cashMoveId, amount: amountNum, actorUserId: session.UserID, replay: true,
+          });
+        } else {
+          fundingSync = await syncEmployeeFundingFromCashMove(transaction, result.cashMoveId, {
+            createdByUserId: session.UserID,
+            draftFreshMappedIncome: Boolean(draftMappedIncome),
+          });
+          if (UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE) {
+            await completeMappedEmployeeIncomeDraft(transaction, draftMappedIncome, {
+              cashMoveId: result.cashMoveId, amount: amountNum, actorUserId: session.UserID, replay: false,
+              outcome: fundingSync.outcome,
+            });
+          }
+        }
       }
 
       const rowRes = await new sql.Request(transaction)

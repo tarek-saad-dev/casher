@@ -2,6 +2,7 @@
  * Income / revenue domain actions — single execution path.
  */
 
+import {assertNoDirectUnifiedExpenseMutation} from '@/lib/reports/unifiedEmployeeExpenseMutationGuardDraft';
 import { assertSingleMovementCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { sql } from '@/lib/db';
 import {
@@ -97,6 +98,7 @@ export async function validateIncomeUpdate(
   ) {
     throw new Error('غير موجود');
   }
+  await assertNoDirectUnifiedExpenseMutation(transaction,id);
   await assertSingleMovementCanChange(transaction, id);
 
   const parsedDate = new Date(input.invDate);
@@ -136,6 +138,7 @@ export async function updateIncome(
   input: UpdateIncomeInput,
   activeBranchId?: number,
 ): Promise<UpdateIncomeResult> {
+  await assertNoDirectUnifiedExpenseMutation(transaction,id);
   const { invDate: parsedDate } = await validateIncomeUpdate(transaction, id, input, activeBranchId);
 
   await new sql.Request(transaction)

@@ -8,6 +8,9 @@ import { executeUnifiedOrdinaryCreditRevisionDraft } from '../unifiedEmployeeOrd
 import { readVersionedOrdinaryCreditEvidence } from '../unifiedEmployeeOrdinaryCreditEvidenceDraft';
 import { syncEmployeeDailyTargetLedgerEntry } from '@/lib/payroll/employee-target/employee-daily-target-ledger-sync.service';
 import { upsertHourlyWageLedgerEntry } from '@/lib/services/employeeLedgerDualWrite';
+import { assertNoDirectUnifiedExpenseMutationDraft } from '../unifiedEmployeeExpenseMutationGuardDraft';
+import { prepareMappedEmployeeIncomeDraft,completeMappedEmployeeIncomeDraft } from '../unifiedEmployeeMappedIncomeDraft';
+import { syncEmployeeFundingFromCashMove } from '@/lib/services/employeeLedgerFundingSyncService';
 import { executeUnifiedExpenseReversalDraft } from '../unifiedEmployeeExpenseReversalSqlDraft';
 import { executeUnifiedCarryoverDraft, executeUnifiedCarryoverReversalDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
@@ -704,5 +707,50 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
    await run({...req(45,41,100),categoryId:9});claim=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));
    assert.equal(claim.remaining.get('2026-12'),300);assert.equal(claim.noncashDebtOffsets.get('2026-12'),600);assert.equal(claim.paid.get('2026-12'),100);
   }finally{vi.unstubAllEnvs();}
+ });
+
+ it('stable mapped employee income uses the real funding sync once; debt first, exact replay, ambiguous or foreign mapping rollback',async()=>{
+  await query(`
+    ALTER TABLE dbo.TblExpINCat ADD CatName nvarchar(200) NULL;
+    ALTER TABLE dbo.TblExpCatEmpMap ADD ID int IDENTITY;
+    ALTER TABLE dbo.TblEmp ADD EmpName nvarchar(100) NULL;
+    ALTER TABLE dbo.TblCashMove ADD IsEmployeePayrollIncome bit NULL;
+    INSERT dbo.TblEmp(EmpID,TenantId,EmpName) VALUES(44,'${tenant}',N'Fixture worker');
+    INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(101,'${tenant}',N'ايرادات',N'موظف ثابت'),(102,'${tenant}',N'ايرادات',N'سد غير مؤكد'),(103,'${tenant}',N'ايرادات',N'foreign'),(104,'${other}',N'ايرادات',N'foreign category');
+    INSERT dbo.TblExpCatEmpMap(ExpINID,EmpID,TxnKind,IsActive) VALUES(101,44,N'revenue',1),(103,22,N'revenue',1);
+    INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,IsVoided)
+    VALUES(3,44,'2026-12-30',N'debit',N'advance',3,'2026-12',0);
+  `);
+  const scope={tenantId:tenant,branchId:3,categoryId:101,businessDate:'2026-12-30'};
+  const work=async<T>(f:(tx:sql.Transaction)=>Promise<T>)=>{const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);try{const out=await f(tx);await tx.commit();return out;}catch(e){try{await tx.rollback();}catch{}throw e;}};
+  const cash=await work(async tx=>{
+    const p=await prepareMappedEmployeeIncomeDraft(tx,scope);
+    assert.equal(p?.scope.employeeId,44);
+    const q=await new sql.Request(tx).query(`
+       INSERT dbo.TblCashMove(BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,GrandTolal,invDate,invType,inOut,invID)
+       OUTPUT INSERTED.ID VALUES(3,101,1,81,6,10,'2026-12-30',N'ايرادات',N'in',801);`);
+    const id=Number(q.recordset[0].ID);
+    const result=await syncEmployeeFundingFromCashMove(tx,id,{createdByUserId:7,force:true});
+    assert.equal(result.outcome,'inserted');
+    await completeMappedEmployeeIncomeDraft(tx,p,{cashMoveId:id,amount:10,actorUserId:7,replay:false,outcome:result.outcome});
+    return id;
+  });
+  const result=await work(async tx=>completeMappedEmployeeIncomeDraft(tx,await prepareMappedEmployeeIncomeDraft(tx,scope),{cashMoveId:cash,amount:10,actorUserId:7,replay:true}));
+  assert.equal(result.outcome,'unchanged_replay');
+  await assert.rejects(()=>work(tx=>assertNoDirectUnifiedExpenseMutationDraft(tx,cash)));
+  const before=await query("SELECT COUNT(*) n FROM dbo.EmployeeExpenseAllocationSource WHERE EmpID=44");
+  assert.equal(before.recordset[0].n,1);
+  await work(async tx=>{
+    await assert.rejects(()=>prepareMappedEmployeeIncomeDraft(tx,{...scope,categoryId:102}));
+    await assert.rejects(()=>prepareMappedEmployeeIncomeDraft(tx,{...scope,categoryId:103}));
+    await assert.rejects(()=>prepareMappedEmployeeIncomeDraft(tx,{...scope,categoryId:104}));
+  });
+  await query("INSERT dbo.TblExpCatEmpMap(ExpINID,EmpID,TxnKind,IsActive) VALUES(101,44,N'revenue',1)");
+  await assert.rejects(()=>work(tx=>prepareMappedEmployeeIncomeDraft(tx,scope)));
+  const source=await query("SELECT OriginalSliceMinor,InitialDebtAbsorbedMinor FROM dbo.EmployeeExpenseAllocationSource WHERE EmpID=44");
+  assert.deepEqual(source.recordset.map(r=>[Number(r.OriginalSliceMinor),Number(r.InitialDebtAbsorbedMinor)]),[[1000,300]]);
+  await run(req(101,44,700));
+  const out=await query("SELECT BalanceAfterMinor,SourceStatus FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=44");
+  assert.deepEqual(out.recordset.map(r=>[Number(r.BalanceAfterMinor),r.SourceStatus]),[[0,'allocated']]);
  });
 });

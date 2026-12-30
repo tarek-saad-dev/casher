@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { sql } from '@/lib/db';
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
 import {
   EMP_LEDGER_REASON_EMPLOYEE_FUNDING,
@@ -294,6 +295,8 @@ export async function syncEmployeeFundingFromCashMove(
     createdByUserId?: number | null;
     /** When true, ignore dual-write flag (used by admin backfill). */
     force?: boolean;
+    /** Internal fresh, prelocked category mapping only; never request input. */
+    draftFreshMappedIncome?: boolean;
   },
 ): Promise<EmployeeFundingSyncResult> {
   if (!options?.force && !isEmployeeLedgerDualWriteEnabled()) {
@@ -311,6 +314,12 @@ export async function syncEmployeeFundingFromCashMove(
 
   try {
     const cashMove = await loadCashMoveForFundingSync(transaction, cashMoveId);
+    if (UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE) {
+      const old = await ledgerRequest(transaction).input('cash',sql.Int,cashMoveId).query(`
+       SELECT TOP(1) ID FROM dbo.TblEmpLedgerEntry WITH(UPDLOCK,HOLDLOCK)
+       WHERE EntryReason=N'employee_funding' AND (CashMoveID=@cash OR(RefType=N'TblCashMove' AND RefID=@cash));`);
+      if (old.recordset.length) throw new EmployeeLedgerDualWriteError('تعديل تمويل الموظف يحتاج حركة تصحيح مرتبطة',409);
+    }
     if (!cashMove) {
       throw new EmployeeLedgerDualWriteError(`حركة الخزنة #${cashMoveId} غير موجودة لمزامنة التمويل`);
     }
@@ -390,6 +399,8 @@ export async function syncEmployeeFundingFromCashMove(
       );
     }
 
+    if (UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE && (!options?.draftFreshMappedIncome||options.force))
+      throw new EmployeeLedgerDualWriteError('تمويل الموظف يتطلب تصنيفاً مؤكداً وحركة جديدة',409);
     const amount = Math.abs(Number(cashMove.GrandTolal ?? 0));
     if (amount <= 0) {
       throw new EmployeeLedgerDualWriteError('مبلغ الإيراد يجب أن يكون أكبر من صفر لتسجيل التمويل');
