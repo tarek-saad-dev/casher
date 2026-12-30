@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { beforeAll, afterAll, describe, it, vi } from 'vitest';
 vi.mock('server-only',()=>({}));
 import { executeUnifiedEmployeeExpenseSqlDraft, UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '../unifiedEmployeeExpenseSqlDraft';
+import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
+import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
 import { readUnifiedEmployeePartnerCostCenterDraft } from '../unifiedEmployeePartnerCostCenterSqlDraft';
 import { captureNewProductExpenseSource } from '../unifiedEmployeeProductBridgeDraft';
 import { reverseProductTargetPayoutAllocation } from '@/lib/services/productTargetPayoutAllocationService';
@@ -66,10 +68,10 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
     CREATE TABLE dbo.TblCashMove(ID int IDENTITY PRIMARY KEY,BranchID int,ExpINID int,PaymentMethodID int,BusinessDayID int,ShiftMoveID int,EmpID int NULL,
       GrandTolal decimal(12,2),invDate date,invType nvarchar(30),inOut nvarchar(10),invID int,IsReversed bit DEFAULT 0,ReversalOfCashMoveId int NULL);
     CREATE TABLE dbo.TblEmpLedgerEntry(ID int IDENTITY PRIMARY KEY,BranchID int,EmpID int,EntryDate date,EntryDirection nvarchar(10),EntryReason nvarchar(30),
-      Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID bigint NULL,CashMoveID int NULL,IsVoided bit DEFAULT 0,CreatedByUserID int NULL,AttendanceID int NULL,Notes nvarchar(500),CreatedAt datetime2 NULL);
+      Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID bigint NULL,CashMoveID int NULL,IsVoided bit DEFAULT 0,CreatedByUserID int NULL,AttendanceID int NULL,Notes nvarchar(500),CreatedAt datetime2 NULL,UpdatedAt datetime2 NULL,VoidReason nvarchar(500) NULL);
     INSERT dbo.Location VALUES(3,'${tenant}'),(1,'${other}');
     INSERT dbo.TblBranch VALUES(3,1),(1,1);
-    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}');
+    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}'),(29,'${tenant}'),(30,'${tenant}');
     INSERT dbo.FixtureDayShift VALUES(81,6,1);
     INSERT dbo.TblExpINCat VALUES(5,'${tenant}',N'مصروفات'),(6,'${tenant}',N'ايرادات');INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
     INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
@@ -240,5 +242,68 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
     JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID WHERE e.EmpID=28;`);
   assert.deepEqual(r.recordset.map(x=>[Number(x.BalanceAfterMinor),x.SourceKind,Number(x.AmountMinor)]),[[1300,'monthly_salary',700]]);
   const after=await totals();assert.equal(Number(after.cash),Number(before.cash)+1);
+ });
+ it('typed attendance penalty versions actual same debit, restores only payroll on edit/void, no cash and no retroactive capture',async()=>{
+  await query(`
+    CREATE TABLE dbo.TblEmpAttendance(ID int PRIMARY KEY,EmpID int,BranchID int);
+    CREATE TABLE dbo.TblEmpLateDeductionCase(CaseID int PRIMARY KEY,EmpID int,BranchID int,WorkDate date,AttendanceID int,Amount decimal(12,2),LedgerEntryID int NULL);
+    INSERT dbo.TblEmpAttendance VALUES(91,29,3),(92,30,3);
+    INSERT dbo.TblEmpLateDeductionCase VALUES(191,29,3,'2026-12-30',91,0,NULL),(192,30,3,'2026-12-30',92,2,NULL);
+    INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
+    VALUES(3,29,'2026-12-01',N'credit',N'employee_funding',5,'2026-12',N'Funding',29),
+      (3,29,'2026-12-01',N'credit',N'tip',5,'2026-12',N'Tip',29),
+      (3,29,'2026-12-01',N'credit',N'monthly_salary',10,'2026-12',N'MonthlySalary:2026-12',29);
+    INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
+      OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+    SELECT '${tenant}',3,29,'2026-12',ID,CONVERT(bigint,Amount*100),1,CONVERT(bigint,Amount*100),EntryReason,
+      CASE EntryReason WHEN N'employee_funding' THEN N'employee-funding' WHEN N'tip' THEN N'tip' ELSE N'ordinary-payroll' END,ID,3,'2026-12',7
+    FROM dbo.TblEmpLedgerEntry WHERE EmpID=29;
+    INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,AttendanceID)
+     VALUES(3,30,'2026-12-30',N'debit',N'deduction',2,'2026-12',N'LateDeductionAttendance',92,92);
+    UPDATE dbo.TblEmpLateDeductionCase SET LedgerEntryID=CONVERT(int,SCOPE_IDENTITY()) WHERE CaseID=192;
+  `);
+  let calls=0,ledgerId=0;
+  async function deduction(amount:number,emp=29,system=true){
+   const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+   try{
+    const result=await executeTypedAttendanceDeductionDraft(tx,{scope:req(19,emp).scope,attendanceId:emp===29?91:92,workDate:'2026-12-30',afterMinor:amount,
+     actor:system?{kind:'attendance-system',userId:null}:{kind:'user',userId:7},authorizeScopedCase:async()=>{},
+     postCanonicalDeduction:async(t)=>{
+       calls++;const scoped={request:()=>new sql.Request(t)};
+       if(amount>0){
+        const posted=await upsertLateDeductionLedgerEntry(scoped,{empId:emp,branchId:3,workDate:'2026-12-30',attendanceId:emp===29?91:92,amount:amount/100,lateMinutes:20,kind:'quarter_day',createdByUserId:system?null:7});
+        ledgerId=posted.ledgerEntryId;
+       }else{
+        assert.equal(await voidLateDeductionLedgerEntry(scoped,{attendanceId:91,branchId:3,voidReason:'fixture correction'}),1);
+       }
+       await new sql.Request(t).input('amount',sql.Decimal(12,2),amount/100).input('ledger',sql.Int,amount?ledgerId:null).input('emp',sql.Int,emp)
+        .query('UPDATE dbo.TblEmpLateDeductionCase SET Amount=@amount,LedgerEntryID=@ledger WHERE EmpID=@emp;');
+       return{ledgerEntryId:ledgerId};
+     }});
+    await tx.commit();return result;
+   }catch(error){try{await tx.rollback()}catch{}throw error;}
+  }
+  const initial=await totals(),first=await deduction(400),firstLedger=ledgerId;
+  assert.equal(first.state,'posted');
+  const repeat=await deduction(400);assert.equal(repeat.state,'replayed');assert.equal(calls,1);
+  await deduction(150,29,false);assert.equal(ledgerId,firstLedger);assert.equal(calls,2);
+  const prior=await query(`SELECT r.RevisionNumber,r.BeforeMinor,r.AfterMinor,r.ActorKind,r.ActorUserID,l.LineKind,l.AmountMinor,s.SourceKind
+   FROM dbo.EmployeeExpensePayrollDeductionRevision r JOIN dbo.EmployeeExpensePayrollDeductionLine l ON l.RevisionID=r.RevisionID
+   LEFT JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID WHERE r.EmpID=29 ORDER BY r.RevisionNumber,l.Ordinal;`);
+  assert.deepEqual(prior.recordset.map(x=>[x.RevisionNumber,Number(x.BeforeMinor),Number(x.AfterMinor),x.ActorKind,x.ActorUserID,x.LineKind,Number(x.AmountMinor),x.SourceKind]),
+   [[1,0,400,'attendance-system',null,'reduce',400,'monthly_salary'],[2,400,150,'user',7,'restore-reduction',400,'monthly_salary'],[2,400,150,'user',7,'reduce',150,'monthly_salary']]);
+  assert.equal(Number((await totals()).cash),Number(initial.cash));
+  await run(req(20,29,1200));
+  await deduction(0,29,false);
+  const afterVoid=await query("SELECT IsVoided,Amount FROM dbo.TblEmpLedgerEntry WHERE ID="+String(firstLedger));
+  assert.equal(afterVoid.recordset[0].IsVoided,true);assert.equal(Number(afterVoid.recordset[0].Amount),1.5);
+  const expense=await run(req(21,29,200));
+  const final=await query(`SELECT e.BalanceAfterMinor,s.SourceKind,l.AmountMinor FROM dbo.EmployeeExpenseAllocationEvent e
+    JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID
+    WHERE e.CashMoveID=${expense.cashMoveId};`);
+  assert.deepEqual(final.recordset.map(x=>[Number(x.BalanceAfterMinor),x.SourceKind,Number(x.AmountMinor)]),[[600,'monthly_salary',200]]);
+  assert.equal((await deduction(200,30)).state,'legacy-or-nochange');await assert.rejects(()=>deduction(300,30));
+  const old=await query('SELECT COUNT(*) n FROM dbo.EmployeeExpensePayrollDeductionRevision WHERE EmpID=30');assert.equal(old.recordset[0].n,0);
+  await assert.rejects(()=>query("UPDATE dbo.EmployeeExpensePayrollDeductionRevision SET AfterMinor=AfterMinor"));
  });
 });

@@ -111,4 +111,44 @@ ALTER TABLE dbo.EmployeeExpenseAllocationSource ADD CONSTRAINT FK_EmployeeExpens
 EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpenseAllocationEvent_Immutable ON dbo.EmployeeExpenseAllocationEvent AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51486, ''Allocation event is immutable'', 1; END');
 EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpenseAllocationSource_Immutable ON dbo.EmployeeExpenseAllocationSource AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51487, ''Allocation source is immutable'', 1; END');
 EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpenseAllocationLine_Immutable ON dbo.EmployeeExpenseAllocationLine AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51488, ''Allocation slice is immutable'', 1; END');
+
+-- Separate lifecycle evidence for existing mutable late-attendance ledger;
+-- preserves the original LedgerEntryID and never adds a cash movement.
+CREATE TABLE dbo.EmployeeExpensePayrollDeductionRevision(
+ RevisionID bigint IDENTITY PRIMARY KEY,TenantID uniqueidentifier NOT NULL,BranchID int NOT NULL,EmpID int NOT NULL,PayrollMonth char(7) NOT NULL,
+ AttendanceID int NOT NULL,CaseID int NOT NULL,LedgerEntryID int NOT NULL,RevisionNumber int NOT NULL,PreviousRevisionID bigint NULL,
+ BeforeMinor bigint NOT NULL,AfterMinor bigint NOT NULL,BalanceBeforeMinor bigint NOT NULL,BalanceAfterMinor bigint NOT NULL,
+ ActorKind nvarchar(24) NOT NULL,ActorUserID int NULL,CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_EmployeeExpenseDeductionRevision_CreatedAt DEFAULT SYSUTCDATETIME(),
+ CONSTRAINT UQ_EmployeeExpenseDeductionRevision_Version UNIQUE(TenantID,BranchID,EmpID,PayrollMonth,AttendanceID,RevisionNumber),
+ CONSTRAINT UQ_EmployeeExpenseDeductionRevision_Scope UNIQUE(RevisionID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID),
+ CONSTRAINT CK_EmployeeExpenseDeductionRevision_Scope CHECK(BranchID>0 AND EmpID>0 AND AttendanceID>0 AND CaseID>0 AND LedgerEntryID>0 AND RevisionNumber>0 AND PayrollMonth>='2026-12'),
+ CONSTRAINT CK_EmployeeExpenseDeductionRevision_Amount CHECK(BeforeMinor BETWEEN 0 AND 9007199254740991 AND AfterMinor BETWEEN 0 AND 9007199254740991
+  AND BeforeMinor<>AfterMinor AND BalanceBeforeMinor BETWEEN -9007199254740991 AND 9007199254740991 AND BalanceAfterMinor BETWEEN -9007199254740991 AND 9007199254740991
+  AND BalanceAfterMinor=BalanceBeforeMinor+BeforeMinor-AfterMinor),
+ CONSTRAINT CK_EmployeeExpenseDeductionRevision_Actor CHECK((ActorKind=N'user' AND ActorUserID IS NOT NULL AND ActorUserID>0) OR (ActorKind=N'attendance-system' AND ActorUserID IS NULL)),
+ CONSTRAINT CK_EmployeeExpenseDeductionRevision_Version CHECK((RevisionNumber=1 AND PreviousRevisionID IS NULL AND BeforeMinor=0) OR (RevisionNumber>1 AND PreviousRevisionID IS NOT NULL)),
+ CONSTRAINT FK_EmployeeExpenseDeductionRevision_Previous FOREIGN KEY(PreviousRevisionID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID)
+   REFERENCES dbo.EmployeeExpensePayrollDeductionRevision(RevisionID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID)
+);
+CREATE UNIQUE INDEX UX_EmployeeExpenseDeductionRevision_Previous ON dbo.EmployeeExpensePayrollDeductionRevision(PreviousRevisionID) WHERE PreviousRevisionID IS NOT NULL;
+CREATE TABLE dbo.EmployeeExpensePayrollDeductionLine(
+ DeductionLineID bigint IDENTITY PRIMARY KEY,RevisionID bigint NOT NULL,TenantID uniqueidentifier NOT NULL,BranchID int NOT NULL,EmpID int NOT NULL,PayrollMonth char(7) NOT NULL,
+ AttendanceID int NOT NULL,SourceSliceID bigint NULL,Ordinal int NOT NULL,AmountMinor bigint NOT NULL,LineKind nvarchar(28) NOT NULL,OriginalLineID bigint NULL,
+ CONSTRAINT UQ_EmployeeExpenseDeductionLine_Ordinal UNIQUE(RevisionID,Ordinal),
+ CONSTRAINT UQ_EmployeeExpenseDeductionLine_Scope UNIQUE(DeductionLineID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID),
+ CONSTRAINT CK_EmployeeExpenseDeductionLine_Amount CHECK(Ordinal>0 AND AmountMinor BETWEEN 1 AND 9007199254740991),
+ CONSTRAINT CK_EmployeeExpenseDeductionLine_Kind CHECK((LineKind=N'reduce' AND SourceSliceID IS NOT NULL AND OriginalLineID IS NULL)
+  OR(LineKind=N'restore-reduction' AND SourceSliceID IS NOT NULL AND OriginalLineID IS NOT NULL)
+  OR(LineKind=N'uncovered-payroll' AND SourceSliceID IS NULL AND OriginalLineID IS NULL)),
+ CONSTRAINT FK_EmployeeExpenseDeductionLine_Revision FOREIGN KEY(RevisionID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID)
+   REFERENCES dbo.EmployeeExpensePayrollDeductionRevision(RevisionID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID),
+ CONSTRAINT FK_EmployeeExpenseDeductionLine_Source FOREIGN KEY(SourceSliceID,TenantID,BranchID,EmpID,PayrollMonth)
+   REFERENCES dbo.EmployeeExpenseAllocationSource(SourceSliceID,TenantID,BranchID,EmpID,PayrollMonth),
+ CONSTRAINT FK_EmployeeExpenseDeductionLine_Original FOREIGN KEY(OriginalLineID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID)
+   REFERENCES dbo.EmployeeExpensePayrollDeductionLine(DeductionLineID,TenantID,BranchID,EmpID,PayrollMonth,AttendanceID)
+);
+CREATE UNIQUE INDEX UX_EmployeeExpenseDeductionLine_Restore ON dbo.EmployeeExpensePayrollDeductionLine(OriginalLineID) WHERE OriginalLineID IS NOT NULL;
+EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpensePayrollDeductionRevision_Immutable ON dbo.EmployeeExpensePayrollDeductionRevision AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51520, ''Payroll deduction revision is immutable'', 1; END');
+EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpensePayrollDeductionLine_Immutable ON dbo.EmployeeExpensePayrollDeductionLine AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51521, ''Payroll deduction source line is immutable'', 1; END');
+
 COMMIT TRANSACTION;

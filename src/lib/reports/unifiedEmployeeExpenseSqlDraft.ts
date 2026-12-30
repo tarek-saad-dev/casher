@@ -38,6 +38,7 @@ async function balance(tx:Transaction,s:EmployeeExpenseScope):Promise<number>{
   if(r.recordset.length!==1||exactInt(r.recordset[0].InvalidCount)!==0)return fail('Employee ledger balance evidence invalid');
   return exactInt(r.recordset[0].BalanceMinor,true);
 }
+export { balance as readUnifiedEmployeeExpenseDraftBalance };
 const directReasons:ReadonlySet<string>=new Set(['employee_funding','tip','hourly_wage','monthly_salary','target','commission','bonus']);
 async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:number,productPostingByLedger:Map<number,number>):Promise<ExpenseSourceSlice[]>{
   const locked=await bind(tx,s).query(lockUnifiedExpenseEmployeeLedgerSql);
@@ -47,7 +48,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     SELECT TOP(1001) x.SourceSliceID,x.CreditLedgerEntryID,x.CreditMinor,x.OriginalSliceMinor,x.SourceKind,x.CostCenter,
       x.OriginCreditEntryID,x.OriginBranchID,x.OriginPayrollMonth,x.ParentTransferLineID,
       c.ID AS LedgerCreditID,c.EntryDirection,c.EntryReason,c.IsVoided,c.Amount*100 AS ActualCreditMinor,
-      COALESCE(a.Reduced,0) AS Reduced,COALESCE(a.Consumed,0) AS Consumed
+      COALESCE(a.Reduced,0)+COALESCE(d.Reduced,0) AS Reduced,COALESCE(a.Consumed,0) AS Consumed
     FROM dbo.EmployeeExpenseAllocationSource x WITH(UPDLOCK,HOLDLOCK)
     LEFT JOIN dbo.TblEmpLedgerEntry c WITH(UPDLOCK,HOLDLOCK) ON c.ID=x.CreditLedgerEntryID AND c.EmpID=x.EmpID AND c.BranchID=x.BranchID
       AND (c.PayrollMonth=x.PayrollMonth OR (c.PayrollMonth IS NULL AND c.EntryDate>=CONVERT(date,x.PayrollMonth+N'-01')
@@ -58,6 +59,9 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
       FROM dbo.EmployeeExpenseAllocationLine l WITH(UPDLOCK,HOLDLOCK)
       WHERE l.SourceSliceID=x.SourceSliceID AND l.TenantID=x.TenantID AND l.BranchID=x.BranchID AND l.EmpID=x.EmpID AND l.PayrollMonth=x.PayrollMonth
     ) a
+    OUTER APPLY(SELECT SUM(CASE WHEN q.LineKind=N'reduce' THEN CONVERT(decimal(38,0),q.AmountMinor) WHEN q.LineKind=N'restore-reduction' THEN -CONVERT(decimal(38,0),q.AmountMinor) ELSE 0 END) AS Reduced
+       FROM dbo.EmployeeExpensePayrollDeductionLine q WITH(UPDLOCK,HOLDLOCK)
+       WHERE q.SourceSliceID=x.SourceSliceID AND q.TenantID=x.TenantID AND q.BranchID=x.BranchID AND q.EmpID=x.EmpID AND q.PayrollMonth=x.PayrollMonth) d
     WHERE x.TenantID=@tenant AND x.BranchID=@branch AND x.EmpID=@emp AND x.PayrollMonth=@month
     ORDER BY x.SourceSliceID;
   `);
