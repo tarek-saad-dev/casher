@@ -155,7 +155,7 @@ export async function allocateProductTargetPayout(tx:Transaction,scope:ProductTa
  * then posts a new explicit link in the same caller transaction. Does not
  * refund cash, reverse an earned credit, or create/delete employee debits.
  */
-export async function reverseProductTargetPayoutAllocation(tx:Transaction,scope:ProductTargetScope,input:ProductAllocationReversalInput){
+export async function reverseProductTargetPayoutAllocation(tx:Transaction,scope:ProductTargetScope,input:ProductAllocationReversalInput,includeUnifiedDraft=false){
   await lockProductTargetTransaction(tx,scope,true);
   const identity=validRequest(input.requestId,input.reason);
   const original=await byId(tx,scope,input.allocationId);
@@ -178,6 +178,10 @@ export async function reverseProductTargetPayoutAllocation(tx:Transaction,scope:
       prior.CreditPostingID!==original.CreditPostingID||prior.PayoutLedgerEntryID!==original.PayoutLedgerEntryID||
       prior.ActorUserID!==scope.actorUserId||prior.Reason!==identity.reason)return reject('Allocation reversal replay conflict');
     return{replayed:true,allocation:prior};
+  }
+  if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&!includeUnifiedDraft){
+    const unified=await req(tx,scope).input('ledger',sql.Int,original.PayoutLedgerEntryID).query(`SELECT TOP(1) EventID FROM dbo.EmployeeExpenseAllocationEvent WITH(UPDLOCK,HOLDLOCK) WHERE TenantID=@tenantId AND BranchID=@branchId AND LedgerEntryID=@ledger AND Kind=N'expense';`);
+    if(unified.recordset.length)return reject('Reverse the unified employee expense and its product allocation together');
   }
   const existing=await req(tx,scope).input('id',sql.Int,original.AllocationID).query(`
     SELECT COUNT(*) AS Reversals FROM dbo.ProductTargetPayoutAllocation WITH(UPDLOCK,HOLDLOCK)

@@ -1,3 +1,4 @@
+import {assertNoDirectUnifiedExpenseMutation} from '@/lib/reports/unifiedEmployeeExpenseMutationGuardDraft';
 /**
  * Hard-delete CashMove rows and any Employee Ledger entries linked via CashMoveID.
  *
@@ -70,6 +71,7 @@ export async function deleteLedgerEntriesLinkedToCashMove(
   tx: sql.Transaction,
   cashMoveId: number,
 ): Promise<number> {
+  await assertNoDirectUnifiedExpenseMutation(tx,cashMoveId);
   await assertProductPayoutCashCanMutate(tx,cashMoveId,true);
   try {
     const result = await new sql.Request(tx)
@@ -95,6 +97,7 @@ export async function deleteCashMoveHard(
   tx: sql.Transaction,
   cashMoveId: number,
 ): Promise<void> {
+  await assertNoDirectUnifiedExpenseMutation(tx,cashMoveId);
   await assertProductPayoutCashCanMutate(tx,cashMoveId,true);
   try {
     const result = await new sql.Request(tx)

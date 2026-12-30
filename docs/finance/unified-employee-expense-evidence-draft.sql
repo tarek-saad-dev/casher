@@ -22,7 +22,7 @@ CREATE TABLE dbo.EmployeeExpenseAllocationEvent (
  CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_EmployeeExpenseAllocationEvent_CreatedAt DEFAULT SYSUTCDATETIME(),
  CONSTRAINT PK_EmployeeExpenseAllocationEvent PRIMARY KEY (EventID),
  CONSTRAINT UQ_EmployeeExpenseAllocationEvent_Request UNIQUE (TenantID,RequestID),
- CONSTRAINT UQ_EmployeeExpenseAllocationEvent_Ledger UNIQUE (TenantID,LedgerEntryID),
+ CONSTRAINT UQ_EmployeeExpenseAllocationEvent_LedgerKind UNIQUE (TenantID,LedgerEntryID,Kind),
  CONSTRAINT UQ_EmployeeExpenseAllocationEvent_Scope UNIQUE(EventID,TenantID,BranchID,EmpID,PayrollMonth),
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_IDs CHECK (BranchID>0 AND EmpID>0 AND LedgerEntryID>0 AND ActorUserID>0 AND (CashMoveID IS NULL OR CashMoveID>0)),
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_Month CHECK (PayrollMonth LIKE '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND RIGHT(PayrollMonth,2) BETWEEN '01' AND '12' AND PayrollMonth>='2026-12'),

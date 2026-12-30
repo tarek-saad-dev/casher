@@ -4,6 +4,7 @@ import { beforeAll, afterAll, describe, it, vi } from 'vitest';
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>db}));
 import { executeUnifiedEmployeeExpenseSqlDraft, UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '../unifiedEmployeeExpenseSqlDraft';
+import { executeUnifiedExpenseReversalDraft } from '../unifiedEmployeeExpenseReversalSqlDraft';
 import { executeUnifiedCarryoverDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
 import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
@@ -445,6 +446,54 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
     assert.equal(claim.noncashDebtOffsets.get('2027-01'),400);assert.equal(claim.paid.get('2027-01'),200);assert.equal(claim.remaining.get('2027-01'),0);
     await tx.commit();
    }catch(e){try{await tx.rollback()}catch{}throw e;}
+  }finally{vi.unstubAllEnvs();}
+ });
+ it('expense reversal same original debit ID, negative linked cash row, exact product/ordinary restores, retry and rollback',async()=>{
+  const target=await query("SELECT TOP(1) CashMoveID FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=34 AND Kind=N'expense' AND PayrollMonth='2027-01'");
+  const originalCash=target.recordset[0].CashMoveID;
+  const originalReceipt=(await query("SELECT LedgerEntryID,EventID FROM dbo.EmployeeExpenseAllocationEvent WHERE CashMoveID="+String(originalCash))).recordset[0];
+  const scope={...req(25,34).scope,payrollMonth:'2027-01'};
+  vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+  let callbacks=0;
+  async function undo(cashId:number,s:typeof scope,request:string,wrong=false){
+   const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+   try{
+     const result=await executeUnifiedExpenseReversalDraft(tx,{scope:s,actorUserId:7,originalCashMoveId:cashId,requestId:request,reason:'fixture actual receipt correction',
+       authorize:async()=>{},verifyOperationalContext:async()=>{},postCanonicalReverse:async(t)=>{
+        callbacks++;
+        const r=await new sql.Request(t).input('cash',sql.Int,cashId).input('delta',sql.Decimal(12,2),wrong?0.01:0).query(`
+          INSERT dbo.TblCashMove(BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,EmpID,GrandTolal,invDate,invType,inOut,invID,ReversalOfCashMoveId)
+          SELECT BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,EmpID,-GrandTolal+@delta,invDate,invType,inOut,invID+10000,ID FROM dbo.TblCashMove WHERE ID=@cash;
+          DECLARE @reverse int=CONVERT(int,SCOPE_IDENTITY());
+          UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=@cash;
+          UPDATE dbo.TblEmpLedgerEntry SET IsVoided=1,VoidReason=N'treasury.movement.reversed' WHERE CashMoveID=@cash AND IsVoided=0;
+          SELECT @reverse ReverseID,@@ROWCOUNT VoidCount;
+        `);
+        return{reversalCashMoveId:Number(r.recordset[0].ReverseID),ledgerVoidedCount:Number(r.recordset[0].VoidCount)};
+       }});
+     await tx.commit();return result;
+   }catch(e){try{await tx.rollback()}catch{}throw e;}
+  }
+  const request='eeeeeeee-eeee-4eee-8eee-000000000001';
+  try{
+   const before=await totals();
+   await assert.rejects(()=>undo(originalCash,scope,request,true));assert.deepEqual(await totals(),before);
+   const first=await undo(originalCash,scope,request),again=await undo(originalCash,scope,request);
+   assert.equal(first.reversalCashMoveId,again.reversalCashMoveId);assert.equal(again.replayed,true);assert.equal(callbacks,2); // failed + actual, retry no callback
+   const e=await query("SELECT LedgerEntryID,OriginalEventID,BalanceAfterMinor FROM dbo.EmployeeExpenseAllocationEvent WHERE Kind=N'expense-reversal' AND CashMoveID="+String(first.reversalCashMoveId));
+   assert.deepEqual(e.recordset.map(x=>[x.LedgerEntryID,Number(x.OriginalEventID),Number(x.BalanceAfterMinor)]),[[originalReceipt.LedgerEntryID,Number(originalReceipt.EventID),700]]);
+   const restored=await query("SELECT COUNT(*) n, SUM(l.AmountMinor) total FROM dbo.EmployeeExpenseAllocationLine l JOIN dbo.EmployeeExpenseAllocationEvent e ON e.EventID=l.EventID WHERE e.CashMoveID="+String(first.reversalCashMoveId)+" AND l.LineKind=N'restore'");
+   assert.equal(Number(restored.recordset[0].total),600);assert.equal(restored.recordset[0].n,3);
+   const product=await query("SELECT a.Kind,a.AmountMinor FROM dbo.ProductTargetPayoutAllocation a WHERE PayoutLedgerEntryID="+String(originalReceipt.LedgerEntryID)+" ORDER BY AllocationID");
+   assert.deepEqual(product.recordset.map(x=>[x.Kind,Number(x.AmountMinor)]),[['allocate',200],['reverse',200]]);
+   await assert.rejects(()=>undo(originalCash,scope,'eeeeeeee-eeee-4eee-8eee-000000000002'));
+   const oldJan={...req(23,34,600),scope,businessDayId:82,categoryId:7};await assert.rejects(()=>run(oldJan));
+   const newJan={...req(25,34,700),scope,businessDayId:82,categoryId:7};const newPaid=await run(newJan);
+   const proof=await query(`SELECT a.AmountMinor FROM dbo.ProductTargetPayoutAllocation a JOIN dbo.TblEmpLedgerEntry l ON l.ID=a.PayoutLedgerEntryID WHERE l.CashMoveID=${newPaid.cashMoveId} AND a.Kind=N'allocate';`);
+   assert.deepEqual(proof.recordset.map(x=>Number(x.AmountMinor)),[300]);
+   const salary=(await query("SELECT TOP(1) CashMoveID FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=28 AND Kind=N'expense'")).recordset[0];
+   const ordinary=await undo(salary.CashMoveID,req(26,28).scope,'eeeeeeee-eeee-4eee-8eee-000000000003');
+   const ledger=await query("SELECT BalanceAfterMinor FROM dbo.EmployeeExpenseAllocationEvent WHERE CashMoveID="+String(ordinary.reversalCashMoveId));assert.equal(Number(ledger.recordset[0].BalanceAfterMinor),2000);
   }finally{vi.unstubAllEnvs();}
  });
 });
