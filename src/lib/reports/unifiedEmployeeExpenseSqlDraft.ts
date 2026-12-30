@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { createUnifiedExpenseDraft, type ImmutableExpenseReceipt } from './unifiedEmployeeExpenseDraftTransaction';
 import { type EmployeeExpenseScope, type ExpenseSourceSlice, type UnifiedExpenseIntent, type UnifiedExpensePlan } from './unifiedEmployeeExpenseAllocation';
 import { readVersionedOrdinaryCreditEvidence, type OrdinaryCreditRevisionProof } from './unifiedEmployeeOrdinaryCreditEvidenceDraft';
+import { proveCrossBranchSettlementIncomingSource } from './unifiedEmployeeCrossBranchSettlementEvidenceDraft';
 import { proveCarryoverIncomingSource } from './unifiedEmployeeCarryoverEvidenceDraft';
 import { proveUnifiedProductSourceGroups, appendUnifiedProductAllocation, proveUnifiedProductExpenseReplay } from './unifiedEmployeeProductBridgeDraft';
 import { singleUnifiedExpenseScopeLockSql, lockUnifiedExpenseEmployeeLedgerSql } from './unifiedEmployeeExpenseDraftLockSql';
@@ -83,11 +84,12 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     // Direct current-month product credits require exact synchronized claim
     // proof; typed transfer and reversal lifecycle remain explicitly blocked.
     const pairedCarryover=kind==='carryover'&&row.ParentTransferLineID!==null;
-    if((row.ParentTransferLineID!==null&&!pairedCarryover)||
-      ((kind==='settlement'||kind==='carryover')&&center!=='unknown'&&!pairedCarryover))
+    const pairedSettlement=kind==='settlement'&&row.ParentTransferLineID!==null&&center!=='retail-product';
+    if((row.ParentTransferLineID!==null&&!pairedCarryover&&!pairedSettlement)||
+      ((kind==='settlement'||kind==='carryover')&&center!=='unknown'&&!pairedCarryover&&!pairedSettlement))
       return fail('Retail/cross-branch transfer lifecycle adapter is not ready');
     const legacyUnknown=(kind==='settlement'||kind==='carryover')&&center==='unknown';
-    if(!revision&&((legacyUnknown||pairedCarryover)?row.EntryReason!=='settlement':(!directReasons.has(kind)&&kind!=='product_target')||row.EntryReason!==kind))
+    if(!revision&&((legacyUnknown||pairedCarryover||pairedSettlement)?row.EntryReason!=='settlement':(!directReasons.has(kind)&&kind!=='product_target')||row.EntryReason!==kind))
       return fail('Expense source ledger reason mismatch');
     const reduced=exactInt(row.Reduced),consumed=exactInt(row.Consumed);
     if(reduced>originalSliceMinor||consumed>originalSliceMinor)return fail('Expense source consumption exceeds original slice');
@@ -95,6 +97,8 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
       await proveCarryoverIncomingSource(tx,s,{sourceSliceId:id(row.SourceSliceID),sourceLedgerId:id(row.CreditLedgerEntryID),parentLineId:id(row.ParentTransferLineID),creditMinor,
         sliceMinor:originalSliceMinor,center,originId:row.OriginCreditEntryID,originBranch:row.OriginBranchID,originMonth:row.OriginPayrollMonth,reducedMinor:reduced,allowRetailDraft:center==='retail-product'});
     }
+    if(pairedSettlement)await proveCrossBranchSettlementIncomingSource(tx,s,{sourceSliceId:id(row.SourceSliceID),sourceLedgerId:id(row.CreditLedgerEntryID),parentLineId:id(row.ParentTransferLineID),
+      creditMinor,sliceMinor:originalSliceMinor,center,originId:row.OriginCreditEntryID,originBranch:row.OriginBranchID,originMonth:row.OriginPayrollMonth,reducedMinor:reduced});
     if(kind==='product_target'){
       if(center!=='retail-product'||row.IsVoided||originalSliceMinor!==creditMinor||id(row.OriginCreditEntryID)!==id(row.CreditLedgerEntryID)
         ||id(row.OriginBranchID)!==s.branchId||String(row.OriginPayrollMonth)!==s.payrollMonth)

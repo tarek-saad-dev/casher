@@ -1,4 +1,5 @@
 import 'server-only';
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 
 import { getPool, sql, allocateInvID } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -255,7 +256,7 @@ export async function executeInterBranchSettlement(params: {
   notes?: string | null;
   idempotencyKey?: string | null;
   createdByUserId: number;
-}): Promise<{
+}, externalTransaction?:sql.Transaction, unifiedEvidenceHandled=false): Promise<{
   success: true;
   settlementId: number;
   amount: number;
@@ -306,12 +307,12 @@ export async function executeInterBranchSettlement(params: {
 
   const db = await getPool();
   const tenant = requireMasterDataTenantId(params.tenantId,'employee settlement');
-  for(const branchId of [params.sourceBranchId,params.destBranchId]) if(await resolveLegacyBranchTenantId(branchId,db)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
-  const empCheck=await db.request().input('emp',sql.Int,params.empId).input('tenant',sql.UniqueIdentifier,tenant).query("SELECT EmpID FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant AND ISNULL(isActive,1)=1");
+  for(const branchId of [params.sourceBranchId,params.destBranchId]) if(await resolveLegacyBranchTenantId(branchId,externalTransaction??db)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
+  const empCheck=await (externalTransaction?new sql.Request(externalTransaction):db.request()).input('emp',sql.Int,params.empId).input('tenant',sql.UniqueIdentifier,tenant).query("SELECT EmpID FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant AND ISNULL(isActive,1)=1");
   if(empCheck.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('الموظف غير متاح');
 
-  const transaction = new sql.Transaction(db);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  const transaction = externalTransaction??new sql.Transaction(db);
+  if(!externalTransaction)await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
   if (params.idempotencyKey) {
     const existing = await new sql.Request(transaction)
@@ -366,7 +367,7 @@ export async function executeInterBranchSettlement(params: {
         row.DestBranchID,
         params.payrollMonth, transaction,
       );
-      await transaction.commit();
+      if(!externalTransaction)await transaction.commit();
       return {
         success: true,
         settlementId: Number(row.SettlementID),
@@ -388,6 +389,7 @@ export async function executeInterBranchSettlement(params: {
     }
   }
 
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&!unifiedEvidenceHandled)throw new EmployeeLedgerInterBranchSettlementError('يلزم تنفيذ التسوية الموحدة المرتبطة بمصدر الرصيد');
     for(const pair of [{branchId:params.sourceBranchId,businessDayId:params.sourceBusinessDayId},{branchId:params.destBranchId,businessDayId:params.destBusinessDayId}].sort((a,b)=>a.branchId-b.branchId)) {
       if(await resolveLegacyBranchTenantId(pair.branchId,transaction)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
       const day=await lockOpenBusinessDay(transaction,pair);
@@ -642,7 +644,7 @@ export async function executeInterBranchSettlement(params: {
       );
     }
 
-    await transaction.commit();
+    if(!externalTransaction)await transaction.commit();
 
     return {
       success: true,
@@ -662,6 +664,7 @@ export async function executeInterBranchSettlement(params: {
       totalAfter: roundMoney(sourceAfter + destAfter),
     };
   } catch (err) {
+    if(externalTransaction)throw err;
     try {
       await transaction.rollback();
     } catch {
@@ -836,7 +839,7 @@ export async function voidInterBranchSettlement(params: {
   sourceBusinessDayId: number;
   destBusinessDayId: number;
   paymentMethodId?: number | null;
-}): Promise<{ success: true; reversalSettlementId: number }> {
+}, externalTransaction?:sql.Transaction, unifiedEvidenceHandled=false): Promise<{ success: true; reversalSettlementId: number }> {
   if (!params.voidReason?.trim()) {
     throw new EmployeeLedgerInterBranchSettlementError('سبب الإلغاء مطلوب');
   }
@@ -849,8 +852,8 @@ export async function voidInterBranchSettlement(params: {
   const tenant=requireMasterDataTenantId(params.tenantId,'employee settlement reversal');
   if(params.cashConfirmed!==true||!params.settlementDate||!DATE_RE.test(params.settlementDate)||params.paymentMethodId!=null) throw new EmployeeLedgerInterBranchSettlementError('أكد التحويل النقدي العكسي دون تغيير طريقة الدفع');
   const db=await getPool();
-  const transaction=new sql.Transaction(db);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  const transaction=externalTransaction??new sql.Transaction(db);
+  if(!externalTransaction)await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
     const found=await new sql.Request(transaction).input('id',sql.BigInt,params.settlementId).query(`
       SELECT s.*, CONVERT(varchar(10),s.SettlementDate,23) AS originalDate
@@ -871,8 +874,9 @@ export async function voidInterBranchSettlement(params: {
           AND SourceCashMoveID IS NOT NULL AND DestCashMoveID IS NOT NULL AND SourceLedgerEntryID IS NOT NULL AND DestLedgerEntryID IS NOT NULL
       `);
       if(replay.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('مرجع العكس غير مكتمل');
-      await transaction.commit();return {success:true,reversalSettlementId:Number(replay.recordset[0].SettlementID)};
+      if(!externalTransaction)await transaction.commit();return {success:true,reversalSettlementId:Number(replay.recordset[0].SettlementID)};
     }
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&!unifiedEvidenceHandled)throw new EmployeeLedgerInterBranchSettlementError('يلزم عكس التسوية الموحدة المرتبطة بمصدر الرصيد');
     if(row.ReversalOfSettlementID!=null||amount<=0) throw new EmployeeLedgerInterBranchSettlementError('لا يمكن عكس قيد عكسي');
     const settlementDate=params.settlementDate;
     const proof=await new sql.Request(transaction).input('id',sql.BigInt,params.settlementId).input('tenant',sql.UniqueIdentifier,tenant).query(`
@@ -1102,9 +1106,10 @@ export async function voidInterBranchSettlement(params: {
     const afterSource=await getEmployeeMonthlyBranchBalance(empId,originalSourceId,payrollMonth,transaction);
     const afterDest=await getEmployeeMonthlyBranchBalance(empId,originalDestId,payrollMonth,transaction);
     if(settlementCents(afterSource)!==settlementCents(beforeSource)+settlementCents(amount)||settlementCents(afterDest)!==settlementCents(beforeDest)-settlementCents(amount)) throw new EmployeeLedgerInterBranchSettlementError('فشل مطابقة أرصدة العكس');
-    await transaction.commit();
+    if(!externalTransaction)await transaction.commit();
     return { success: true, reversalSettlementId };
   } catch (err) {
+    if(externalTransaction)throw err;
     try {
       await transaction.rollback();
     } catch {

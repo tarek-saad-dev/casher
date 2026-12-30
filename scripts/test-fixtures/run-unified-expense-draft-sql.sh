@@ -30,6 +30,9 @@ test "$ready" -eq 1
 sqlcmd -d master -Q 'CREATE DATABASE CasherUnifiedExpenseDraftSmoke'
 sqlcmd -d CasherUnifiedExpenseDraftSmoke -Q 'CREATE TABLE dbo.CasherFixtureMarker(ID int PRIMARY KEY); INSERT dbo.CasherFixtureMarker VALUES(972);'
 sqlcmd -d CasherUnifiedExpenseDraftSmoke < docs/finance/unified-employee-expense-evidence-draft.sql
+sqlcmd -d master -Q 'CREATE DATABASE CasherUnifiedSettlementSmoke'
+sqlcmd -d CasherUnifiedSettlementSmoke -Q 'CREATE TABLE dbo.CasherFixtureMarker(ID int PRIMARY KEY); INSERT dbo.CasherFixtureMarker VALUES(972);'
+sqlcmd -d CasherUnifiedSettlementSmoke < docs/finance/unified-employee-expense-evidence-draft.sql
 sudo nsenter -t "$pid" -n -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups env -i \
  PATH="$PATH" HOME="$fixture_home" TMPDIR="$fixture_home" CI=true CASHER_UNIFIED_EXPENSE_DRAFT_FIXTURE=1 CASHER_UNIFIED_EXPENSE_NETWORK_NONE=1 CASHER_UNIFIED_EXPENSE_DRAFT_PASSWORD="$sa" \
- node node_modules/vitest/vitest.mjs run src/lib/reports/__tests__/unifiedEmployeeExpenseSqlDraftRealSql.test.ts src/lib/reports/__tests__/unifiedEmployeeProductBridgeDraft.test.ts src/lib/reports/__tests__/unifiedEmployeePartnerCostCenterDraft.test.ts src/lib/reports/__tests__/unifiedEmployeeCarryoverDraft.test.ts src/lib/reports/__tests__/unifiedEmployeeExpenseAllocation.test.ts
+ node node_modules/vitest/vitest.mjs run src/lib/reports/__tests__/unifiedEmployeeExpenseSqlDraftRealSql.test.ts src/lib/reports/__tests__/unifiedEmployeeProductBridgeDraft.test.ts src/lib/reports/__tests__/unifiedEmployeePartnerCostCenterDraft.test.ts src/lib/reports/__tests__/unifiedEmployeeCarryoverDraft.test.ts src/lib/reports/__tests__/unifiedEmployeeExpenseAllocation.test.ts src/lib/reports/__tests__/unifiedEmployeeCrossBranchSettlementRealSql.test.ts
