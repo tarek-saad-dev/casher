@@ -187,6 +187,26 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       return bookingQueueNotFoundResponse();
     }
 
+    const {cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutScopedClaimsModeConfigured()){
+      if(typeof branch.tenantId!=='string')return NextResponse.json({ok:false,code:'SCOPED_BOOKING_ARRIVAL_UNPROVEN'},{status:409});
+      const {arriveScopedBookingInTx}=await import('@/lib/booking/claims/scopedBookingArrival');
+      const tx=db.transaction();await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        const result=await arriveScopedBookingInTx(tx,{bookingId,branchId:Number(booking.BranchID),tenantId:branch.tenantId,userId:branch.userId,priority,notes});
+        if(result.handled){
+          await tx.commit();
+          if(result.created)try{
+            const {AvailabilityMutationNotifier}=await import('@/lib/booking/AvailabilityMutationNotifier');
+            const notify={employeeId:result.empId,businessDate:result.businessDate,branchId:result.branchId,reason:'scoped_booking_arrival'};
+            await AvailabilityMutationNotifier.queueOccupancyChanged(notify);await AvailabilityMutationNotifier.bookingOccupancyChanged(notify);
+          }catch{/* after commit */}
+          return NextResponse.json({ok:true,queueTicketId:result.queueTicketId,ticketCode:result.ticketCode,estimatedStartTime:result.estimatedStartTime,message:'تم استقبال صاحب الحجز'}, {status:result.created?201:200});
+        }
+        await tx.rollback();
+      }catch{try{await tx.rollback();}catch{}return NextResponse.json({ok:false,code:'SCOPED_BOOKING_ARRIVAL_UNPROVEN'},{status:409});}
+    }
+
     // 2. Validate booking status - must be confirmed or arrived
     const validStatuses = ["confirmed", "arrived", "queued"];
     if (!validStatuses.includes(booking.Status)) {

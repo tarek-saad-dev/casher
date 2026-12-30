@@ -165,7 +165,40 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     }
 
     const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
-    if(cutLegacyWriterFenced(branch.tenantId,Number(cur.recordset[0].BranchID)))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
+    if(cutLegacyWriterFenced(branch.tenantId,Number(cur.recordset[0].BranchID))){
+      if(action==='cancel'){
+        if(typeof branch.tenantId!=='string')return NextResponse.json({ok:false,code:'SCOPED_STAFF_CANCEL_UNPROVEN'},{status:409});
+        const {cancelScopedStaffBookingInTx}=await import('@/lib/booking/claims/scopedStaffBookingCancel');
+        const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        try{
+          const result=await cancelScopedStaffBookingInTx(tx,{bookingId,tenantId:branch.tenantId,branchId:Number(cur.recordset[0].BranchID),userId:userID,
+            reason:typeof cancelReason==='string'&&cancelReason.trim()?cancelReason.trim().slice(0,200):'إلغاء بواسطة الموظف'});
+          if(!result.handled){await tx.rollback();return NextResponse.json({ok:false,code:'SCOPED_STAFF_CANCEL_UNPROVEN'},{status:409});}
+          await tx.commit();
+          if(result.cancelled){
+            try{const {AvailabilityMutationNotifier}=await import('@/lib/booking/AvailabilityMutationNotifier');await AvailabilityMutationNotifier.bookingOccupancyCancelled({employeeId:result.empId,businessDate:result.businessDate,branchId:result.branchId,reason:'scoped_staff_cancel'});}catch{/* after commit */}
+            try{const {scheduleCancelWhatsAppAfterCommit}=await import('@/lib/booking/bookingEventWhatsApp');await scheduleCancelWhatsAppAfterCommit(bookingId);}catch{/* after commit */}
+          }
+          return NextResponse.json({ok:true,action,previousStatus:cur.recordset[0].Status,assignedEmpId:result.empId,bookingDate:result.businessDate,branchId:result.branchId});
+        }catch{try{await tx.rollback();}catch{}return NextResponse.json({ok:false,code:'SCOPED_STAFF_CANCEL_UNPROVEN'},{status:409});}
+      }
+      if(action==='restore'){
+        if(typeof branch.tenantId!=='string')return NextResponse.json({ok:false,code:'SCOPED_BOOKING_RESTORE_UNPROVEN'},{status:409});
+        const {restoreScopedBookingInTx}=await import('@/lib/booking/claims/scopedBookingRestore');
+        const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        try{
+          const result=await restoreScopedBookingInTx(tx,{bookingId,tenantId:branch.tenantId,branchId:Number(cur.recordset[0].BranchID)});
+          if(!result.handled){await tx.rollback();return NextResponse.json({ok:false,code:'SCOPED_BOOKING_RESTORE_UNPROVEN'},{status:409});}
+          await tx.commit();
+          if(result.restored)try{
+            const {AvailabilityMutationNotifier}=await import('@/lib/booking/AvailabilityMutationNotifier');
+            await AvailabilityMutationNotifier.bookingOccupancyChanged({employeeId:result.empId,businessDate:result.businessDate,branchId:result.branchId,reason:'scoped_booking_restore'});
+          }catch{/* best effort after commit */}
+          return NextResponse.json({ok:true,action,previousStatus:cur.recordset[0].Status,assignedEmpId:result.empId,bookingDate:result.businessDate,branchId:result.branchId});
+        }catch{try{await tx.rollback();}catch{}return NextResponse.json({ok:false,code:'SCOPED_BOOKING_RESTORE_UNPROVEN'},{status:409});}
+      }
+      return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
+    }
     const currentStatus = cur.recordset[0].Status;
     const priorEmpId =
       cur.recordset[0].AssignedEmpID != null

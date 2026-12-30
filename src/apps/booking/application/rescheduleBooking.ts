@@ -33,6 +33,7 @@ export type RescheduleOpsBookingInput = {
   targetEmpId?: number;
   targetBranchId?: number | null;
   skipCustomerWhatsApp?: boolean;
+  scopedAffectedActor?: import('@/lib/booking/claims/scopedAffectedActor').ScopedAffectedStaffActor;
   schedulingPortHooks: SchedulingPortHooks;
 };
 

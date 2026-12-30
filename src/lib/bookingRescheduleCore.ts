@@ -721,6 +721,7 @@ export async function rescheduleBookingMove(args: {
   skipCustomerWhatsApp?: boolean;
   schedulingPortHooks?: SchedulingPortHooks;
   useExtractedEventDelivery?: boolean;
+  scopedAffectedActor?: import('@/lib/booking/claims/scopedAffectedActor').ScopedAffectedStaffActor;
 }): Promise<{
   bookingId: number;
   oldStartAt: string;
@@ -745,6 +746,7 @@ export async function rescheduleBookingMove(args: {
     skipCustomerWhatsApp,
     schedulingPortHooks,
     useExtractedEventDelivery,
+    scopedAffectedActor,
   } = args;
 
   const preCheck = await validateBookingMove({
@@ -833,6 +835,12 @@ export async function rescheduleBookingMove(args: {
     const scopedMoveMode=sourceMode==='cut_enforce';
     let scopedOwner:string|null|undefined;
     if(scopedMoveMode){
+      if(source==='operations_affected'||source==='operations_affected_bulk'){
+        if(!scopedAffectedActor||!schedulingPortHooks||schedulingPortHooks.tenantId.toLowerCase()!==scopedAffectedActor.tenantId.toLowerCase()||effectiveBranchId!==scopedAffectedActor.branchId)throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
+        const {assertScopedAffectedActorInTx}=await import('@/lib/booking/claims/scopedAffectedActor');
+        const actor=await assertScopedAffectedActorInTx(transaction,{bookingId,actor:scopedAffectedActor,userId});
+        if(!actor.handled||actor.branchId!==sourceBinding.branchId||actor.empId!==sourceBinding.empId)throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
+      }
       const r=await transaction.request().input('id',sql.Int,bookingId).query<{
         BranchID:number;AssignedEmpID:number;Status:string;AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;
       }>('SELECT BranchID,AssignedEmpID,Status,AbsoluteStartUtc,AbsoluteEndUtc FROM dbo.Bookings WITH(UPDLOCK,HOLDLOCK) WHERE BookingID=@id');

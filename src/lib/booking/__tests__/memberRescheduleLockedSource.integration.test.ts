@@ -80,23 +80,23 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         AbsoluteStartUtc DATETIME2(3) NULL, AbsoluteEndUtc DATETIME2(3) NULL,
         PublicWorkDate DATE NULL, PublicDayOffset TINYINT NULL, ConvertedInvID INT NULL,
         ConvertedInvType NVARCHAR(50) NULL, QueueTicketID INT NULL);
-      CREATE TABLE dbo.BookingServices(BookingServiceID INT PRIMARY KEY, BookingID INT NOT NULL,
+      CREATE TABLE dbo.BookingServices(BookingServiceID INT IDENTITY PRIMARY KEY, BookingID INT NOT NULL,
         ProID INT NOT NULL, EmpID INT NULL, Qty DECIMAL(10,2) NOT NULL, Price DECIMAL(10,2) NOT NULL,
         DurationMinutes INT NULL);
       CREATE INDEX IX_MemberMoveFixture_BookingServices ON dbo.BookingServices(BookingID);
       ALTER TABLE dbo.Bookings ADD BookingDate DATE NULL, StartTime TIME NULL, EndTime TIME NULL,
         Source NVARCHAR(30) NULL, Notes NVARCHAR(500) NULL, PublicCancelledAtUtc DATETIME2 NULL;
-      CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20));
-      CREATE TABLE dbo.TblBookingCashierHandoff(BookingID INT);
+      CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20),invID INT NULL,GrandTotal DECIMAL(10,2) NULL,PayDue DECIMAL(10,2) NULL,Notes2 NVARCHAR(500) NULL); CREATE TABLE dbo.TblinvServPayment(invID INT,invType NVARCHAR(20),PayValue DECIMAL(10,2)); CREATE TABLE dbo.TblinvServDetail(invID INT,invType NVARCHAR(20),ProID INT,EmpID INT,Qty DECIMAL(10,2));
+      CREATE TABLE dbo.TblBookingCashierHandoff(HandoffID INT IDENTITY PRIMARY KEY,BookingID INT,Status NVARCHAR(20) NULL,BranchID INT,EmpID INT,TenantId NVARCHAR(100),PayloadJson NVARCHAR(MAX),ChargedInvID INT NULL,ChargedAt DATETIME2 NULL,LockedByUserID INT NULL,LockedAt DATETIME2 NULL,UpdatedAt DATETIME2 NULL);
       CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
-      CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20));
-      ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL;
+      CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20),TenantId NVARCHAR(100),BranchID INT,OriginalEmpID INT,ProID INT,OperationalDate DATE,BookingServiceID INT,UpdatedAt DATETIME2);
+      ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL, CancelledAt DATETIME2 NULL, CancelReason NVARCHAR(500) NULL;
       ALTER TABLE dbo.TblBranch ADD IsActive BIT,PublicBookingEnabled BIT,LifecycleStatus NVARCHAR(30);
       CREATE TABLE dbo.QueueBookingSettings(BranchID INT,SalonName NVARCHAR(50),Timezone NVARCHAR(50),Currency NVARCHAR(10),BookingEnabled BIT,AllowSpecificBarber BIT,AllowNearestBarber BIT,DefaultMode NVARCHAR(30),SlotIntervalMinutes INT,MaxBookingDaysAhead INT,MinNoticeMinutes INT,DefaultServiceDurationMinutes INT,DefaultServiceMinutes INT);
       INSERT dbo.QueueBookingSettings VALUES(1,N'CUT Fixture',N'Africa/Cairo',N'EGP',1,1,1,N'specific',15,14,30,30,30),(0,N'Other fixture',N'Asia/Tokyo',N'JPY',0,0,0,N'nearest',30,1,120,90,90);
-      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER,EmpName NVARCHAR(80),Job NVARCHAR(50),isActive BIT,EmploymentType NVARCHAR(40),IsAttendanceExempt BIT,DefaultCheckInTime TIME,DefaultCheckOutTime TIME);
+      ALTER TABLE dbo.QueueBookingSettings ADD QueuePrefix NVARCHAR(20) NULL,QueueStartNumber INT NULL; UPDATE dbo.QueueBookingSettings SET QueuePrefix=N'FIX',QueueStartNumber=1 WHERE BranchID=1; CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER,EmpName NVARCHAR(80),Job NVARCHAR(50),isActive BIT,EmploymentType NVARCHAR(40),IsAttendanceExempt BIT,DefaultCheckInTime TIME,DefaultCheckOutTime TIME);
       INSERT dbo.TblEmp VALUES(9,'413d433e-f36b-1410-8820-009ec495c7e1',N'Kareem',N'Barber',1,N'full_time',0,'09:00','23:00');
-      CREATE TABLE dbo.TblEmpBranchAssignment(EmpID INT,BranchID INT,IsActive BIT,CanReceiveBookings BIT,EffectiveFrom DATE,EffectiveTo DATE NULL);
+      CREATE TABLE dbo.TblEmpServiceSettings(EmpID INT,ProID INT,IsActive BIT,DurationMinutes INT); CREATE TABLE dbo.TblEmpBranchAssignment(EmpID INT,BranchID INT,IsActive BIT,CanReceiveBookings BIT,EffectiveFrom DATE,EffectiveTo DATE NULL);
       INSERT dbo.TblEmpBranchAssignment VALUES(9,1,1,1,'2020-01-01',NULL);
       CREATE TABLE dbo.TblPro(ProID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER,ProName NVARCHAR(80),ProNameAr NVARCHAR(80),SPrice1 DECIMAL(12,2),DurationMinutes INT,isDeleted BIT,ProType NVARCHAR(20),CatID INT);
       CREATE TABLE dbo.TblCat(CatID INT,TenantId UNIQUEIDENTIFIER,CatName NVARCHAR(80),CatType NVARCHAR(20));
@@ -113,8 +113,8 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.TblEmpDailyAdjustment(AdjustmentID INT,BranchID INT,EmpID INT,BusinessDate DATE,AdjustmentType NVARCHAR(40),ReasonCode NVARCHAR(40),ReasonText NVARCHAR(100),Source NVARCHAR(40),CreatedBy INT,CreatedAt DATETIME2,Version INT,IsActive BIT,CancelledAt DATETIME2);
       CREATE TABLE dbo.TblEmpDailyAdjustmentWindow(AdjustmentWindowID INT,AdjustmentID INT,StartTime TIME,EndTime TIME,EndDayOffset INT,SortOrder INT);
       CREATE TABLE dbo.TblBranchExceptionalHours(ExceptionID INT,BranchID INT,BusinessDate DATE,IsClosed BIT,OpenTime TIME,CloseTime TIME,EndDayOffset INT,IsActive BIT,CancelledAt DATETIME2);
-      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT,BranchID INT NULL);
-      CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT);
+      CREATE SEQUENCE dbo.FixtureQueueTicketId AS INT START WITH 10000 INCREMENT BY 1; CREATE TABLE dbo.QueueTickets(QueueTicketID INT DEFAULT NEXT VALUE FOR dbo.FixtureQueueTicketId,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT,BranchID INT NULL,BookingID INT NULL,ClientID INT NULL,CancelledAt DATETIME2 NULL,Notes NVARCHAR(500) NULL,UpdatedAt DATETIME2 NULL,CalledAt DATETIME2 NULL,ArrivedAt DATETIME2 NULL,ServiceEndedAt DATETIME2 NULL);
+      ALTER TABLE dbo.QueueTickets ADD AnnouncedAt DATETIME2 NULL,TicketPrefix NVARCHAR(20),Source NVARCHAR(30),Priority INT,CreatedByUserID INT,EstimatedWaitMinutes INT,WaitingCountAtCreation INT; CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT,ProID INT,ProName NVARCHAR(80),Qty DECIMAL(10,2),Price DECIMAL(10,2)); CREATE TABLE dbo.QueueTicketHistory(QueueTicketID INT,OldStatus NVARCHAR(30),NewStatus NVARCHAR(30),ActionType NVARCHAR(30),ActionByUserID INT,Notes NVARCHAR(500));
       CREATE TABLE dbo.TblBookingHold(HoldID BIGINT IDENTITY PRIMARY KEY,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200) UNIQUE,BusinessDate DATE,SessionKey NVARCHAR(120),ClientRequestId NVARCHAR(80),ConsumedAt DATETIME2,ReleasedAt DATETIME2);
       CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(80),BookingID INT,OwnerKey NVARCHAR(120),ExpiresAtUtc DATETIME2,CreatedAtUtc DATETIME2 DEFAULT SYSUTCDATETIME(),UNIQUE(EmpID,AbsoluteSlotStartUtc));
       IF OBJECT_ID(N'dbo.TenantAppEntitlement',N'U') IS NULL CREATE TABLE dbo.TenantAppEntitlement(TenantId UNIQUEIDENTIFIER,AppCode NVARCHAR(64),Status NVARCHAR(20),Source NVARCHAR(20),InstalledAt DATETIME2,DisabledAt DATETIME2);
@@ -140,7 +140,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         (104,N'BK-EEEEEE',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
         (105,N'BK-EEEEEE',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
         (106,N'BK-FFFFFF',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL);
-      INSERT dbo.BookingServices VALUES (1000,100,77,9,1,200,30),(1006,106,77,9,1,200,30);
+      SET IDENTITY_INSERT dbo.BookingServices ON; INSERT dbo.BookingServices(BookingServiceID,BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES (1000,100,77,9,1,200,30),(1006,106,77,9,1,200,30); SET IDENTITY_INSERT dbo.BookingServices OFF;
       INSERT dbo.CutClubMemberAccount(AccountID,TenantId,PhoneNormalized,LegacyClientID,LinkStatus,
         LinkApprovedBy,LinkApprovedAtUtc,LinkProofType)
         VALUES ('${account}','${tenant}',N'201557994946',7,N'ACTIVE',1,SYSUTCDATETIME(),N'IN_PERSON_ID');
@@ -550,7 +550,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     await inTransaction(async tx=>{
       await tx.request().query(`
         ALTER TABLE dbo.QueueTickets ADD ExpectedStartAt DATETIME2 NULL,ExpectedEndAt DATETIME2 NULL,
-          LastStatusChangedAt DATETIME2 NULL,ServiceEndedAt DATETIME2 NULL,ArrivedAt DATETIME2 NULL,CalledAt DATETIME2 NULL;
+          LastStatusChangedAt DATETIME2 NULL;
         INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes)
           VALUES(701,N'FIX-UNKNOWN',1,N'completed',9,'2026-12-28T10:00:00','2026-12-28','2026-12-28T09:30:00',NULL),
                 (702,N'FIX-KNOWN',2,N'completed',9,'2026-12-28T11:00:00','2026-12-28','2026-12-28T10:30:00',40);
@@ -1019,5 +1019,562 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       expect((await claims.listByHoldToken(holdToken)).length).toBe(0);expect((await claims.listByBookingId(9015)).length).toBe(3);
     });}finally{scopedReleaseFixture.enabled=true;if(old===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=old;}
   });
+
+  it('expired scoped hold terminalizes and removes exact remaining expired rows; wrong holder or live hold never touched',async()=>{
+    const api=await import('../claims/strictScopedClaimHold');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const h=await api.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval);
+      await expect(api.expireStrictScopedClaimHoldInTx(tx,h.holdToken)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      const claims=bindBookingSlotClaimTx(tx);expect((await claims.listByHoldToken(h.holdToken)).length).toBe(3);
+      const expired=new Date(Date.now()-1000);
+      await tx.request().input('hold',mssql.NVarChar(200),h.holdToken).input('exp',mssql.DateTime2,expired)
+        .query("UPDATE dbo.TblBookingHold SET ExpiresAt=@exp WHERE HoldKey=@hold;UPDATE dbo.TblBookingSlotClaim SET ExpiresAtUtc=@exp WHERE HoldToken=@hold;");
+      expect(await api.expireStrictScopedClaimHoldInTx(tx,h.holdToken)).toBe('expired');
+      expect(await api.expireStrictScopedClaimHoldInTx(tx,h.holdToken)).toBe('replay');
+      expect((await claims.listByHoldToken(h.holdToken)).length).toBe(0);
+    });
+  });
+  it('scoped invoice conversion releases exact booking claims only after actual same-branch/client invoice link, all in caller transaction',async()=>{
+    const {markBookingConverted}=await import('@/apps/booking/internal/bookingRepository');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    try{await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      await putScopedBooking(tx,9020);
+      const claims=bindBookingSlotClaimTx(tx);
+      await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9020,startAt:strictInterval.startAt,endAt:strictInterval.endAt});
+      const input={bookingId:9020,legacyInvId:9020,legacyInvType:'service'};
+      await expect(markBookingConverted(tx,input)).rejects.toThrow('SCOPED_CLAIMS_UNPROVEN');
+      expect((await claims.listByBookingId(9020)).length).toBe(3);
+      await tx.request().query("INSERT dbo.TblinvServHead(BranchID,ClientID,invDate,invType,invID) VALUES(1,7,'2027-01-20',N'service',9020)");
+      await markBookingConverted(tx,input);
+      expect((await claims.listByBookingId(9020)).length).toBe(0);
+      const row=await tx.request().query('SELECT Status,ConvertedInvID,ConvertedInvType FROM dbo.Bookings WHERE BookingID=9020');
+      expect(row.recordset[0]).toMatchObject({Status:'completed',ConvertedInvID:9020,ConvertedInvType:'service'});
+    });}finally{if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
+  });
+
+  it('new scoped hold terminalizes older expired hold for same employee, including lazily purged claim rows, without touching another employee',async()=>{
+    const api=await import('../claims/strictScopedClaimHold');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const first=await api.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval);
+      const expired=new Date(Date.now()-1000);
+      await tx.request().input('hold',mssql.NVarChar(200),first.holdToken).input('exp',mssql.DateTime2,expired).query(
+        "UPDATE dbo.TblBookingHold SET ExpiresAt=@exp WHERE HoldKey=@hold;UPDATE dbo.TblBookingSlotClaim SET ExpiresAtUtc=@exp WHERE HoldToken=@hold;DELETE FROM dbo.TblBookingSlotClaim WHERE HoldToken=@hold;");
+      const next=await api.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval);
+      expect(next.holdToken).not.toBe(first.holdToken);
+      const state=await tx.request().input('old',mssql.NVarChar(200),first.holdToken).query('SELECT Status FROM dbo.TblBookingHold WHERE HoldKey=@old');
+      expect(state.recordset[0].Status).toBe('expired');
+      expect((await bindBookingSlotClaimTx(tx).listByHoldToken(next.holdToken)).length).toBe(3);
+    });
+  });
+
+  it('actual scoped employee add-on refuses an occupied claim extension and preserves old booking, then extends exact claim coverage on retry',async()=>{
+    const {reserveAddon}=await import('@/lib/employee-portal/bookingAddonAvailability');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let end:Date;
+    try{
+      await readyScopedTest(seed);await prepareCanonicalMove(seed);
+      const row=await seed.request().query('SELECT AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=100');end=new Date(row.recordset[0].AbsoluteEndUtc);
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9021,startAt:end,endAt:new Date(end.getTime()+1800000)});
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      const args={bookingId:100,empId:9,tenantId:tenant,proId:77,expectedEndAt:end.toISOString()};
+      const conflict=await reserveAddon(args);expect(conflict.ok).toBe(false);
+      const before=await pool!.request().query('SELECT AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=100;');
+      let sets=before.recordsets as Array<Array<Record<string,unknown>>>;expect(new Date(String(sets[0][0].AbsoluteEndUtc)).getTime()).toBe(end.getTime());expect(sets[1][0].n).toBe(6);expect(sets[2][0].n).toBe(1);
+      await pool!.request().query('DELETE dbo.TblBookingSlotClaim WHERE BookingID=9021');
+      const success=await reserveAddon(args);expect(success.ok).toBe(true);
+      const after=await pool!.request().query('SELECT AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=100;');
+      sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(new Date(String(sets[0][0].AbsoluteEndUtc)).getTime()).toBe(end.getTime()+1800000);expect(sets[1][0].n).toBe(12);expect(sets[2][0].n).toBe(2);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9021;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
+
+  it('actual scoped queue cancel verifies branch and releases linked booking claims atomically, never frees in-service ticket',async()=>{
+    const {cancelQueueTicketCore}=await import('@/lib/queueCancelCore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await readyScopedTest(seed);await putScopedBooking(seed,9030,strictInterval);
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9030,startAt:strictInterval.startAt,endAt:strictInterval.endAt});
+      await seed.request().input('day',mssql.Date,strictInterval.businessDate).input('start',mssql.DateTime2,strictInterval.startAt).query(
+        "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,BookingID,ClientID) VALUES(9030,N'FIX-CANCEL',2,N'waiting',9,@start,@day,SYSUTCDATETIME(),12,1,9030,7),(9031,N'FIX-ACTIVE',3,N'in_service',9,@start,@day,SYSUTCDATETIME(),12,1,NULL,7)");
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      await expect(cancelQueueTicketCore({ticketId:9030,sessionBranchId:3,cancelBooking:true})).rejects.toThrow();
+      await expect(cancelQueueTicketCore({ticketId:9031,sessionBranchId:1,cancelBooking:false})).rejects.toThrow();
+      const result=await cancelQueueTicketCore({ticketId:9030,sessionBranchId:1,cancelBooking:true});expect(result.bookingCancelled).toBe(true);
+      const check=await pool!.request().query("SELECT Status FROM dbo.QueueTickets WHERE QueueTicketID=9030;SELECT Status FROM dbo.Bookings WHERE BookingID=9030;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9030;SELECT Status FROM dbo.QueueTickets WHERE QueueTicketID=9031");
+      const sets=check.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('cancelled');expect(sets[1][0].Status).toBe('cancelled');expect(sets[2][0].n).toBe(0);expect(sets[3][0].Status).toBe('in_service');
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9030;DELETE dbo.QueueTickets WHERE QueueTicketID IN(9030,9031);DELETE dbo.Bookings WHERE BookingID=9030;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
+
+  it('scoped queue transfer proves destination actual claims, writes history once, and refuses linked transfer or active-service cancellation',async()=>{
+    const {mutateScopedQueueInTx}=await import('@/lib/booking/claims/scopedQueueLifecycle');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const day=shiftBusinessDate(getCairoBusinessDate(),1);
+    const start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'19:00',calendarDayOffset:0}));
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      await tx.request().query("INSERT dbo.TblEmp VALUES(19,'"+tenant+"',N'Fixture',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.TblEmpBranchAssignment VALUES(19,1,1,1,'2020-01-01',NULL);INSERT dbo.TblEmpBranchWorkSchedule(EmpID,BranchID,DayOfWeek,IsWorking,StartTime,EndTime,IsActive,EffectiveFrom) SELECT 19,1,d,1,'09:00','23:00',1,'2020-01-01' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d);");
+      await tx.request().input('day',mssql.Date,day).input('start',mssql.DateTime2,start).query(
+        "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,BookingID,ClientID) VALUES(9032,N'FIX-TRANSFER',4,N'waiting',9,@start,@day,SYSUTCDATETIME(),15,1,NULL,7),(9033,N'FIX-LINK',5,N'waiting',9,@start,@day,SYSUTCDATETIME(),15,1,100,7),(9034,N'FIX-SERVICE',6,N'in_service',9,@start,@day,SYSUTCDATETIME(),15,1,NULL,7)");
+      const claims=bindBookingSlotClaimTx(tx);await txClaimBookingInterval(claims,{empId:19,branchId:1,bookingId:9032,startAt:start,endAt:new Date(start.getTime()+900000)});
+      const args={ticketId:9032,branchId:1,tenantId:tenant,userId:1,action:'transfer',transferEmpId:19};
+      await expect(mutateScopedQueueInTx(tx,args,env)).rejects.toThrow();
+      await claims.deleteByBookingId(9032);
+      expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'waiting'});
+      const proof=await tx.request().query("SELECT EmpID FROM dbo.QueueTickets WHERE QueueTicketID=9032;SELECT COUNT(*) n FROM dbo.QueueTicketHistory WHERE QueueTicketID=9032");
+      const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].EmpID).toBe(19);expect(sets[1][0].n).toBe(1);
+      await expect(mutateScopedQueueInTx(tx,{...args,ticketId:9033},env)).rejects.toThrow();
+      await expect(mutateScopedQueueInTx(tx,{...args,ticketId:9034,action:'cancelled'},env)).rejects.toThrow();
+    });
+  });
+
+  it('scoped linked queue service start retains claims and done proves actual start before terminal booking claim release',async()=>{
+    const {mutateScopedQueueInTx}=await import('@/lib/booking/claims/scopedQueueLifecycle');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      // Derive a future-ish live interval from SQL's real UTC instant; fixture expands today's
+      // canonical schedule as needed without overriding any production policy.
+      const now=(await tx.request().query('SELECT SYSUTCDATETIME() n')).recordset[0].n as Date;
+      const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(now));
+      const from=hour<4?'23:00':hour>=22?'21:00':'00:00',to=hour<4?'06:00':hour>=22?'03:00':'23:59';
+      await tx.request().input('from',mssql.VarChar(5),from).input('to',mssql.VarChar(5),to)
+        .query('UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime=@from,EndTime=@to WHERE EmpID=9 AND BranchID=1');
+      const date=getCairoBusinessDate(now),start=new Date(Math.ceil(now.getTime()/300000)*300000);
+      const end=new Date(start.getTime()+15*60000);
+      const interval={...strictInterval,businessDate:date,startAt:start,endAt:end};
+      await putScopedBooking(tx,9035,interval);
+      const claims=bindBookingSlotClaimTx(tx);await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9035,startAt:start,endAt:end});
+      await tx.request().input('day',mssql.Date,date).input('start',mssql.DateTime2,start).query(
+        "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,BookingID,ClientID) VALUES(9035,N'FIX-START',7,N'waiting',9,@start,@day,SYSUTCDATETIME(),15,1,9035,7)");
+      const args={ticketId:9035,branchId:1,tenantId:tenant,userId:1,action:'in_service'};
+      expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'in_service'});
+      expect((await claims.listByBookingId(9035)).length).toBe(3);
+      expect(await mutateScopedQueueInTx(tx,{...args,action:'done'},env)).toMatchObject({handled:true,newStatus:'done'});
+      expect(await mutateScopedQueueInTx(tx,{...args,action:'done'},env)).toMatchObject({handled:true,newStatus:'done'});
+      const proof=await tx.request().query("SELECT Status,ServiceStartedAt,ServiceEndedAt FROM dbo.QueueTickets WHERE QueueTicketID=9035;SELECT Status FROM dbo.Bookings WHERE BookingID=9035;SELECT COUNT(*) n FROM dbo.QueueTicketHistory WHERE QueueTicketID=9035");
+      const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('done');expect(sets[0][0].ServiceStartedAt).toBeTruthy();expect(sets[0][0].ServiceEndedAt).toBeTruthy();expect(sets[1][0].Status).toBe('completed');expect(sets[2][0].n).toBe(2);expect((await claims.listByBookingId(9035)).length).toBe(0);
+    });
+  });
+
+  it('scoped cross-employee add-on assignment refuses an orphan target claim and keeps source claims unchanged',async()=>{
+    const {assignAddonTransfer}=await import('@/lib/booking/addonTransfer');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let start:Date;
+    try{
+      await readyScopedTest(seed);
+      const day=shiftBusinessDate(getCairoBusinessDate(),1);
+      start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'20:30',calendarDayOffset:0}));
+      const begin=new Date(start.getTime()-1800000);
+      await putScopedBooking(seed,9040,{...strictInterval,businessDate:day,startAt:begin,endAt:start});
+      await seed.request().input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='20:00',EndTime='20:30',Source=N'website' WHERE BookingID=9040;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9040,77,9,1,200,30)");
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9040,startAt:begin,endAt:start});
+      await seed.request().query("INSERT dbo.TblEmp VALUES(29,'"+tenant+"',N'Fixture',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.TblEmpBranchAssignment VALUES(29,1,1,1,'2020-01-01',NULL);INSERT dbo.TblEmpBranchWorkSchedule(EmpID,BranchID,DayOfWeek,IsWorking,StartTime,EndTime,IsActive,EffectiveFrom) SELECT 29,1,d,1,'09:00','23:00',1,'2020-01-01' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d);INSERT dbo.TblBookingAddonTransferRequest(BookingID,RequestID,TenantId,BranchID,OriginalEmpID,ProID,Status) VALUES(9040,9040,'"+tenant+"',1,9,77,N'pending');");
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:29,branchId:1,bookingId:9041,startAt:start,endAt:new Date(start.getTime()+1800000)});
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      // Actual service entry point; an orphan BOOKING claim has no legacy booking row.
+      const args={requestId:9040,assignedEmpId:29,proposedStartAt:start.toISOString(),tenantId:tenant,branchId:1};
+      await expect(assignAddonTransfer(args)).rejects.toThrow('SCOPED_ADDON_TRANSFER_UNPROVEN');
+      const before=await pool!.request().query('SELECT Status FROM dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=9040;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9040');
+      let sets=before.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('pending');expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(6);
+      await pool!.request().query('DELETE dbo.TblBookingSlotClaim WHERE BookingID=9041');
+      const success=await assignAddonTransfer(args);expect(success.assignedEmpId).toBe(29);
+      const after=await pool!.request().query('SELECT Status,AssignedEmpID,StartAtUtc,EndAtUtc FROM dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=9040;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9040');
+      sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'assigned',AssignedEmpID:29});expect(new Date(String(sets[0][0].StartAtUtc)).getTime()).toBe(start.getTime());expect(new Date(String(sets[0][0].EndAtUtc)).getTime()).toBe(start.getTime()+1800000);expect(sets[1][0].n).toBe(2);expect(sets[2][0].n).toBe(6);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9041;DELETE dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;DELETE dbo.BookingServices WHERE BookingID=9040;DELETE dbo.TblBookingSlotClaim WHERE BookingID=9040;DELETE dbo.Bookings WHERE BookingID=9040;DELETE dbo.TblEmpBranchWorkSchedule WHERE EmpID=29;DELETE dbo.TblEmpBranchAssignment WHERE EmpID=29;DELETE dbo.TblEmp WHERE EmpID=29;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
+
+  it('scoped restore acquires fresh exact claims before restoring a cancelled booking, never overwrites a competing claim',async()=>{
+    const {restoreScopedBookingInTx}=await import('../claims/scopedBookingRestore');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const day=shiftBusinessDate(getCairoBusinessDate(),2),start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0})),end=new Date(start.getTime()+1800000);
+      await putScopedBooking(tx,9042,{...strictInterval,businessDate:day,startAt:start,endAt:end});
+      await tx.request().input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET Status=N'cancelled',BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='15:00',EndTime='15:30',Source=N'website',CancelledAt=SYSUTCDATETIME() WHERE BookingID=9042;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9042,77,9,1,200,30)");
+      const claims=bindBookingSlotClaimTx(tx);
+      await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9043,startAt:start,endAt:end});
+      const args={bookingId:9042,tenantId:tenant,branchId:1};
+      await expect(restoreScopedBookingInTx(tx,args,env)).rejects.toThrow();
+      const before=await tx.request().query("SELECT Status FROM dbo.Bookings WHERE BookingID=9042");expect(before.recordset[0].Status).toBe('cancelled');expect((await claims.listByBookingId(9042)).length).toBe(0);
+      await claims.deleteByBookingId(9043);
+      await expect(restoreScopedBookingInTx(tx,{...args,tenantId:foreign},env)).rejects.toThrow();
+      expect(await restoreScopedBookingInTx(tx,args,env)).toMatchObject({handled:true,restored:true});
+      expect((await claims.listByBookingId(9042)).length).toBe(6);
+      const after=await tx.request().query("SELECT Status,CancelledAt FROM dbo.Bookings WHERE BookingID=9042");expect(after.recordset[0]).toMatchObject({Status:'confirmed',CancelledAt:null});
+      expect(await restoreScopedBookingInTx(tx,args,env)).toMatchObject({handled:true,restored:false});
+      expect((await claims.listByBookingId(9042)).length).toBe(6);
+    });
+  });
+
+  it('scoped booking arrival creates one exact-duration linked queue and service audit while retaining original booking claims',async()=>{
+    const {arriveScopedBookingInTx}=await import('../claims/scopedBookingArrival');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const now=(await tx.request().query('SELECT SYSUTCDATETIME() n')).recordset[0].n as Date;
+      const day=getCairoBusinessDate(now),start=new Date(Math.ceil((now.getTime()+15*60000)/300000)*300000),end=new Date(start.getTime()+1800000);
+      const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(start));
+      const hm=(d:Date)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d);
+      const datePart=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(start);
+      const dayOffset=datePart===day?0:1;
+      const from=hour<4?'23:00':hour>=22?'21:00':'00:00',to=hour<4?'06:00':hour>=22?'04:00':'23:59';
+      await tx.request().input('from',mssql.VarChar(5),from).input('to',mssql.VarChar(5),to).query('UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime=@from,EndTime=@to WHERE EmpID=9 AND BranchID=1');
+      await putScopedBooking(tx,9044,{...strictInterval,businessDate:day,startAt:start,endAt:end});
+      await tx.request().input('day',mssql.Date,day).input('startClock',mssql.VarChar(5),hm(start)).input('endClock',mssql.VarChar(5),hm(end)).input('offset',mssql.Int,dayOffset)
+        .query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=@offset,StartTime=@startClock,EndTime=@endClock,Source=N'website' WHERE BookingID=9044;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9044,77,9,1,200,30)");
+      const claims=bindBookingSlotClaimTx(tx);await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9044,startAt:start,endAt:end});
+      const args={bookingId:9044,branchId:1,tenantId:tenant,userId:1,priority:1};
+      await expect(arriveScopedBookingInTx(tx,{...args,tenantId:foreign},env)).rejects.toThrow();
+      const first=await arriveScopedBookingInTx(tx,args,env);expect(first).toMatchObject({handled:true,created:true});
+      const replay=await arriveScopedBookingInTx(tx,args,env);expect(replay).toMatchObject({handled:true,created:false});
+      if(!first.handled||!replay.handled)throw Error('expected scoped result');expect(replay.queueTicketId).toBe(first.queueTicketId);
+      const proof=await tx.request().input('ticket',mssql.Int,first.queueTicketId).query("SELECT QueueTicketID,Status,DurationMinutes,BookingID,BranchID,EmpID,EstimatedStartTime FROM dbo.QueueTickets WHERE QueueTicketID=@ticket;SELECT Status,QueueTicketID FROM dbo.Bookings WHERE BookingID=9044;SELECT COUNT(*) n FROM dbo.QueueTicketServices WHERE QueueTicketID=@ticket;SELECT COUNT(*) n FROM dbo.QueueTicketHistory WHERE QueueTicketID=@ticket;SELECT COUNT(*) n FROM dbo.QueueTickets WHERE BookingID=9044");
+      const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'waiting',DurationMinutes:30,BookingID:9044,BranchID:1,EmpID:9});expect(new Date(String(sets[0][0].EstimatedStartTime)).getTime()).toBe(start.getTime());expect(sets[1][0]).toMatchObject({Status:'queued',QueueTicketID:first.queueTicketId});expect(sets[2][0].n).toBe(1);expect(sets[3][0].n).toBe(1);expect(sets[4][0].n).toBe(1);expect((await claims.listByBookingId(9044)).length).toBe(6);
+    });
+  });
+
+  it('scoped paid handoff closes exact original booking claims only after valid invoice, refuses mismatched invoice replay',async()=>{
+    const {markHandoffCharged}=await import('@/lib/booking/cashierHandoff');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let hid:number;
+    try{
+      await readyScopedTest(seed);await putScopedBooking(seed,9045,strictInterval);
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9045,startAt:strictInterval.startAt,endAt:strictInterval.endAt});
+      await seed.request().query("INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9045,77,9,1,200,12)");
+      const h=await seed.request().input('tenant',mssql.NVarChar(100),tenant).input('payload',mssql.NVarChar(mssql.MAX),JSON.stringify({services:[{proId:77,qty:1,source:'booked'}]})).query("INSERT dbo.TblBookingCashierHandoff(BookingID,BranchID,EmpID,TenantId,Status,PayloadJson) OUTPUT INSERTED.HandoffID VALUES(9045,1,9,@tenant,N'pending',@payload)");
+      hid=h.recordset[0].HandoffID;
+      await seed.request().input('marker',mssql.NVarChar(500),'CUT_HANDOFF:'+hid+'|').query("INSERT dbo.TblinvServHead(BranchID,ClientID,invDate,invType,invID,GrandTotal,PayDue,Notes2) VALUES(1,7,'2027-01-20',N'service',9045,200,0,@marker);INSERT dbo.TblinvServPayment VALUES(9045,N'service',200);INSERT dbo.TblinvServDetail VALUES(9045,N'service',77,9,1)");
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      const args={handoffId:hid,branchId:1,tenantId:tenant,invId:9045,invType:'service'};
+      expect(await markHandoffCharged({...args,invType:'wrong'})).toBe(false);
+      const before=await pool!.request().query("SELECT Status FROM dbo.Bookings WHERE BookingID=9045;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9045");let sets=before.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('confirmed');expect(sets[1][0].n).toBe(3);
+      expect(await markHandoffCharged(args)).toBe(true);
+      const after=await pool!.request().query("SELECT Status,ConvertedInvID,ConvertedInvType FROM dbo.Bookings WHERE BookingID=9045;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9045;SELECT Status,ChargedInvID FROM dbo.TblBookingCashierHandoff WHERE BookingID=9045");sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'completed',ConvertedInvID:9045,ConvertedInvType:'service'});expect(sets[1][0].n).toBe(0);expect(sets[2][0]).toMatchObject({Status:'charged',ChargedInvID:9045});
+      expect(await markHandoffCharged(args)).toBe(true);expect(await markHandoffCharged({...args,invType:'wrong'})).toBe(false);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9045;DELETE dbo.TblBookingCashierHandoff WHERE BookingID=9045;DELETE dbo.BookingServices WHERE BookingID=9045;DELETE dbo.Bookings WHERE BookingID=9045;DELETE dbo.TblinvServDetail WHERE invID=9045;DELETE dbo.TblinvServPayment WHERE invID=9045;DELETE dbo.TblinvServHead WHERE invID=9045;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
+
+  it('scoped linked queue completion and invoice conversion commute with exact invoice and actual service proof, releasing claims once',async()=>{
+    const {mutateScopedQueueInTx}=await import('../claims/scopedQueueLifecycle');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const repository=await import('@/apps/booking/internal/bookingRepository');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    try{
+      await inTransaction(async tx=>{
+        await readyScopedTest(tx);
+        const day=shiftBusinessDate(getCairoBusinessDate(),3);
+        const begin=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'12:00',calendarDayOffset:0}));
+        for(const [i,bookingId] of [9046,9047].entries()){
+          const startAt=new Date(begin.getTime()+i*3600000),endAt=new Date(startAt.getTime()+1800000);
+          await putScopedBooking(tx,bookingId,{...strictInterval,businessDate:day,startAt,endAt});
+          await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId,startAt,endAt});
+          await tx.request().input('id',mssql.Int,bookingId).input('start',mssql.DateTime2,startAt).input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET Status=N'in_service',QueueTicketID=@id WHERE BookingID=@id;INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,BookingID,ClientID,ServiceStartedAt) VALUES(@id,N'FIX-BILL',8,N'in_service',9,@start,@day,SYSUTCDATETIME(),30,1,@id,7,DATEADD(minute,-5,SYSUTCDATETIME()));INSERT dbo.TblinvServHead(BranchID,ClientID,invDate,invType,invID) VALUES(1,7,@day,N'service',@id)");
+          const args={ticketId:bookingId,branchId:1,tenantId:tenant,userId:1,action:'done'};
+          const inv={bookingId,legacyInvId:bookingId,legacyInvType:'service'};
+          if(i===0){await repository.markBookingConverted(tx,inv);expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'done'});}
+          else{expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'done'});await repository.markBookingConverted(tx,inv);}
+          expect((await bindBookingSlotClaimTx(tx).listByBookingId(bookingId)).length).toBe(0);
+          const p=await tx.request().input('id',mssql.Int,bookingId).query("SELECT Status,ConvertedInvID,ConvertedInvType FROM dbo.Bookings WHERE BookingID=@id;SELECT Status FROM dbo.QueueTickets WHERE QueueTicketID=@id");
+          const sets=p.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'completed',ConvertedInvID:bookingId,ConvertedInvType:'service'});expect(sets[1][0].Status).toBe('done');
+        }
+      });
+    }finally{if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
+  });
+
+  it('scoped announce only calls an admitted waiting ticket, supports explicit repeat without reopening completed queue',async()=>{
+    const {mutateScopedQueueInTx}=await import('../claims/scopedQueueLifecycle');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const day=shiftBusinessDate(getCairoBusinessDate(),4),start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0}));
+      await tx.request().input('day',mssql.Date,day).input('start',mssql.DateTime2,start).query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,ClientID) VALUES(9048,N'FIX-ANNOUNCE',8,N'waiting',9,@start,@day,SYSUTCDATETIME(),30,1,7),(9049,N'FIX-DONE',9,N'done',9,@start,@day,SYSUTCDATETIME(),30,1,7)");
+      const args={ticketId:9048,branchId:1,tenantId:tenant,userId:1,action:'announce'};
+      await expect(mutateScopedQueueInTx(tx,{...args,ticketId:9049,forceAnnounce:true},env)).rejects.toThrow();
+      expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'called',changed:true,empId:9,branchId:1,businessDate:day});
+      expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'called',changed:false});
+      expect(await mutateScopedQueueInTx(tx,{...args,forceAnnounce:true},env)).toMatchObject({handled:true,newStatus:'called',changed:true});
+      const proof=await tx.request().query("SELECT Status,CalledAt,AnnouncedAt FROM dbo.QueueTickets WHERE QueueTicketID=9048;SELECT COUNT(*) n FROM dbo.QueueTicketHistory WHERE QueueTicketID=9048;SELECT Status FROM dbo.QueueTickets WHERE QueueTicketID=9049");
+      const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('called');expect(sets[0][0].CalledAt).toBeTruthy();expect(sets[0][0].AnnouncedAt).toBeTruthy();expect(sets[1][0].n).toBe(2);expect(sets[2][0].Status).toBe('done');
+    });
+  });
+
+  it('bulk development cleanup never enters pool-side queue writes when scoped lifecycle is in use',async()=>{
+    const auth=await import('@/lib/api-auth');
+    const guard=vi.spyOn(auth,'requireDevelopmentAdmin').mockResolvedValue({ok:true} as Awaited<ReturnType<typeof auth.requireDevelopmentAdmin>>);
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    try{
+      const {POST}=await import('@/app/api/admin/cleanup-queue/route');
+      const response=await POST(new NextRequest('https://fixture.invalid/api/admin/cleanup-queue',{method:'POST',body:JSON.stringify({empId:9})}));
+      expect(response.status).toBe(409);expect(await response.json()).toMatchObject({code:'SCOPED_BULK_CLEANUP_UNAVAILABLE'});
+    }finally{guard.mockRestore();if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
+  });
+
+  it('read-only scoped reconciliation works with hard OFF, reports only bounded source and claim counts, flags missing and orphan claims',async()=>{
+    const {readScopedClaimsReconciliationInTx}=await import('../claims/scopedClaimsReconciliation');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const saved=scopedReleaseFixture.enabled;scopedReleaseFixture.enabled=false;
+    try{
+      await inTransaction(async tx=>{
+        await readyScopedTest(tx);
+        await tx.request().query('DELETE dbo.TblBookingSlotClaim;DELETE dbo.TblBookingHold;DELETE dbo.QueueTickets;DELETE dbo.TblBookingAddonTransferRequest;UPDATE dbo.Bookings SET Status=N\'cancelled\'');
+        const day=shiftBusinessDate(getCairoBusinessDate(),5),begin=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0}));
+        for(const [i,id] of [9050,9051].entries()){
+          const startAt=new Date(begin.getTime()+i*3600000),endAt=new Date(startAt.getTime()+1800000);
+          await putScopedBooking(tx,id,{...strictInterval,businessDate:day,startAt,endAt});
+          await tx.request().input('id',mssql.Int,id).input('day',mssql.Date,day).input('st',mssql.VarChar(5),i===0?'15:00':'16:00').input('end',mssql.VarChar(5),i===0?'15:30':'16:30').query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime=@st,EndTime=@end,Source=N'website' WHERE BookingID=@id");
+          if(i===0)await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId:id,startAt,endAt});
+        }
+        await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId:9052,startAt:new Date(begin.getTime()+7200000),endAt:new Date(begin.getTime()+9000000)});
+        const before=await readScopedClaimsReconciliationInTx(tx,tenant);
+        expect(before).toMatchObject({complete:true,ready:false,activeBookings:2,bookingClaimMismatches:1,orphanClaims:6});
+        expect(JSON.stringify(before)).not.toContain('9050');expect(JSON.stringify(before)).not.toContain(tenant);
+        expect((await bindBookingSlotClaimTx(tx).listByBookingId(9050)).length).toBe(6);expect((await bindBookingSlotClaimTx(tx).listByBookingId(9051)).length).toBe(0);expect((await bindBookingSlotClaimTx(tx).listByBookingId(9052)).length).toBe(6);
+      });
+    }finally{scopedReleaseFixture.enabled=saved;}
+  });
+
+  it('legacy staff create bridge admits only exact confirmed single-employee terms and stable request key, never guesses a midnight date or client',async()=>{
+    const {parseScopedLegacyStaffCreate,lockScopedExistingClientInTx}=await import('../claims/scopedStaffBookingCreate');
+    const valid={clientId:7,empId:9,bookingDate:'2027-01-20',startTime:'14:00',status:'confirmed',source:'phone',services:[{proId:77,qty:1,empId:9}]};
+    expect(parseScopedLegacyStaffCreate(valid,'stable-request-key')).toMatchObject({clientId:7,empId:9,date:'2027-01-20',time:'14:00',dayOffset:0,serviceIds:[77],requestKey:'stable-request-key'});
+    for(const bad of [{...valid,clientId:null},{...valid,empId:null},{...valid,status:'pending'},{...valid,startTime:'01:00'},{...valid,services:[{proId:77,qty:2}]},{...valid,services:[{proId:77,empId:29}]},{...valid,services:[{proId:77,price:1}]}])expect(parseScopedLegacyStaffCreate(bad,'stable-request-key')).toBeNull();
+    expect(parseScopedLegacyStaffCreate(valid,null)).toBeNull();
+    await inTransaction(async tx=>{
+      const src=(await tx.request().query('SELECT Name,Mobile FROM dbo.TblClient WHERE ClientID=7')).recordset[0];
+      expect(src).toBeTruthy();
+      const {normalizePublicBookingPhone}=await import('@/lib/publicBookingHelpers');
+      const args={clientId:7,tenantId:tenant,name:String(src.Name).trim(),phone:normalizePublicBookingPhone(src.Mobile??'')};
+      expect(await lockScopedExistingClientInTx(tx,args)).toBe(7);
+      await expect(lockScopedExistingClientInTx(tx,{...args,tenantId:foreign})).rejects.toThrow();
+      await expect(lockScopedExistingClientInTx(tx,{...args,name:'Different identity'})).rejects.toThrow();
+    });
+  });
+
+  it('scoped staff cancellation requires exact tenant record, source claims, and no unresolved linked dependencies',async()=>{
+    const {cancelScopedStaffBookingInTx}=await import('../claims/scopedStaffBookingCancel');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);const day=shiftBusinessDate(getCairoBusinessDate(),6),start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0})),end=new Date(start.getTime()+1800000);
+      await putScopedBooking(tx,9053,{...strictInterval,businessDate:day,startAt:start,endAt:end});
+      await tx.request().input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='15:00',EndTime='15:30',Source=N'website' WHERE BookingID=9053");
+      const claims=bindBookingSlotClaimTx(tx);await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9053,startAt:start,endAt:end});
+      const args={bookingId:9053,tenantId:tenant,branchId:1,userId:1,reason:'synthetic review'};
+      await expect(cancelScopedStaffBookingInTx(tx,{...args,tenantId:foreign},env)).rejects.toThrow();
+      await tx.request().query("INSERT dbo.TblBookingAddonTransferRequest(BookingID,RequestID,Status) VALUES(9053,9053,N'assigned')");
+      await expect(cancelScopedStaffBookingInTx(tx,args,env)).rejects.toThrow();
+      expect((await claims.listByBookingId(9053)).length).toBe(6);
+      await tx.request().query('DELETE dbo.TblBookingAddonTransferRequest WHERE RequestID=9053');
+      expect(await cancelScopedStaffBookingInTx(tx,args,env)).toMatchObject({handled:true,cancelled:true});
+      expect(await cancelScopedStaffBookingInTx(tx,args,env)).toMatchObject({handled:true,cancelled:false});
+      expect((await claims.listByBookingId(9053)).length).toBe(0);
+      const after=await tx.request().query("SELECT Status,CancelReason FROM dbo.Bookings WHERE BookingID=9053");expect(after.recordset[0]).toMatchObject({Status:'cancelled',CancelReason:'synthetic review'});
+    });
+  });
+
+  it('development booking time migration denies scoped mode before pool access',async()=>{
+    const auth=await import('@/lib/api-auth');const guard=vi.spyOn(auth,'requireDevelopmentAdmin').mockResolvedValue({ok:true} as Awaited<ReturnType<typeof auth.requireDevelopmentAdmin>>);
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    try{
+      const {POST}=await import('@/app/api/admin/bookings-migrate/route');
+      const response=await POST(new NextRequest('https://fixture.invalid/api/admin/bookings-migrate',{method:'POST',body:'{}'}));
+      expect(response.status).toBe(409);expect(await response.json()).toMatchObject({code:'SCOPED_BOOKING_MIGRATION_UNAVAILABLE'});
+    }finally{guard.mockRestore();if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
+  });
+
+  it('affected scoped actor proof rejects wrong tenant, wrong authorized branch and mismatched user before a move',async()=>{
+    const {assertScopedAffectedActorInTx}=await import('../claims/scopedAffectedActor');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);await putScopedBooking(tx,9054,strictInterval);
+      const actor={tenantId:tenant,branchId:1,userId:1};
+      expect(await assertScopedAffectedActorInTx(tx,{bookingId:9054,actor,userId:1},env)).toMatchObject({handled:true,branchId:1,empId:9});
+      await expect(assertScopedAffectedActorInTx(tx,{bookingId:9054,actor:{...actor,tenantId:foreign},userId:1},env)).rejects.toThrow();
+      await expect(assertScopedAffectedActorInTx(tx,{bookingId:9054,actor:{...actor,branchId:3},userId:1},env)).rejects.toThrow();
+      await expect(assertScopedAffectedActorInTx(tx,{bookingId:9054,actor,userId:2},env)).rejects.toThrow();
+    });
+  });
+
+  it('actual canonical staff conversion wrapper uses scoped actor before invoice/replay and serializable claim terminalization',async()=>{
+    const {convertBooking}=await import('@/apps/booking/application/convertBooking');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await readyScopedTest(seed);await putScopedBooking(seed,9055,strictInterval);
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9055,startAt:strictInterval.startAt,endAt:strictInterval.endAt});
+      await seed.request().query("UPDATE dbo.Bookings SET BookingDate='2027-01-20' WHERE BookingID=9055;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9055,77,9,1,200,12)");
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    let invoices=0;
+    const makeDeps=(tid:string)=>({
+      tenantId:tid,actor:{actorType:'staff',actorId:'1',tenantId:tid,membershipId:'fixture',viewLocationId:null},
+      calendar:{resolveFinancialWriteContext:async()=>({scope:'SHIFT',businessDayId:1,shiftInstanceId:1,businessDate:'2027-01-20'})},
+      conversion:{createServiceInvoice:async(tx:mssql.Transaction)=>{
+        invoices++;await tx.request().query("INSERT dbo.TblinvServHead(BranchID,ClientID,invDate,invType,invID) VALUES(1,7,'2027-01-20',N'service',9055)");
+        return {legacyInvId:9055,legacyInvType:'service'};
+      }},
+      publishOutbox:async()=>{},
+    } as unknown as BookingSchedulingPorts);
+    allowFixturePool=true;
+    try{
+      const args={bookingId:9055,locationId:1,userId:1,idempotencyKey:'fixture-conversion'};
+      expect(await convertBooking(makeDeps(foreign),args)).toMatchObject({ok:false});expect(invoices).toBe(0);
+      expect(await convertBooking(makeDeps(tenant),args)).toMatchObject({ok:true,invoiceId:9055,idempotentReplay:false});expect(invoices).toBe(1);
+      expect(await convertBooking(makeDeps(foreign),args)).toMatchObject({ok:false});
+      expect(await convertBooking(makeDeps(tenant),args)).toMatchObject({ok:true,invoiceId:9055,idempotentReplay:true});expect(invoices).toBe(1);
+      const after=await pool!.request().query("SELECT Status,ConvertedInvID FROM dbo.Bookings WHERE BookingID=9055;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9055;SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=9055");
+      const sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'completed',ConvertedInvID:9055});expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9055;DELETE dbo.BookingServices WHERE BookingID=9055;DELETE dbo.Bookings WHERE BookingID=9055;DELETE dbo.TblinvServHead WHERE invID=9055;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
+
+  it('actual affected staff cancel route uses exact scoped claim transaction and no cross-tenant booking mutation',async()=>{
+    const auth=await import('@/lib/api-auth'),ctx=await import('@/lib/branch/context'),ops=await import('@/lib/branch/opsWriteBranch'),events=await import('@/lib/booking/bookingEventWhatsApp'),actions=await import('@/lib/booking/affectedBookings'),contact=await import('@/lib/booking/bookingCustomerContact');
+    const guard=vi.spyOn(auth,'requirePageAccess').mockResolvedValue({ok:true,userId:1,tenantId:tenant} as Awaited<ReturnType<typeof auth.requirePageAccess>>);
+    const branchGuard=vi.spyOn(ctx,'requireBranchOperationAccess').mockResolvedValue({branchId:1,branchCode:'GLEEM',tenantId:tenant,userId:1,canOperate:true} as Awaited<ReturnType<typeof ctx.requireBranchOperationAccess>>);
+    const owner=vi.spyOn(ops,'userCanManageOpsBranchRecord').mockResolvedValue(true);
+    // External notifications and affected-inbox bookkeeping are not part of the fixture DB.
+    const notify=vi.spyOn(events,'scheduleCancelWhatsAppAfterCommit').mockImplementation(async()=>undefined as never);
+    const resolve=vi.spyOn(actions,'resolveAffectedBookingAction').mockImplementation(async()=>undefined);
+    const lookup=vi.spyOn(contact,'loadBookingCustomerContact').mockResolvedValue({branchId:1,empId:9,bookingDate:'2027-01-20'} as Awaited<ReturnType<typeof contact.loadBookingCustomerContact>>);
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore'),{txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await readyScopedTest(seed);const day=shiftBusinessDate(getCairoBusinessDate(),7),start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0})),end=new Date(start.getTime()+1800000);
+      for(const [id,clientId] of [[9056,7],[9057,8]]){
+        await putScopedBooking(seed,id,{...strictInterval,businessDate:day,startAt:start,endAt:end},clientId);
+        await seed.request().input('id',mssql.Int,id).input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='15:00',EndTime='15:30',Source=N'website' WHERE BookingID=@id");
+      }
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9056,startAt:start,endAt:end});
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      const {POST}=await import('@/app/api/operations/affected-bookings/route');
+      const req=(id:number)=>new NextRequest('https://fixture.invalid/api/operations/affected-bookings',{method:'POST',body:JSON.stringify({action:'cancel-booking',bookingId:id})});
+      const foreignCase=await POST(req(9057));expect(foreignCase.status).toBeGreaterThanOrEqual(400);expect(notify).not.toHaveBeenCalled();
+      const accepted=await POST(req(9056));expect(accepted.status).toBe(200);expect(await accepted.json()).toMatchObject({ok:true,cancelled:true});
+      const check=await pool!.request().query("SELECT Status FROM dbo.Bookings WHERE BookingID=9056;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9056;SELECT Status FROM dbo.Bookings WHERE BookingID=9057");
+      const sets=check.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('cancelled');expect(sets[1][0].n).toBe(0);expect(sets[2][0].Status).toBe('confirmed');
+      expect(notify).toHaveBeenCalledTimes(1);expect(resolve).toHaveBeenCalledTimes(1);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID IN(9056,9057);DELETE dbo.Bookings WHERE BookingID IN(9056,9057);UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      for(const spy of [guard,branchGuard,owner,notify,resolve,lookup])spy.mockRestore();
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
+
+  it('actual scoped legacy staff create route calls canonical SQL writer, binds selected client and claims, replays one booking without customer mutation',async()=>{
+    const ctx=await import('@/lib/branch/context'),internal=await import('@/lib/booking/internalOpsBookingRequest'),composition=await import('@/lib/bookingSchedulingComposition');
+    const signed={branchId:1,branchCode:'GLEEM',tenantId:tenant,userId:1,canOperate:true};
+    const branchGuard=vi.spyOn(ctx,'requireActiveBranchContext').mockResolvedValue(signed as Awaited<ReturnType<typeof ctx.requireActiveBranchContext>>);
+    const internalGuard=vi.spyOn(internal,'resolveInternalOpsBookingRequest').mockResolvedValue({branchCode:'GLEEM',auth:{userId:1,canOperate:true,tenantId:tenant},bookingSource:'operations'});
+    const staff={actorType:'staff' as const,actorId:'1',tenantId:tenant,membershipId:'fixture-member',viewLocationId:null};
+    const actorGuard=vi.spyOn(composition,'buildStaffActorContext').mockResolvedValue(staff);
+    const actualHooks=createSchedulingPortHooks({
+      tenantId:tenant,actor:staff,occupancy:createLegacyWorkforceOccupancyAdapter(tenant),
+      publishOutbox:(tx,event)=>publishPlatformOutboxEvent(tx,{tenantId:tenant,...event}),
+    } as BookingSchedulingPorts);
+    const hookGuard=vi.spyOn(composition,'buildSchedulingPortHooksForActor').mockResolvedValue(actualHooks);
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE,global=process.env.BOOKING_V2_SLOT_CLAIMS_MODE;
+    process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';process.env.BOOKING_V2_SLOT_CLAIMS_MODE='off';
+    // Disposable fixture only: install columns already used by canonical writer; explicit IDs in earlier tests are unchanged.
+    await pool!.request().query(`ALTER TABLE dbo.TblBranch ADD BranchName NVARCHAR(80),ShortName NVARCHAR(80),Address NVARCHAR(80),Phone NVARCHAR(40),TimeZone NVARCHAR(50),BusinessDayCutoffTime TIME,DefaultOpenTime TIME,DefaultCloseTime TIME,CreatedAt DATETIME2,UpdatedAt DATETIME2,ExternalNotificationsEnabled BIT;`);
+    await pool!.request().query(`ALTER TABLE dbo.Location ADD BranchCode NVARCHAR(32),Timezone NVARCHAR(50);`);
+    await pool!.request().query(`UPDATE dbo.Location SET BranchCode=CASE LegacyBranchId WHEN 1 THEN N'GLEEM' WHEN 3 THEN N'CAMP_CAESAR' ELSE N'FOREIGN' END,Timezone=N'Africa/Cairo';UPDATE dbo.TblBranch SET BranchName=N'Fixture branch',TimeZone=N'Africa/Cairo',BusinessDayCutoffTime='04:00',DefaultOpenTime='09:00',DefaultCloseTime='23:00',CreatedAt=SYSUTCDATETIME(),ExternalNotificationsEnabled=0;
+      UPDATE dbo.TblBranch SET BranchCode=N'CAMP_CAESAR',IsActive=1 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'active' WHERE LegacyBranchId=3;
+      CREATE SEQUENCE dbo.FixtureNewBookingId AS INT START WITH 11000 INCREMENT BY 1; ALTER TABLE dbo.Bookings ADD DEFAULT NEXT VALUE FOR dbo.FixtureNewBookingId FOR BookingID;
+      ALTER TABLE dbo.Bookings ADD CreatedByUserID INT NULL,PlanFingerprint NVARCHAR(128) NULL,IdempotencyRequestID BIGINT NULL;
+      UPDATE dbo.TblClient SET Name=N'Ahmed Example',Mobile=N'01099999998' WHERE ClientID=7;`);
+    await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+      CREATE TABLE dbo.SaaSPlan(PlanCode NVARCHAR(32) PRIMARY KEY,DisplayName NVARCHAR(100),IsPublic BIT,IsActive BIT,SortOrder INT,MaxBranches INT NULL,MaxUsers INT NULL,TrialDays INT,PastDueGraceDays INT);
+      CREATE TABLE dbo.TenantSubscription(TenantId UNIQUEIDENTIFIER PRIMARY KEY,PlanCode NVARCHAR(32),Status NVARCHAR(20),Origin NVARCHAR(20),TrialStartedAt DATETIME2 NULL,TrialEndsAt DATETIME2 NULL,CurrentPeriodEndsAt DATETIME2 NULL,PastDueSince DATETIME2 NULL,SuspendedAt DATETIME2 NULL,CancelledAt DATETIME2 NULL,Revision INT);
+      INSERT dbo.SaaSPlan VALUES(N'fixture',N'Synthetic plan',0,1,1,NULL,NULL,14,7);
+      INSERT dbo.TenantSubscription(TenantId,PlanCode,Status,Origin,Revision) VALUES(@tenant,N'fixture',N'active',N'fixture',1);
+    `);
+    await pool!.request().query('ALTER TABLE dbo.TblEmpTemporaryBranchTransfer ADD TransferID INT IDENTITY(1,1);');
+    const bridge=await import('../claims/scopedStaffBookingCreate'),realBridge=bridge.createScopedLegacyStaffBooking;let fixtureError='';
+    const bridgeSpy=vi.spyOn(bridge,'createScopedLegacyStaffBooking').mockImplementation(async value=>{try{return await realBridge(value);}catch(err){fixtureError=String((err as {code?:string})?.code??'')+':'+String((err as Error)?.message??'');throw err;}});
+    allowFixturePool=true;let bookingId:number|null=null;
+    try{
+      const {POST}=await import('@/app/api/bookings/route');
+      const day=shiftBusinessDate(getCairoBusinessDate(),8),body={clientId:7,empId:9,bookingDate:day,startTime:'15:00',endTime:'15:30',status:'confirmed',source:'phone',services:[{proId:77,qty:1,empId:9}]};
+      const request=(b:Record<string,unknown>)=>new NextRequest('https://fixture.invalid/api/bookings',{method:'POST',headers:{'idempotency-key':'fixture-staff-canonical-insert-01'},body:JSON.stringify(b)});
+      const clientBefore=await pool!.request().query('SELECT Name,Mobile,TenantId FROM dbo.TblClient WHERE ClientID=7;SELECT COUNT(*) n FROM dbo.TblClient');
+      const first=await POST(request(body)),firstData=await first.json();expect(first.status,JSON.stringify(firstData)+' '+fixtureError).toBe(201);expect(firstData).toMatchObject({idempotentReplay:false});bookingId=Number(firstData.bookingId);expect(bookingId).toBeGreaterThanOrEqual(11000);
+      const replay=await POST(request(body));expect(replay.status).toBe(201);expect(await replay.json()).toMatchObject({bookingId,idempotentReplay:true});
+      expect((await POST(request({...body,startTime:'16:00',endTime:'16:30'}))).status).toBe(409);
+      expect((await POST(request({...body,clientId:99999999}))).status).toBe(409);
+      const evidence=await pool!.request().input('id',mssql.Int,bookingId).query("SELECT b.ClientID,b.BranchID,b.AssignedEmpID,b.Status,b.Source,b.CreatedByUserID,c.TenantId FROM dbo.Bookings b JOIN dbo.TblClient c ON c.ClientID=b.ClientID WHERE b.BookingID=@id;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=@id AND EmpID=9 AND BranchID=1;SELECT ProID,EmpID,Qty,Price,DurationMinutes FROM dbo.BookingServices WHERE BookingID=@id;SELECT COUNT(*) n FROM dbo.Bookings WHERE BookingID>=11000;SELECT Name,Mobile,TenantId FROM dbo.TblClient WHERE ClientID=7;SELECT COUNT(*) n FROM dbo.TblClient");
+      const sets=evidence.recordsets as Array<Array<Record<string,unknown>>>,before=clientBefore.recordsets as Array<Array<Record<string,unknown>>>;
+      expect(sets[0][0]).toMatchObject({ClientID:7,BranchID:1,AssignedEmpID:9,Status:'confirmed',Source:'phone',CreatedByUserID:1});expect(String(sets[0][0].TenantId).toLowerCase()).toBe(tenant);
+      expect(sets[1][0].n).toBe(6);expect(sets[2][0]).toMatchObject({ProID:77,EmpID:9,Qty:1,Price:200,DurationMinutes:30});expect(sets[3][0].n).toBe(1);
+      expect(sets[4]).toEqual(before[0]);expect(sets[5]).toEqual(before[1]);
+    }finally{
+      allowFixturePool=false;for(const spy of [branchGuard,internalGuard,actorGuard,hookGuard,bridgeSpy])spy.mockRestore();
+      await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID>=11000;DELETE dbo.BookingServices WHERE BookingID>=11000;DELETE dbo.Bookings WHERE BookingID>=11000;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+      if(global===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=global;
+    }
+  },60000);
 
 });
