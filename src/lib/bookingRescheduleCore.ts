@@ -129,6 +129,7 @@ export function isBookingReschedulable(status: string): boolean {
 
 export async function loadBookingForReschedule(
   bookingId: number,
+  scopedCanonical=false,
 ): Promise<LoadedBookingForReschedule | null> {
   const db = await getPool();
 
@@ -138,7 +139,7 @@ export async function loadBookingForReschedule(
       SELECT
         b.BookingID, b.BookingCode, b.ClientID, b.AssignedEmpID,
         b.BookingDate, b.StartTime, b.EndTime, b.Status, b.Notes,
-        b.BranchID,
+        b.BranchID,${scopedCanonical?'b.PublicWorkDate,b.PublicDayOffset,b.AbsoluteStartUtc,b.AbsoluteEndUtc,':''}
         c.[Name] AS ClientName, e.EmpName
       FROM [dbo].[Bookings] b
       LEFT JOIN [dbo].[TblClient] c ON c.ClientID = b.ClientID
@@ -159,6 +160,14 @@ export async function loadBookingForReschedule(
     `);
 
   const services = svcRes.recordset;
+  if(scopedCanonical){
+    const {readScopedCanonicalBookingInterval}=await import('@/lib/booking/arrivalDuration');
+    const interval=readScopedCanonicalBookingInterval(booking);
+    if(!interval||!services.length||services.some((s:{DurationMinutes:number|null})=>!Number.isSafeInteger(s.DurationMinutes)||Number(s.DurationMinutes)<=0)||services.reduce((sum:number,s:{DurationMinutes:number})=>sum+s.DurationMinutes,0)!==interval.durationMinutes)throw Error('SCOPED_CLAIMS_UNPROVEN');
+    return {bookingId,bookingCode:booking.BookingCode??null,clientId:booking.ClientID??null,clientName:booking.ClientName??null,assignedEmpId:booking.AssignedEmpID,empName:booking.EmpName??null,
+      bookingDate:sqlDateToYyyyMmDd(booking.PublicWorkDate),startTime:sqlTimeToHhmm(booking.StartTime),endTime:sqlTimeToHhmm(booking.EndTime),status:booking.Status,notes:booking.Notes??null,
+      durationMinutes:interval.durationMinutes,startAt:new Date(interval.startMs),endAt:new Date(interval.endMs),serviceIds:services.map((s:{ProID:number})=>s.ProID).filter(Boolean),branchId:Number(booking.BranchID)};
+  }
   const defaultDur = await getDefaultDuration(db);
   const totalDuration = services.reduce(
     (sum: number, s: { DurationMinutes: number | null }) =>
@@ -443,9 +452,10 @@ export async function validateBookingMove(args: {
   targetEmpId?: number;
   /** Optional destination branch (WhatsApp management / ops). */
   targetBranchId?: number | null;
+  scopedCanonical?:boolean;
 }): Promise<BookingMoveValidationResult> {
   const { bookingId, newStartAt, operationalDate, targetEmpId, targetBranchId } = args;
-  const booking = await loadBookingForReschedule(bookingId);
+  const booking = await loadBookingForReschedule(bookingId,args.scopedCanonical===true);
 
   if (!booking) {
     return { valid: false, code: 'NOT_FOUND', message: 'حجز غير موجود' };
@@ -749,12 +759,14 @@ export async function rescheduleBookingMove(args: {
     scopedAffectedActor,
   } = args;
 
+  const {cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  const scopedCanonical=cutScopedClaimsRequested(schedulingPortHooks?.tenantId);
   const preCheck = await validateBookingMove({
     bookingId,
     newStartAt,
     operationalDate,
     targetEmpId,
-    targetBranchId,
+    targetBranchId,scopedCanonical,
   });
   if (!preCheck.valid || !preCheck.newStartAt || !preCheck.newEndAt) {
     const err = new ScheduleConflictError(
@@ -777,7 +789,7 @@ export async function rescheduleBookingMove(args: {
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
-    const booking = await loadBookingForReschedule(bookingId);
+    const booking = await loadBookingForReschedule(bookingId,scopedCanonical);
     if (!booking) {
       await transaction.rollback();
       throw new Error('حجز غير موجود');
