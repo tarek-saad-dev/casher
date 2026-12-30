@@ -1,3 +1,7 @@
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
+import {resolveEmployeeCashRequestKey,EmployeeCashCommandInputError} from '@/apps/treasury/public/employeeCashReceiptIdempotency';
+import {getPool,sql} from '@/lib/db';
+import {assertLegacyBranchInTenant,isTenantContextError} from '@/platform/tenant/tenantContext';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { requireBranchOperationAccess, isActiveBranchContext } from '@/lib/branch/context';
@@ -27,10 +31,10 @@ async function resolveAccessibleBranchIds(userId: number, sessionBranchId: numbe
 
 function parsePositiveInt(raw: unknown, label: string): number {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) {
+  if (!Number.isSafeInteger(n) || n <= 0 || n>2147483647) {
     throw new EmployeeLedgerAdditionalTargetError(`${label} غير صالح`);
   }
-  return Math.trunc(n);
+  return n;
 }
 
 /**
@@ -55,9 +59,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'غير مصرح بالوصول لهذا الفرع' }, { status: 403 });
     }
 
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&entryDate.slice(0,7)>='2026-12'){
+      await assertLegacyBranchInTenant(auth.tenantId,branchId);
+      const owned=await (await getPool()).request().input('tenant',sql.UniqueIdentifier,auth.tenantId).input('emp',sql.Int,empId).query('SELECT EmpID FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant');
+      if(owned.recordset.length!==1)return NextResponse.json({error:'الموظف غير موجود'},{status:404});
+    }
     const preview = await previewAdditionalTarget({ empId, branchId, entryDate });
     return NextResponse.json(preview);
   } catch (error: unknown) {
+    if(isTenantContextError(error))return NextResponse.json({error:error.publicMessage,code:error.publicCode},{status:error.status});
+    if(error instanceof EmployeeCashCommandInputError)return NextResponse.json({error:error.message},{status:400});
+    if((error as {statusCode?:number})?.statusCode===409)return NextResponse.json({error:error instanceof Error?error.message:'يحتاج مراجعة'},{status:409});
     if (error instanceof EmployeeLedgerAdditionalTargetError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
@@ -92,6 +104,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'غير مصرح بالوصول لهذا الفرع' }, { status: 403 });
     }
 
+    const requestKey=resolveEmployeeCashRequestKey(request.headers.get('idempotency-key'),body.idempotencyKey);
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&entryDate.slice(0,7)>='2026-12'){
+      await assertLegacyBranchInTenant(auth.tenantId,branchId);
+      const operations=await listUserValidBranchAccess(auth.userId);
+      if(branchId!==branch.branchId&&!operations.some(a=>a.branchId===branchId&&a.canOperate))return NextResponse.json({error:'غير مصرح بتسجيل تارجت في هذا الفرع'},{status:403});
+    }
     const result = await postAdditionalTarget({
       empId,
       branchId,
@@ -99,10 +117,14 @@ export async function POST(request: NextRequest) {
       amount,
       notes,
       createdByUserId: auth.userId,
+      requestKey,expectedTenantId:auth.tenantId,
     });
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(result, { status: result.idempotentReplay?200:201 });
   } catch (error: unknown) {
+    if(isTenantContextError(error))return NextResponse.json({error:error.publicMessage,code:error.publicCode},{status:error.status});
+    if(error instanceof EmployeeCashCommandInputError)return NextResponse.json({error:error.message},{status:400});
+    if((error as {statusCode?:number})?.statusCode===409)return NextResponse.json({error:error instanceof Error?error.message:'يحتاج مراجعة'},{status:409});
     if (error instanceof EmployeeLedgerAdditionalTargetError) {
       const status = error.message.includes('EMP_LEDGER_DUAL_WRITE_ENABLED') ? 503 : 400;
       return NextResponse.json({ error: error.message }, { status });

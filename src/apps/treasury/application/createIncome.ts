@@ -1,5 +1,6 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
+import type { ExpectedCurrentFinancialWrite } from '@/shared/operational-calendar/public/ports';
 import { sql } from '@/lib/db';
 import type { TreasuryWritePorts } from '@/lib/treasuryComposition';
 import { findRegistryByKey } from '../internal/idempotencyStore';
@@ -13,6 +14,7 @@ export type CreateIncomeInput = {
   invTime?: string | null;
   idempotencyKey: string;
   sourceRef?: string;
+  expectedCurrent?:ExpectedCurrentFinancialWrite;
   historical?: {
     businessDayId: number;
     businessDate: string;
@@ -42,8 +44,10 @@ export async function createIncomeThroughTreasury(
     shiftInstanceId = input.historical.shiftInstanceId;
   } else {
     const ctx = await ports.calendar.resolveFinancialWriteContext(tx, ports.actor, {
-      locationId: input.locationId,
+      locationId: input.locationId,expectedCurrent:input.expectedCurrent,
     });
+    if(ctx.locationId!==input.locationId||ctx.tenantId?.toLowerCase()!==ports.tenantId.toLowerCase()||input.expectedCurrent&&(ctx.businessDayId!==input.expectedCurrent.businessDayId||ctx.businessDate!==input.expectedCurrent.businessDate||ctx.shiftInstanceId!==input.expectedCurrent.shiftInstanceId))
+      throw Object.assign(new Error('الفرع أو اليوم أو الوردية تغيّروا؛ حدّث الصفحة قبل التسجيل.'),{statusCode:409});
     if (ctx.scope !== 'SHIFT' || ctx.shiftInstanceId == null) {
       throw new Error('لا توجد وردية مفتوحة. يجب فتح وردية قبل تسجيل الإيراد.');
     }

@@ -1,4 +1,6 @@
 import 'server-only';
+import type {ConnectionPool} from 'mssql';
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 
 import { getPool, sql, allocateInvID } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -24,6 +26,8 @@ import { lockOpenBusinessDay } from '@/modules/operations/infra/businessDayLock'
 
 export const EMP_LEDGER_REASON_SETTLEMENT = 'settlement' as const;
 export const EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT = 'EmpBranchSettlement' as const;
+export const EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT_SOURCE='EmpBranchSettlement:source' as const;
+export const EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT_DEST='EmpBranchSettlement:dest' as const;
 
 export const SETTLEMENT_CASH_EXPENSE_CAT = 'تحويل تسوية مستحقات موظف';
 export const SETTLEMENT_CASH_INCOME_CAT = 'تحويل تسوية مستحقات موظف';
@@ -41,6 +45,47 @@ export class EmployeeLedgerInterBranchSettlementError extends Error {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Exact, linked, same-kind pair proof. Header owns the two legs; neither mixed
+ * legacy/typed references nor additional active reference rows are accepted.
+ * RefID identifies the settlement (including each reversal's own header ID).
+ * Existing global or branch-scoped active-reference index is never weakened. */
+async function assertLinkedSettlementPair(connection: LedgerTransaction | ConnectionPool, settlementId: number, tenantId: string): Promise<void> {
+  // Request's overloaded constructor cannot take an undifferentiated pool/transaction union.
+  const request = connection instanceof sql.Transaction ? new sql.Request(connection) : connection.request();
+  const result = await request.input('id', sql.BigInt, settlementId).input('tenant', sql.UniqueIdentifier, tenantId).query(`
+    SELECT h.SettlementID AS linkedSettlementId
+    FROM dbo.TblEmpBranchSettlement h WITH (UPDLOCK,HOLDLOCK)
+    JOIN dbo.TblCashMove a WITH (UPDLOCK,HOLDLOCK) ON a.ID=h.SourceCashMoveID AND a.BranchID=h.SourceBranchID AND a.EmpID=h.EmpID AND a.inOut=N'out' AND a.invType=N'مصروفات' AND a.GrandTolal=h.Amount
+    JOIN dbo.TblCashMove b WITH (UPDLOCK,HOLDLOCK) ON b.ID=h.DestCashMoveID AND b.BranchID=h.DestBranchID AND b.EmpID=h.EmpID AND b.inOut=N'in' AND b.invType=N'ايرادات' AND b.GrandTolal=h.Amount AND a.PaymentMethodID=b.PaymentMethodID
+    JOIN dbo.TblEmp e WITH (HOLDLOCK) ON e.EmpID=h.EmpID AND e.TenantId=@tenant
+    JOIN dbo.Location src WITH (HOLDLOCK) ON src.LegacyBranchId=h.SourceBranchID AND src.TenantId=@tenant
+    JOIN dbo.Location dst WITH (HOLDLOCK) ON dst.LegacyBranchId=h.DestBranchID AND dst.TenantId=@tenant
+    JOIN dbo.TblExpINCat ac WITH (HOLDLOCK) ON ac.ExpINID=a.ExpINID AND ac.TenantId=@tenant AND ac.ExpINType=N'مصروفات'
+    JOIN dbo.TblExpINCat bc WITH (HOLDLOCK) ON bc.ExpINID=b.ExpINID AND bc.TenantId=@tenant AND bc.ExpINType=N'ايرادات'
+    JOIN dbo.TblPaymentMethods pm WITH (HOLDLOCK) ON pm.PaymentID=a.PaymentMethodID AND pm.TenantId=@tenant
+    JOIN dbo.TblEmpLedgerEntry l WITH (UPDLOCK,HOLDLOCK) ON l.ID=h.SourceLedgerEntryID AND l.EmpID=h.EmpID AND l.BranchID=h.SourceBranchID AND l.CashMoveID=a.ID AND l.RefID=h.SettlementID
+      AND l.EntryReason=N'settlement' AND l.EntryDirection=N'debit' AND l.Amount=h.Amount AND l.IsVoided=0 AND l.EntryDate=h.SettlementDate
+    JOIN dbo.TblEmpLedgerEntry r WITH (UPDLOCK,HOLDLOCK) ON r.ID=h.DestLedgerEntryID AND r.EmpID=h.EmpID AND r.BranchID=h.DestBranchID AND r.CashMoveID=b.ID AND r.RefID=h.SettlementID
+      AND r.EntryReason=N'settlement' AND r.EntryDirection=N'credit' AND r.Amount=h.Amount AND r.IsVoided=0 AND r.EntryDate=h.SettlementDate AND r.PayrollMonth=l.PayrollMonth
+    WHERE h.SettlementID=@id AND h.IsVoided=0 AND h.SettlementType=N'cash_transfer' AND h.SourceBranchID<>h.DestBranchID AND h.Amount>0
+      AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WITH (HOLDLOCK) WHERE Name=N'SplitClearingMethodID'
+        AND (TRY_CONVERT(int,Value)=a.PaymentMethodID OR TRY_CONVERT(int,Value) IS NULL))
+      AND ISNULL(a.IsReversed,0)=0 AND ISNULL(b.IsReversed,0)=0 AND a.ReversalOfCashMoveId IS NULL AND b.ReversalOfCashMoveId IS NULL
+      AND CONVERT(date,a.invDate)=h.SettlementDate AND CONVERT(date,b.invDate)=h.SettlementDate
+      AND a.BusinessDayID=h.SourceBusinessDayID AND b.BusinessDayID=h.DestBusinessDayID
+      AND ((l.RefType=N'EmpBranchSettlement:source' AND r.RefType=N'EmpBranchSettlement:dest') OR
+           (l.RefType=N'EmpBranchSettlement' AND r.RefType=N'EmpBranchSettlement'))
+      AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry sourceLink WITH (UPDLOCK,HOLDLOCK)
+           WHERE sourceLink.CashMoveID=a.ID AND ISNULL(sourceLink.IsVoided,0)=0)
+      AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry destLink WITH (UPDLOCK,HOLDLOCK)
+           WHERE destLink.CashMoveID=b.ID AND ISNULL(destLink.IsVoided,0)=0)
+      AND (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry x WITH (UPDLOCK,HOLDLOCK)
+           WHERE x.RefID=h.SettlementID AND x.EntryReason=N'settlement' AND x.IsVoided=0
+             AND x.RefType IN(N'EmpBranchSettlement',N'EmpBranchSettlement:source',N'EmpBranchSettlement:dest'))=2
+  `);
+  if (result.recordset.length !== 1) throw new EmployeeLedgerInterBranchSettlementError('الحركات الأربع غير مثبتة');
+}
 
 export function buildSettlementLedgerNote(args: {
   settlementId: number;
@@ -255,7 +300,7 @@ export async function executeInterBranchSettlement(params: {
   notes?: string | null;
   idempotencyKey?: string | null;
   createdByUserId: number;
-}): Promise<{
+}, externalTransaction?:LedgerTransaction, unifiedEvidenceHandled=false): Promise<{
   success: true;
   settlementId: number;
   amount: number;
@@ -306,12 +351,12 @@ export async function executeInterBranchSettlement(params: {
 
   const db = await getPool();
   const tenant = requireMasterDataTenantId(params.tenantId,'employee settlement');
-  for(const branchId of [params.sourceBranchId,params.destBranchId]) if(await resolveLegacyBranchTenantId(branchId,db)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
-  const empCheck=await db.request().input('emp',sql.Int,params.empId).input('tenant',sql.UniqueIdentifier,tenant).query("SELECT EmpID FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant AND ISNULL(isActive,1)=1");
+  for(const branchId of [params.sourceBranchId,params.destBranchId]) if(await resolveLegacyBranchTenantId(branchId,externalTransaction??db)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
+  const empCheck=await (externalTransaction?new sql.Request(externalTransaction):db.request()).input('emp',sql.Int,params.empId).input('tenant',sql.UniqueIdentifier,tenant).query("SELECT EmpID FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant AND ISNULL(isActive,1)=1");
   if(empCheck.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('الموظف غير متاح');
 
-  const transaction = new sql.Transaction(db);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  const transaction = externalTransaction??new sql.Transaction(db);
+  if(!externalTransaction)await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
   if (params.idempotencyKey) {
     const existing = await new sql.Request(transaction)
@@ -356,6 +401,7 @@ export async function executeInterBranchSettlement(params: {
         throw new EmployeeLedgerInterBranchSettlementError('معرف العملية مرتبط بتسوية مختلفة أو غير مكتملة');
     }
     if (row && !row.IsVoided) {
+      await assertLinkedSettlementPair(transaction,Number(row.SettlementID),tenant);
       const sourceAfter = await getEmployeeMonthlyBranchBalance(
         params.empId,
         row.SourceBranchID,
@@ -366,7 +412,7 @@ export async function executeInterBranchSettlement(params: {
         row.DestBranchID,
         params.payrollMonth, transaction,
       );
-      await transaction.commit();
+      if(!externalTransaction)await transaction.commit();
       return {
         success: true,
         settlementId: Number(row.SettlementID),
@@ -388,6 +434,7 @@ export async function executeInterBranchSettlement(params: {
     }
   }
 
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&!unifiedEvidenceHandled)throw new EmployeeLedgerInterBranchSettlementError('يلزم تنفيذ التسوية الموحدة المرتبطة بمصدر الرصيد');
     for(const pair of [{branchId:params.sourceBranchId,businessDayId:params.sourceBusinessDayId},{branchId:params.destBranchId,businessDayId:params.destBusinessDayId}].sort((a,b)=>a.branchId-b.branchId)) {
       if(await resolveLegacyBranchTenantId(pair.branchId,transaction)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
       const day=await lockOpenBusinessDay(transaction,pair);
@@ -544,7 +591,7 @@ export async function executeInterBranchSettlement(params: {
       .input('EntryDate', sql.Date, params.settlementDate)
       .input('Amount', sql.Decimal(12, 2), amount)
       .input('PayrollMonth', sql.NVarChar(7), payrollMonth)
-      .input('RefType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT)
+      .input('RefType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT_SOURCE)
       .input('RefID', sql.Int, settlementId)
       .input('CashMoveID', sql.Int, sourceCashMoveId)
       .input(
@@ -579,7 +626,7 @@ export async function executeInterBranchSettlement(params: {
       .input('EntryDate', sql.Date, params.settlementDate)
       .input('Amount', sql.Decimal(12, 2), amount)
       .input('PayrollMonth', sql.NVarChar(7), payrollMonth)
-      .input('RefType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT)
+      .input('RefType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT_DEST)
       .input('RefID', sql.Int, settlementId)
       .input('CashMoveID', sql.Int, destCashMoveId)
       .input(
@@ -623,6 +670,7 @@ export async function executeInterBranchSettlement(params: {
         WHERE SettlementID = @id
       `);
 
+    await assertLinkedSettlementPair(transaction,settlementId,tenant);
     // Post-condition: month total across the two branches unchanged
     const sourceAfter = await getEmployeeMonthlyBranchBalance(
       params.empId,
@@ -642,7 +690,7 @@ export async function executeInterBranchSettlement(params: {
       );
     }
 
-    await transaction.commit();
+    if(!externalTransaction)await transaction.commit();
 
     return {
       success: true,
@@ -662,6 +710,7 @@ export async function executeInterBranchSettlement(params: {
       totalAfter: roundMoney(sourceAfter + destAfter),
     };
   } catch (err) {
+    if(externalTransaction)throw err;
     try {
       await transaction.rollback();
     } catch {
@@ -717,6 +766,7 @@ export async function executeInterBranchSettlement(params: {
         throw new EmployeeLedgerInterBranchSettlementError('معرف العملية مرتبط بتسوية مختلفة أو غير مكتملة');
     }
     if (row && !row.IsVoided) {
+        await assertLinkedSettlementPair(db,Number(row.SettlementID),tenant);
         const sourceAfter = await getEmployeeMonthlyBranchBalance(
           params.empId,
           Number(row.SourceBranchID),
@@ -836,7 +886,7 @@ export async function voidInterBranchSettlement(params: {
   sourceBusinessDayId: number;
   destBusinessDayId: number;
   paymentMethodId?: number | null;
-}): Promise<{ success: true; reversalSettlementId: number }> {
+}, externalTransaction?:LedgerTransaction, unifiedEvidenceHandled=false): Promise<{ success: true; reversalSettlementId: number }> {
   if (!params.voidReason?.trim()) {
     throw new EmployeeLedgerInterBranchSettlementError('سبب الإلغاء مطلوب');
   }
@@ -849,8 +899,8 @@ export async function voidInterBranchSettlement(params: {
   const tenant=requireMasterDataTenantId(params.tenantId,'employee settlement reversal');
   if(params.cashConfirmed!==true||!params.settlementDate||!DATE_RE.test(params.settlementDate)||params.paymentMethodId!=null) throw new EmployeeLedgerInterBranchSettlementError('أكد التحويل النقدي العكسي دون تغيير طريقة الدفع');
   const db=await getPool();
-  const transaction=new sql.Transaction(db);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  const transaction=externalTransaction??new sql.Transaction(db);
+  if(!externalTransaction)await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
     const found=await new sql.Request(transaction).input('id',sql.BigInt,params.settlementId).query(`
       SELECT s.*, CONVERT(varchar(10),s.SettlementDate,23) AS originalDate
@@ -871,19 +921,23 @@ export async function voidInterBranchSettlement(params: {
           AND SourceCashMoveID IS NOT NULL AND DestCashMoveID IS NOT NULL AND SourceLedgerEntryID IS NOT NULL AND DestLedgerEntryID IS NOT NULL
       `);
       if(replay.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('مرجع العكس غير مكتمل');
-      await transaction.commit();return {success:true,reversalSettlementId:Number(replay.recordset[0].SettlementID)};
+      await assertLinkedSettlementPair(transaction,Number(replay.recordset[0].SettlementID),tenant);
+      if(!externalTransaction)await transaction.commit();return {success:true,reversalSettlementId:Number(replay.recordset[0].SettlementID)};
     }
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&!unifiedEvidenceHandled)throw new EmployeeLedgerInterBranchSettlementError('يلزم عكس التسوية الموحدة المرتبطة بمصدر الرصيد');
     if(row.ReversalOfSettlementID!=null||amount<=0) throw new EmployeeLedgerInterBranchSettlementError('لا يمكن عكس قيد عكسي');
     const settlementDate=params.settlementDate;
+    await assertLinkedSettlementPair(transaction,params.settlementId,tenant);
     const proof=await new sql.Request(transaction).input('id',sql.BigInt,params.settlementId).input('tenant',sql.UniqueIdentifier,tenant).query(`
       SELECT l.PayrollMonth, a.PaymentMethodID
       FROM dbo.TblEmpBranchSettlement h
       INNER JOIN dbo.TblCashMove a ON a.ID=h.SourceCashMoveID AND a.BranchID=h.SourceBranchID AND a.EmpID=h.EmpID AND a.inOut=N'out' AND a.GrandTolal=h.Amount
       INNER JOIN dbo.TblCashMove b ON b.ID=h.DestCashMoveID AND b.BranchID=h.DestBranchID AND b.EmpID=h.EmpID AND b.inOut=N'in' AND b.GrandTolal=h.Amount AND a.PaymentMethodID=b.PaymentMethodID
       INNER JOIN dbo.TblPaymentMethods p ON p.PaymentID=a.PaymentMethodID AND p.TenantId=@tenant AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WHERE Name=N'SplitClearingMethodID' AND (TRY_CONVERT(int,Value)=a.PaymentMethodID OR TRY_CONVERT(int,Value) IS NULL))
-      INNER JOIN dbo.TblEmpLedgerEntry l ON l.ID=h.SourceLedgerEntryID AND l.EmpID=h.EmpID AND l.BranchID=h.SourceBranchID AND l.CashMoveID=a.ID AND l.RefID=h.SettlementID AND l.RefType=N'EmpBranchSettlement' AND l.EntryReason=N'settlement' AND l.EntryDirection=N'debit' AND l.Amount=h.Amount AND l.IsVoided=0
-      INNER JOIN dbo.TblEmpLedgerEntry r ON r.ID=h.DestLedgerEntryID AND r.EmpID=h.EmpID AND r.BranchID=h.DestBranchID AND r.CashMoveID=b.ID AND r.RefID=h.SettlementID AND r.RefType=N'EmpBranchSettlement' AND r.EntryReason=N'settlement' AND r.EntryDirection=N'credit' AND r.Amount=h.Amount AND r.IsVoided=0 AND r.PayrollMonth=l.PayrollMonth
+      INNER JOIN dbo.TblEmpLedgerEntry l ON l.ID=h.SourceLedgerEntryID AND l.EmpID=h.EmpID AND l.BranchID=h.SourceBranchID AND l.CashMoveID=a.ID AND l.RefID=h.SettlementID AND l.EntryReason=N'settlement' AND l.EntryDirection=N'debit' AND l.Amount=h.Amount AND l.IsVoided=0
+      INNER JOIN dbo.TblEmpLedgerEntry r ON r.ID=h.DestLedgerEntryID AND r.EmpID=h.EmpID AND r.BranchID=h.DestBranchID AND r.CashMoveID=b.ID AND r.RefID=h.SettlementID AND r.EntryReason=N'settlement' AND r.EntryDirection=N'credit' AND r.Amount=h.Amount AND r.IsVoided=0 AND r.PayrollMonth=l.PayrollMonth
       WHERE h.SettlementID=@id AND h.IsVoided=0
+        AND ((l.RefType=N'EmpBranchSettlement:source' AND r.RefType=N'EmpBranchSettlement:dest') OR(l.RefType=N'EmpBranchSettlement' AND r.RefType=N'EmpBranchSettlement'))
         AND ISNULL(a.IsReversed,0)=0 AND ISNULL(b.IsReversed,0)=0 AND a.ReversalOfCashMoveId IS NULL AND b.ReversalOfCashMoveId IS NULL
         AND CONVERT(date,a.invDate)=h.SettlementDate AND CONVERT(date,b.invDate)=h.SettlementDate
         AND l.EntryDate=h.SettlementDate AND r.EntryDate=h.SettlementDate
@@ -1017,7 +1071,7 @@ export async function voidInterBranchSettlement(params: {
       .input('EntryDate', sql.Date, settlementDate)
       .input('Amount', sql.Decimal(12, 2), amount)
       .input('PayrollMonth', sql.NVarChar(7), payrollMonth)
-      .input('RefType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT)
+      .input('RefType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT_DEST)
       .input('RefID', sql.Int, reversalSettlementId)
       .input('CashMoveID', sql.Int, revDestCashMoveId)
       .input(
@@ -1046,7 +1100,7 @@ export async function voidInterBranchSettlement(params: {
       .input('EntryDate', sql.Date, settlementDate)
       .input('Amount', sql.Decimal(12, 2), amount)
       .input('PayrollMonth', sql.NVarChar(7), payrollMonth)
-      .input('RefType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT)
+      .input('RefType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT_SOURCE)
       .input('RefID', sql.Int, reversalSettlementId)
       .input('CashMoveID', sql.Int, revSourceCashMoveId)
       .input(
@@ -1084,6 +1138,7 @@ export async function voidInterBranchSettlement(params: {
         WHERE SettlementID = @id
       `);
 
+    await assertLinkedSettlementPair(transaction,reversalSettlementId,tenant);
     await new sql.Request(transaction)
       .input('id', sql.BigInt, params.settlementId)
       .input('reason', sql.NVarChar(500), params.voidReason.trim())
@@ -1102,9 +1157,10 @@ export async function voidInterBranchSettlement(params: {
     const afterSource=await getEmployeeMonthlyBranchBalance(empId,originalSourceId,payrollMonth,transaction);
     const afterDest=await getEmployeeMonthlyBranchBalance(empId,originalDestId,payrollMonth,transaction);
     if(settlementCents(afterSource)!==settlementCents(beforeSource)+settlementCents(amount)||settlementCents(afterDest)!==settlementCents(beforeDest)-settlementCents(amount)) throw new EmployeeLedgerInterBranchSettlementError('فشل مطابقة أرصدة العكس');
-    await transaction.commit();
+    if(!externalTransaction)await transaction.commit();
     return { success: true, reversalSettlementId };
   } catch (err) {
+    if(externalTransaction)throw err;
     try {
       await transaction.rollback();
     } catch {

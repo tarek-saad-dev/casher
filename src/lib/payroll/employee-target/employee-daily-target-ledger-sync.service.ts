@@ -1,4 +1,6 @@
 import 'server-only';
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
+import {resolveLegacyBranchTenantId} from '@/platform/masterData/tenantScope';
 
 import { sql } from '@/lib/db';
 import type { DailyTargetRow } from './employee-daily-target.repository';
@@ -92,7 +94,7 @@ function fieldsMatch(
  * Must run inside the same transaction as the TblEmpDailyTarget upsert.
  * No MERGE. No CashMove. Never touches payroll/salary ledger rows.
  */
-export async function syncEmployeeDailyTargetLedgerEntry(
+async function syncEmployeeDailyTargetLedgerEntryCore(
   params: SyncEmployeeDailyTargetLedgerParams,
 ): Promise<SyncEmployeeDailyTargetLedgerResult> {
   const { dailyTarget, actorUserId, transaction } = params;
@@ -165,4 +167,20 @@ export async function syncEmployeeDailyTargetLedgerEntry(
     });
     return { action: 'updated', ledgerEntryId: raced.id, amount };
   }
+}
+
+/** Fixed-OFF until all target generation callers take the product/employee
+ * source lock before the upstream target fact write. Existing transaction and
+ * exact target ledger mutation are reused; no parallel payroll credit. */
+export async function syncEmployeeDailyTargetLedgerEntry(params:SyncEmployeeDailyTargetLedgerParams):Promise<SyncEmployeeDailyTargetLedgerResult>{
+ if(!UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE||params.dailyTarget.workDate.slice(0,7)<'2026-12')return syncEmployeeDailyTargetLedgerEntryCore(params);
+ const {dailyTarget,transaction,actorUserId}=params;
+ const tenantId=await resolveLegacyBranchTenantId(dailyTarget.branchId,transaction);
+ const {executeUnifiedOrdinaryCreditRevisionDraft}=await import('@/lib/reports/unifiedEmployeeOrdinaryCreditSqlDraft');
+ const outcome=await executeUnifiedOrdinaryCreditRevisionDraft(transaction,{
+   scope:{tenantId,branchId:dailyTarget.branchId,employeeId:dailyTarget.empId,payrollMonth:payrollMonthFromWorkDate(dailyTarget.workDate)},
+   kind:'target',refId:dailyTarget.id,workDate:dailyTarget.workDate,desiredMinor:Math.max(0,Math.round(roundLedgerAmount(dailyTarget.targetAmount)*100)),
+   actor:actorUserId==null?{kind:'payroll-system',userId:null}:{kind:'user',userId:actorUserId},
+   postCanonicalCredit:()=>syncEmployeeDailyTargetLedgerEntryCore(params)});
+ return outcome.result;
 }

@@ -16,8 +16,8 @@ const fail=(error:string):never=>{throw new Error(error);};
  * run under the same transaction and shared branch product lock. Never infer
  * a product payment from the employee name, cash category or amount alone.
  */
-export async function readPartnerProductAllocationEvidenceInTransaction(tx:Transaction,scope:ProductTargetScope,month:string):Promise<PartnerProductEvidence>{
- const proof=await readVerifiedProductAllocatedWithdrawals(tx,scope,month);
+export async function readPartnerProductAllocationEvidenceInTransaction(tx:Transaction,scope:ProductTargetScope,month:string,includeUnifiedDraft=false):Promise<PartnerProductEvidence>{
+ const proof=await readVerifiedProductAllocatedWithdrawals(tx,scope,month,undefined,includeUnifiedDraft);
  if(!proof.available)return fail('تعذر إثبات تخصيصات تارجت المنتجات لتقرير الشركة');
  const grouped=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId)
    .input('month',sql.NVarChar(7),month).query(`

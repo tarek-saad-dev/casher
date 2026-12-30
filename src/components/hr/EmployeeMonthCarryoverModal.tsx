@@ -1,4 +1,5 @@
 'use client';
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 
 import { useEffect, useState, useRef } from 'react';
 import { ArrowLeftRight, CalendarDays, Loader2 } from 'lucide-react';
@@ -47,7 +48,7 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
     setPurpose('ordinary');setPosting('');setMode('full');setAmount('');setPreview(null);setError('');setLoading(false);
     return ()=>{active.current?.abort();active.current=null;};
   },[open,defaultMonth,defaultEmpId,defaultBranchId]);
-  const productEligible=productEligibleBranchIds.includes(Number(branch));
+  const productEligible=!UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&productEligibleBranchIds.includes(Number(branch));
   const valid=Boolean((purpose!=='product'||productEligible)&&employee&&branch&&source&&destination>source&&source<=getCairoCalendarDate().slice(0,7)&&
     (mode==='full'||(Number.isFinite(Number(amount))&&Number(amount)>0)));
   async function loadPreview(){

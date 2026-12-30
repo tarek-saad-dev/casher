@@ -124,8 +124,11 @@ export async function applyManagerLatePenalty(params: {
   const updated = await findLateDeductionCaseById(db, params.caseId);
   if (!updated) throw new LateDeductionActionError('فشل تحديث الحالة');
 
-  if (!params.suppressWhatsApp) {
-    // Await so the HTTP request keeps the process alive until WhatsApp is attempted.
+  if (!params.suppressWhatsApp && db.deferNotice) {
+    await db.deferNotice({caseId:updated.caseId,empId:updated.empId,branchId:updated.branchId,
+      text:buildManagerDecisionEmployeeMessage({lateMinutes:updated.lateMinutes,amount}),event:'manager_decision'});
+  }else if(!params.suppressWhatsApp){
+    // Existing behavior while unified accounting remains disabled.
     const wa = await sendLateDeductionWhatsApp({
       empId: updated.empId,
       branchId: updated.branchId,
@@ -144,7 +147,7 @@ export async function applyManagerLatePenalty(params: {
   }
 
   return updated;
-  });
+  },{tenantId:params.tenantId,actor:{kind:'user',userId:params.userId}});
 }
 
 /**
@@ -204,7 +207,7 @@ export async function cancelLateDeductionCase(params: {
   const updated = await findLateDeductionCaseById(db, params.caseId);
   if (!updated) throw new LateDeductionActionError('فشل إلغاء الحالة');
   return updated;
-  });
+  },{tenantId:params.tenantId,actor:{kind:'user',userId:params.userId}});
 }
 
 export type LateDeductionEmployeeRow = {

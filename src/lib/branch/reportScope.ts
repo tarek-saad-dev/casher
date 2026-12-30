@@ -7,11 +7,12 @@ import {
 import {
   branchNow,
   getBranchById,
-  listActiveBranches,
+  listActiveBranchesIn,
   listUserValidBranchAccess,
 } from './repository';
 import { validateUserBranchAccess } from './access';
 import { BranchDomainError } from './types';
+import { assertLegacyBranchInTenant, isTenantContextError, listTenantLegacyBranchIds } from '@/platform/tenant/tenantContext';
 
 export type ReportBranchRef = {
   branchId: number;
@@ -46,6 +47,15 @@ export type ReportScopeRequest = {
    */
   allowAllBranchesIfPermitted?: boolean;
 };
+
+
+/** Signed request already verified current active branch; selected/all scopes must remain inside its tenant. */
+export function missingReportTenantResponse() {
+  return NextResponse.json({ error: 'تعذر تحديد المنشأة لهذا الحساب', code: 'TENANT_CONTEXT_REQUIRED' }, { status: 403 });
+}
+export function foreignReportBranchResponse() {
+  return NextResponse.json({ error: 'الفرع غير موجود', code: 'NOT_FOUND' }, { status: 404 });
+}
 
 export function reportScopeToCacheKey(scope: ReportBranchScope): string {
   if (scope.mode === 'single') {
@@ -180,6 +190,8 @@ export async function resolveSelectedBranchReportScope(
   }
 
   try {
+    if (!ctx.tenantId) return missingReportTenantResponse();
+    await assertLegacyBranchInTenant(ctx.tenantId, Number(requested));
     const branch = await validateRequestedReportBranch(ctx.userId, Number(requested), at);
     return {
       mode: 'single',
@@ -189,6 +201,7 @@ export async function resolveSelectedBranchReportScope(
       shortName: branch.shortName,
     };
   } catch (err) {
+    if (isTenantContextError(err)) return foreignReportBranchResponse();
     if (err instanceof BranchDomainError) {
       return NextResponse.json(
         { error: err.message, code: err.code },
@@ -218,8 +231,13 @@ export async function requireAllBranchesReportAccess(
   const ctx = await requireActiveBranchContext(at);
   if (!isActiveBranchContext(ctx)) return ctx;
 
-  const authorized = await listAuthorizedReportBranches(ctx.userId, at);
-  const active = await listActiveBranches();
+  if (!ctx.tenantId) return missingReportTenantResponse();
+  const tenantIds = await listTenantLegacyBranchIds(ctx.tenantId);
+  if (!tenantIds.has(ctx.branchId)) return foreignReportBranchResponse();
+  const active = await listActiveBranchesIn([...tenantIds]);
+  const activeIds = new Set(active.map((b) => b.branchId));
+  const authorized = (await listAuthorizedReportBranches(ctx.userId, at))
+    .filter(b => activeIds.has(b.branchId));
   const authorizedIds = new Set(authorized.map((b) => b.branchId));
   const missing = active.filter((b) => !authorizedIds.has(b.branchId));
   if (missing.length > 0) {
@@ -238,7 +256,7 @@ export async function requireAllBranchesReportAccess(
     );
   }
 
-  const sorted = [...authorized].sort((a, b) => a.branchId - b.branchId);
+  const sorted = [...new Map(authorized.map(b => [b.branchId, b])).values()].sort((a, b) => a.branchId - b.branchId);
   return {
     mode: 'all',
     branchIds: sorted.map((b) => b.branchId),

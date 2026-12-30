@@ -89,5 +89,6 @@ export async function voidLateDeductionForExcludedAttendance(params: {
         reason: 'excluded_attendance_status',
       };
     },
+    {actor:{kind:'attendance-system',userId:null}},
   );
 }

@@ -1,3 +1,4 @@
+import {assertNoDirectUnifiedExpenseMutation} from '@/lib/reports/unifiedEmployeeExpenseMutationGuardDraft';
 /**
  * Expense domain actions — single execution path.
  */
@@ -72,6 +73,7 @@ export async function updateExpense(
   ) {
     throw new Error('غير موجود');
   }
+  await assertNoDirectUnifiedExpenseMutation(transaction,id);
   await assertSingleMovementCanChange(transaction, id);
 
   // Prevent a category reassignment or increase from introducing a new blocked employee expense.
@@ -155,6 +157,7 @@ export async function updateExpenseCategory(
   ) {
     throw new Error('غير موجود');
   }
+  await assertNoDirectUnifiedExpenseMutation(transaction,id);
   await assertSingleMovementCanChange(transaction, id);
 
   if (current.invType !== 'مصروفات' || current.inOut !== 'out') {
@@ -218,6 +221,7 @@ export async function deleteExpense(
   ) {
     throw new Error('غير موجود');
   }
+  await assertNoDirectUnifiedExpenseMutation(transaction,id);
   await assertSingleMovementCanChange(transaction, id);
 
   const { buildStaffActorContext } = await import('@/lib/bookingSchedulingComposition');

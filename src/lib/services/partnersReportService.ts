@@ -14,6 +14,8 @@ import {
   getMonthlyEmployeeAdvances,
   getMonthlyExpensesByCategory,
 } from '@/lib/services/monthlyExpensesReportService';
+import {getUnifiedPartnerProjectionProofDraft} from '@/lib/reports/unifiedPartnerReportProofDraft';
+import {projectUnifiedPartnerBucketsDraft,type UnifiedPartnerProjectionProof} from '@/lib/reports/unifiedPartnerProjectionMapperDraft';
 import { getPartnerProductAllocationEvidence,type PartnerProductEvidence } from '@/lib/services/partnerProductAllocationEvidence';
 import { removePartnerProductCash } from '@/lib/reports/partnerProductProjection';
 import { ordinaryPartnerWithdrawalsAfterProductAllocation } from '@/lib/services/productTargetPayoutAllocationService';
@@ -149,6 +151,7 @@ export async function buildPartnersMonthlyReport(
       : 0,
   }));
 
+  const unifiedPartnerProof=await getUnifiedPartnerProjectionProofDraft(tenantId,branchId,ledgerMonth,ledgerSummary.employees.map(e=>e.empId));
   const { employeeSummary: legacyEmployeeSummary } = mapPartnersEmployeeRows({
     year,
     month,
@@ -159,6 +162,7 @@ export async function buildPartnersMonthlyReport(
     ledgerSummaryEmployees: ledgerSummary.employees,
     partnerOverrides,
     productEvidence,
+    unifiedPartnerProof,
     numbersMode,
   });
 
@@ -312,6 +316,7 @@ export async function buildPartnersEmployeeControlSheet(
     getPartnerProductAllocationEvidence(tenantId,branchId,ledgerMonth),
   ]);
 
+  const unifiedPartnerProof=await getUnifiedPartnerProjectionProofDraft(tenantId,branchId,ledgerMonth,ledgerSummary.employees.map(e=>e.empId));
   const { controlRows } = mapPartnersEmployeeRows({
     year,
     month,
@@ -322,6 +327,7 @@ export async function buildPartnersEmployeeControlSheet(
     ledgerSummaryEmployees: ledgerSummary.employees,
     partnerOverrides,
     productEvidence,
+    unifiedPartnerProof,
     numbersMode: 'controlled',
   });
 
@@ -361,6 +367,7 @@ export function mapPartnersEmployeeRows(input: {
   }>;
   partnerOverrides: PartnersOverridesMap;
   productEvidence?:PartnerProductEvidence;
+  unifiedPartnerProof?:ReadonlyMap<number,UnifiedPartnerProjectionProof>;
   numbersMode?: PartnersReportNumbersMode;
 }) {
   const {
@@ -373,6 +380,7 @@ export function mapPartnersEmployeeRows(input: {
     ledgerSummaryEmployees,
     partnerOverrides,
     productEvidence,
+    unifiedPartnerProof,
     numbersMode = 'controlled',
   } = input;
   const useLiveNumbers = numbersMode === 'live';
@@ -416,25 +424,42 @@ export function mapPartnersEmployeeRows(input: {
 
     const ledger = ledgerById.get(employeeId);
     const ledgerSalary = roundMoney(ledger?.salaryCredits ?? 0);
-    const ledgerTarget = roundMoney(ledger?.targetCredits ?? 0);
-    const liveSalaryAndTarget = roundMoney(ledgerSalary + ledgerTarget);
+    let ledgerTarget = roundMoney(ledger?.targetCredits ?? 0);
+    let liveSalaryAndTarget = roundMoney(ledgerSalary + ledgerTarget);
     const fundingCredits = roundMoney(ledger?.fundingCredits ?? 0);
     const allocation=productByEmployee.get(employeeId);
-    const ordinary=allocation?ordinaryPartnerWithdrawalsAfterProductAllocation({advanceDebits:ledger?.advanceDebits??0,payoutDebits:ledger?.payoutDebits??0,allocatedAdvanceMinor:allocation.allocatedAdvanceMinor,allocatedPayoutMinor:allocation.allocatedPayoutMinor}):{advanceDebits:ledger?.advanceDebits??0,payoutDebits:ledger?.payoutDebits??0};
-    const { moneyTaken } = computeEmployeeWithdrawalBuckets({
-      ...ordinary,
-      salaryAndTarget: liveSalaryAndTarget,
-      revenue: fundingCredits,
-    });
+    let ordinary=allocation?ordinaryPartnerWithdrawalsAfterProductAllocation({advanceDebits:ledger?.advanceDebits??0,payoutDebits:ledger?.payoutDebits??0,allocatedAdvanceMinor:allocation.allocatedAdvanceMinor,allocatedPayoutMinor:allocation.allocatedPayoutMinor}):{advanceDebits:ledger?.advanceDebits??0,payoutDebits:ledger?.payoutDebits??0};
     const typedSettlement=productSettlements.get(employeeId);
     const productSettlementCredits=typedSettlement?.productClaimSettlementCredits??0;
     const productSettlementDebits=typedSettlement?.productClaimSettlementDebits??0;
     if(roundMoney(ledger?.productClaimSettlementCredits??0)!==productSettlementCredits||
        roundMoney(ledger?.productClaimSettlementDebits??0)!==productSettlementDebits)
       throw Error('Product claim settlement evidence does not match company ledger totals');
-    const ordinarySettlementCredits=roundMoney((ledger?.settlementCredits??0)-productSettlementCredits);
-    const ordinarySettlementDebits=roundMoney((ledger?.settlementDebits??0)-productSettlementDebits);
+    let ordinarySettlementCredits=roundMoney((ledger?.settlementCredits??0)-productSettlementCredits);
+    let ordinarySettlementDebits=roundMoney((ledger?.settlementDebits??0)-productSettlementDebits);
     if(ordinarySettlementCredits<0||ordinarySettlementDebits<0)throw Error('Product rollover exceeds total employee settlements');
+    const unified=unifiedPartnerProof?.get(employeeId);
+    if(unified){
+      const pi=(n:number)=>Math.round(roundMoney(n)*100);
+      const projected=projectUnifiedPartnerBucketsDraft({
+        month:String(year)+'-'+String(month).padStart(2,'0'),salaryMinor:pi(ledgerSalary),combinedTargetMinor:pi(ledgerTarget),
+        advanceMinor:pi(ledger?.advanceDebits??0),payoutMinor:pi(ledger?.payoutDebits??0),
+        allocatedRetailAdvanceMinor:allocation?.allocatedAdvanceMinor??0,allocatedRetailPayoutMinor:allocation?.allocatedPayoutMinor??0,
+        settlementCreditsMinor:pi(ledger?.settlementCredits??0),settlementDebitsMinor:pi(ledger?.settlementDebits??0),
+        legacyRetailSettlementCreditsMinor:pi(productSettlementCredits),legacyRetailSettlementDebitsMinor:pi(productSettlementDebits),
+      },unified);
+      if(projected){
+        ledgerTarget=projected.ordinaryTargetMinor/100;
+        liveSalaryAndTarget=projected.ordinaryAccruedMinor/100;
+        ordinary={advanceDebits:projected.advanceMinor/100,payoutDebits:projected.payoutMinor/100};
+        ordinarySettlementCredits=projected.settlementCreditsMinor/100;ordinarySettlementDebits=projected.settlementDebitsMinor/100;
+      }
+    }
+    const { moneyTaken } = computeEmployeeWithdrawalBuckets({
+      ...ordinary,
+      salaryAndTarget: liveSalaryAndTarget,
+      revenue: fundingCredits,
+    });
     const liveAdvanceExcess = computePartnersAdvanceExcess({
       ...ordinary,
       salaryAndTarget: liveSalaryAndTarget,

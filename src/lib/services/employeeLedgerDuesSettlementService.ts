@@ -1,3 +1,4 @@
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 import 'server-only';
 
 import { getPool, sql, allocateInvID } from '@/lib/db';
@@ -167,6 +168,9 @@ export async function executeEmployeeDuesSettlement(params: {
   branchId: number;
   businessDayId: number | null;
 }): Promise<EmpLedgerDuesSettlementResponse> {
+  if (UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE) {
+    throw new EmployeeExpensePolicyError('سجل مصروف الموظف من الحساب الموحد.',409);
+  }
   if (!isEmployeeLedgerDualWriteEnabled()) {
     throw new EmployeeLedgerDuesSettlementError(
       'ميزة صرف المستحقات تتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED=true',

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Loader2, Gift } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/select';
 import { getCairoMonthCloseAwareDate } from '@/lib/businessDate';
 
+import {createEmployeeCashRequestKey} from '@/lib/employeeCashRequestKey';
 import { formatLedgerMoney as fmt, ledgerDisplayText } from './employee-ledger-display';
 
 interface EmployeeOption {
@@ -76,6 +77,8 @@ export default function EmployeeAdditionalTargetModal({
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const requestKey=useRef<string|null>(null);
+  useEffect(()=>{if(!open)requestKey.current=null;},[open]);
 
   const resetForm = useCallback(() => {
     setEmpId(defaultEmpId != null ? String(defaultEmpId) : '');
@@ -149,10 +152,12 @@ export default function EmployeeAdditionalTargetModal({
     setSubmitting(true);
     setError('');
     try {
+      requestKey.current??=createEmployeeCashRequestKey();
       const res = await fetch('/api/admin/hr/employee-ledger/additional-target', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json','Idempotency-Key':requestKey.current },
         body: JSON.stringify({
+          idempotencyKey:requestKey.current,
           empId: Number(empId),
           branchId: Number(branchId),
           amount: parsedAmount,

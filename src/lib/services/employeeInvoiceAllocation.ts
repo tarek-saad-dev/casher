@@ -2,6 +2,8 @@ import { calculateServiceLineTotal } from '@/lib/services/employeeServiceBreakdo
 import { roundMoney } from '@/lib/reportMonthUtils';
 
 export interface InvoiceHeaderInput {
+  /** Known invoice date chooses preserved pre-December allocation. */
+  invoiceDate?: string;
   invID: number;
   invType: string;
   subTotal: number | null;
@@ -77,10 +79,67 @@ function lineGrossAmount(line: DetailLineForAllocation): number {
 }
 
 /**
- * Distribute `targetTotal` across weights proportionally with deterministic
- * piaster remainder applied to the largest weight (ties → highest detailId).
+ * Apportion a currency total in integer cents, preserving signed return-line weights.
+ * Floor each exact quota, then assign remainder cents individually to the largest
+ * fractional remainder (ties → larger weight, then highest stable detailId).
+ * Unlike independent rounding + one residual adjustment, a nonnegative weight
+ * can never receive a negative amount.
  */
 export function distributeProportionally(
+  items: { detailId: number; weight: number }[],
+  targetTotal: number
+): Map<number, number> {
+  const result = new Map<number, number>();
+  if (items.length === 0) return result;
+
+  const zero = BigInt(0), one = BigInt(1);
+  const targetMinor = Math.round(roundMoney(safeMoney(targetTotal)) * 100);
+  if (targetMinor <= 0) {
+    // Preserve historical zero/refund-total contract.
+    for (const item of items) result.set(item.detailId, 0);
+    return result;
+  }
+  if (!Number.isSafeInteger(targetMinor)) throw new Error('invoice allocation exceeds safe currency precision');
+  if (new Set(items.map(item => item.detailId)).size !== items.length) throw new Error('duplicate invoice detail identity');
+  const weighted = items.map(item => {
+    // Actual caller weights are rounded service-line currency amounts.
+    const weightMinor = Math.round(safeMoney(item.weight) * 100);
+    if (!Number.isSafeInteger(weightMinor)) throw new Error('invoice line exceeds safe currency precision');
+    return { detailId: item.detailId, weight: BigInt(weightMinor) };
+  });
+  const signedDenominator = weighted.reduce((sum,row) => sum + row.weight, zero);
+  if (signedDenominator === zero) {
+    // Equal positive and negative service lines have no allocation denominator.
+    for (const item of items) result.set(item.detailId, 0);
+    return result;
+  }
+  // Keep the established proportional sign behavior for historical return lines.
+  const denominator = signedDenominator < zero ? -signedDenominator : signedDenominator;
+  const target = BigInt(targetMinor);
+  const rows = weighted.map(row => {
+    const numerator = target * (signedDenominator < zero ? -row.weight : row.weight);
+    let cents = numerator / denominator;
+    // BigInt division truncates toward zero; signed quotas need a mathematical floor.
+    if (numerator < zero && numerator % denominator !== zero) cents -= one;
+    return { ...row, cents, remainder: numerator - cents * denominator };
+  });
+  const leftover = Number(target - rows.reduce((sum,row) => sum + row.cents,zero));
+  if (!Number.isInteger(leftover) || leftover < 0 || leftover >= rows.length) throw new Error('invoice allocation remainder invalid');
+  const ranked = [...rows].sort((a,b) => {
+    if (a.remainder !== b.remainder) return a.remainder > b.remainder ? -1 : 1;
+    if (a.weight !== b.weight) return a.weight > b.weight ? -1 : 1;
+    return b.detailId - a.detailId;
+  });
+  for (let index=0;index<leftover;index++) ranked[index].cents += one;
+  for (const row of rows) {
+    const cents = Number(row.cents);
+    if (!Number.isSafeInteger(cents) || Math.round((cents/100)*100) !== cents) throw new Error('allocated invoice line exceeds safe currency precision');
+    result.set(row.detailId, cents/100);
+  }
+  return result;
+}
+
+function distributeProportionallyLegacy(
   items: { detailId: number; weight: number }[],
   targetTotal: number
 ): Map<number, number> {
@@ -140,6 +199,7 @@ export function distributeProportionally(
   return result;
 }
 
+
 /**
  * True when invoice has no header discount and GrandTotal matches Σ line nets
  * (new POS model: discounts live on detail rows only).
@@ -170,7 +230,8 @@ export function isLineNetInvoice(
  */
 export function allocateEmployeeInvoiceRevenue(
   headers: InvoiceHeaderInput[],
-  detailLines: DetailLineForAllocation[]
+  detailLines: DetailLineForAllocation[],
+  options?:{legacyRounding?:boolean}
 ): InvoiceAllocationResult {
   const headerByKey = new Map<string, InvoiceHeaderInput>();
   for (const header of headers) {
@@ -290,7 +351,8 @@ export function allocateEmployeeInvoiceRevenue(
     const denom = useLineNetBasis ? eligibleGrossTotal : subTotal;
     const employeePool =
       denom > 0 ? roundMoney((grandTotal * eligibleGrossTotal) / denom) : 0;
-    const distribution = distributeProportionally(
+    const historical=header.invoiceDate?header.invoiceDate<'2026-12-01':Boolean(options?.legacyRounding);
+    const distribution = (historical?distributeProportionallyLegacy:distributeProportionally)(
       grossByLine.map(({ line, gross }) => ({ detailId: line.detailId, weight: gross })),
       employeePool
     );

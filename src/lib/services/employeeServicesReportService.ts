@@ -234,7 +234,7 @@ export async function getEmployeeActualInvoiceRevenueByEmployee(
     lineTotal: r.LineTotal,
   }));
 
-  const allocation = allocateEmployeeInvoiceRevenue(headers, detailLines);
+  const allocation = allocateEmployeeInvoiceRevenue(headers, detailLines,{legacyRounding:year<2026||(year===2026&&month<12)});
 
   return allocation.employeeTotals.map((row) => ({
     employeeId: row.employeeId,

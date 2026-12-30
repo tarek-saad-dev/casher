@@ -7,6 +7,8 @@ import {
 import { requireBranchOperationAccess } from '@/lib/branch/context';
 import { resolveBranchDayForDate } from '@/lib/branch/operationalGates';
 import { finalizeHistoricalFinancialWrite } from '@/lib/branch/financialOwnershipPolicy';
+import {assertLegacyBranchInTenant,isTenantContextError} from '@/platform/tenant/tenantContext';
+import { resolveEmployeeCashRequestKey, EmployeeCashCommandInputError, EmployeeCashCommandConflict } from '@/apps/treasury/public/employeeCashReceiptIdempotency';
 
 /**
  * POST /api/admin/hr/employee-ledger/employee-funding
@@ -18,6 +20,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+    const idempotencyKey=resolveEmployeeCashRequestKey(request.headers.get('idempotency-key'),body.idempotencyKey);
     const empId = Number(body.empId);
     const amount = Number(body.amount);
     const paymentMethodId = Number(body.paymentMethodId);
@@ -27,6 +30,7 @@ export async function POST(request: NextRequest) {
     // Never trust browser branchId — resolve ownership from gated session context.
     const branch = await requireBranchOperationAccess();
     if (branch instanceof NextResponse) return branch;
+    await assertLegacyBranchInTenant(auth.tenantId,branch.branchId);
     const dayResolution = await resolveBranchDayForDate(branch.branchId, date);
     if (!dayResolution.ok) return dayResolution.response;
     const historical = finalizeHistoricalFinancialWrite(branch.branchId, dayResolution.day, body);
@@ -41,10 +45,14 @@ export async function POST(request: NextRequest) {
       createdByUserId: auth.userId,
       branchId: historical.ownership.branchId,
       businessDayId: historical.ownership.businessDayId,
+      idempotencyKey,
+      expectedTenantId:auth.tenantId,
     });
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(result, { status: result.idempotentReplay ? 200 : 201 });
   } catch (error: unknown) {
+    if(isTenantContextError(error))return NextResponse.json({error:error.publicMessage,code:error.publicCode},{status:error.status});
+    if(error instanceof EmployeeCashCommandConflict || error instanceof EmployeeCashCommandInputError) return NextResponse.json({error:error.message},{status:error instanceof EmployeeCashCommandConflict?409:400});
     if (error instanceof EmployeeLedgerFundingError) {
       const status = error.message.includes('EMP_LEDGER_DUAL_WRITE_ENABLED') ? 503 : 400;
       return NextResponse.json({ error: error.message }, { status });
