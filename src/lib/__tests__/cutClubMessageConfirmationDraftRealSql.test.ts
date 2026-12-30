@@ -1,14 +1,25 @@
-import {beforeAll,afterAll,describe,it,expect} from 'vitest';
+import {beforeAll,afterAll,describe,it,expect,vi} from 'vitest';
+import {NextRequest} from 'next/server';
 import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import sql from 'mssql';
 import {createIsolatedMessageDraftWriter} from '../cut-club/messageConfirmationDraftWriter';
-import {bindVerifiedPhoneInTransaction,digestToken} from '../cut-club/memberOtp';
+import {bindVerifiedPhoneInTransaction,digestToken,getCutClubSession,cutClubSessionMaySpend,signInCutClubWithoutOtp} from '../cut-club/memberOtp';
+import {POST as canonicalStart} from '@/app/api/public/cut-club/auth/message-confirmation/start/route';
+import {POST as canonicalPoll} from '@/app/api/public/cut-club/auth/message-confirmation/poll/route';
+import {GET as canonicalMode} from '@/app/api/public/cut-club/auth/mode/route';
 import type {MessagePending,PairedProviderScope,ProviderReceipt} from '../cut-club/messageConfirmationDraftPolicy';
 
+// Deliberate test-only dependency injection; these routes are hard OFF in actual builds.
+const runtimeFixture=vi.hoisted(()=>({release:false,config:vi.fn()}));
+vi.mock('@/lib/cut-club/messageConfirmationRuntimeGate',()=>({isCutClubDualRuntimeReleased:()=>runtimeFixture.release}));
+vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>pool,getLocalPool:async()=>pool}));
+vi.mock('@/lib/integrations/drvowaConfig',()=>({getDrvowaIntegrationConfig:runtimeFixture.config}));
 const enabled=process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&process.env.CI==='true';
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 const phone='201000001234',account=randomUUID(),otherAccount=randomUUID();
+const mappingEvidenceId=randomUUID();
+const providerOrigin='https://provider.synthetic.invalid';
 const scope:PairedProviderScope={businessId:randomUUID(),integrationId:randomUUID(),channelId:randomUUID(),accountKey:'synthetic-account',destinationPhone:'201000009999'};
 const dig=(v:string)=>createHash('sha256').update(v).digest('hex');
 const legacyToken='synthetic-old-session'; let pool:sql.ConnectionPool;
@@ -55,6 +66,13 @@ describe.skipIf(!enabled)('OFF-only CUT CLUB verification writer, real disposabl
       INSERT dbo.CutClubCustomerSession(TokenDigest,TenantId,AccountID,ExpiresAtUtc)
         VALUES(@digest,@tenant,@account,DATEADD(DAY,1,SYSUTCDATETIME()));`);
   await pool.request().batch(readFileSync('docs/cut-club-message-confirmation-draft-v2/schema.UNREGISTERED.sql','utf8'));
+  await pool.request().batch(readFileSync('docs/cut-club-message-confirmation-draft-v2/receiver-pair.UNREGISTERED.sql','utf8'));
+  await pool.request().input('tenant',sql.UniqueIdentifier,tenant).input('business',sql.UniqueIdentifier,scope.businessId)
+   .input('integration',sql.UniqueIdentifier,scope.integrationId).input('channel',sql.UniqueIdentifier,scope.channelId)
+   .input('account',sql.NVarChar(256),scope.accountKey).input('destination',sql.NVarChar(20),scope.destinationPhone)
+   .input('origin',sql.NVarChar(512),providerOrigin).input('proof',sql.UniqueIdentifier,mappingEvidenceId)
+   .query(`INSERT dbo.CutClubMessageReceiverPair(TenantId,ProviderBusinessID,ProviderIntegrationID,ProviderChannelID,ProviderAccountKey,DestinationPhone,ProviderOrigin,MappingEvidenceID,VerifiedAtUtc,State)
+    VALUES(@tenant,@business,@integration,@channel,@account,@destination,@origin,@proof,SYSUTCDATETIME(),'VERIFIED')`);
  },60_000);
  afterAll(async()=>{await pool?.close();});
  it('leaves legacy and older writers unknown, even while OTP is paused',async()=>{
@@ -171,6 +189,67 @@ describe.skipIf(!enabled)('OFF-only CUT CLUB verification writer, real disposabl
   expect(row.recordset[0]?.AccountID?.toLowerCase()).toBe(account);
   expect(row.recordset[0]?.AuthProofMethod).toBe('WHATSAPP_MESSAGE');
   expect(await canonical.maySpend(tenant,token,60_000)).toBe(false);
+ });
+ it('synthetic real-SQL future runtime BFF uses signed provider capability/start/pending/verified and blocks revoked receiver mid-consume',async()=>{
+  const key='synthetic-runtime-bff-key-1234567890',apiKey='synthetic-provider-integration-only';
+  const req=(body:unknown,method='POST')=>new NextRequest('https://casher.synthetic.invalid/api/public/cut-club/auth/message-confirmation',
+    {method,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},...(method==='POST'?{body:JSON.stringify(body)}:{})});
+  const challenges=new Map<string,{tenantId:string;requestId:string;challengeId:string;phone:string;purpose:'LOGIN';scope:PairedProviderScope;createdAtMs:number;expiresAtMs:number;message:string}>();
+  const pendingSeen=new Set<string>();let revokeOnConsume=false;
+  runtimeFixture.release=true;
+  runtimeFixture.config.mockResolvedValue({status:'ACTIVE',drvowaBaseUrl:providerOrigin,drvowaIntegrationId:scope.integrationId,inboundApiKey:apiKey});
+  vi.stubEnv('CUT_CLUB_MEMBER_WALLET_ENABLED','true');vi.stubEnv('CUT_CLUB_AUTH_TENANT_ID',tenant);vi.stubEnv('CUT_CLUB_AUTH_TENANT_CODE','CUT_SALON_TEST');
+  vi.stubEnv('CUT_CLUB_BFF_SHARED_KEY',key);vi.stubEnv('CUT_CLUB_OTP_DISABLED','false');
+  const fakeFetch=vi.fn(async(url:string,init:RequestInit)=>{
+    expect(url.startsWith(providerOrigin+'/api/external/v2/otp/message-confirmation/')).toBe(true);
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer '+apiKey);expect(init.redirect).toBe('error');
+    const body=JSON.parse(String(init.body));expect(body.tenantId).toBe(tenant);
+    if(url.endsWith('/capability'))return Response.json({available:true,tenantId:tenant,scope});
+    if(url.endsWith('/start')){
+      expect(Object.keys(body).sort()).toEqual(['phone','purpose','requestId','tenantId']);
+      const createdAtMs=await sqlNow(),challengeId=randomUUID();
+      const started={tenantId:tenant,requestId:String(body.requestId),challengeId,phone:String(body.phone),purpose:'LOGIN' as const,scope,
+        createdAtMs,expiresAtMs:createdAtMs+120000,message:'CUT CLUB: أؤكد تسجيل الدخول. طلب: '+'A'.repeat(32)};
+      challenges.set(challengeId,started);return Response.json(started);
+    }
+    const c=challenges.get(body.challengeId);expect(c).toBeDefined();if(!c)return Response.json({code:'INVALID'}, {status:410});
+    expect(Object.keys(body).sort()).toEqual(['challengeId','phone','purpose','requestId','tenantId']);
+    expect(body.requestId).toBe(c.requestId);expect(body.phone).toBe(c.phone);expect(body.purpose).toBe(c.purpose);
+    if(!pendingSeen.has(c.challengeId)){pendingSeen.add(c.challengeId);return Response.json({status:'PENDING',verified:false});}
+    if(revokeOnConsume)await pool.request().input('tenant',sql.UniqueIdentifier,tenant)
+      .query("UPDATE dbo.CutClubMessageReceiverPair SET State='REVOKED',RevokedAtUtc=SYSUTCDATETIME() WHERE TenantId=@tenant");
+    const stamp=await sqlNow();return Response.json({tenantId:c.tenantId,requestId:c.requestId,challengeId:c.challengeId,phone:c.phone,purpose:c.purpose,scope:c.scope,
+      status:'CONSUMED',verified:true,inboundAtMs:stamp,consumedAtMs:stamp});
+  });
+  vi.stubGlobal('fetch',fakeFetch);
+  const begin=async()=>{const response=await canonicalStart(req({phone,purpose:'LOGIN'}));
+    expect(response.status).toBe(200);return await response.json() as {pendingToken:string;destinationPhone:string};};
+  try{
+   expect(await (await canonicalMode(req(null,'GET'))).json()).toEqual({ok:true,otpRequired:true,messageConfirmationAvailable:true,messageConfirmationDestination:scope.destinationPhone});
+   const first=await begin();expect(first.destinationPhone).toBe(scope.destinationPhone);
+   expect(await (await canonicalPoll(req({pendingToken:first.pendingToken}))).json()).toEqual({ok:true,status:'PENDING'});
+   const verified=await canonicalPoll(req({pendingToken:first.pendingToken}));expect(verified.status).toBe(200);
+   const result=await verified.json() as {status:string;sessionToken:string;linkStatus:string};expect(result.status).toBe('VERIFIED');expect(result.linkStatus).toBe('ACTIVE');
+   expect((await getCutClubSession(result.sessionToken))?.accountId.toLowerCase()).toBe(account);
+   expect(await cutClubSessionMaySpend(result.sessionToken)).toBe(false);
+   expect((await canonicalPoll(req({pendingToken:first.pendingToken}))).status).toBe(410);
+   vi.stubEnv('CUT_CLUB_OTP_DISABLED','true');expect(await cutClubSessionMaySpend(result.sessionToken)).toBe(false);
+   await expect(signInCutClubWithoutOtp(phone,'LOGIN')).rejects.toThrow('OTP_REQUIRED');
+   vi.stubEnv('CUT_CLUB_OTP_DISABLED','false');
+   const second=await begin();expect(await (await canonicalPoll(req({pendingToken:second.pendingToken}))).json()).toEqual({ok:true,status:'PENDING'});
+   revokeOnConsume=true;
+   const denied=await canonicalPoll(req({pendingToken:second.pendingToken}));expect(denied.status).toBe(503);
+   const stored=await pool.request().input('digest',sql.Char(64),digestToken(second.pendingToken))
+      .query<{Status:string;ChallengeID:string}>('SELECT Status,ChallengeID FROM dbo.CutClubMessagePending WHERE TokenDigest=@digest');
+   expect(stored.recordset[0].Status).toBe('VERIFYING');
+   const issued=await pool.request().input('challenge',sql.UniqueIdentifier,stored.recordset[0].ChallengeID)
+      .query<{C:number}>('SELECT COUNT(*) C FROM dbo.CutClubCustomerSession WHERE AuthProofChallengeID=@challenge');
+   expect(issued.recordset[0].C).toBe(0);
+  }finally{
+    await pool.request().input('tenant',sql.UniqueIdentifier,tenant)
+      .query("UPDATE dbo.CutClubMessageReceiverPair SET State='VERIFIED',RevokedAtUtc=NULL WHERE TenantId=@tenant");
+    runtimeFixture.release=false;runtimeFixture.config.mockReset();vi.unstubAllEnvs();vi.unstubAllGlobals();
+  }
  });
  it('explicit verified ordinary OTP is fresh, atomically consumed, scoped, and replay-safe while global pause gives no bypass',async()=>{
   const o=await makeOtp(),token=await writer.consumeOtp(tenant,o.pendingDigest,o.lease,o.receipt,resolve);
