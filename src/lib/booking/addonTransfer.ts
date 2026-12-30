@@ -200,7 +200,9 @@ export async function assignAddonTransfer(input: {
   }
   const startAt = new Date(input.proposedStartAt);
   if (!Number.isFinite(startAt.getTime())) throw new ExtraServiceTransferError(400, 'وقت غير صالح');
-  await ensureAddonTransferTable();
+  const scope=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  const scopedConfigured=scope.cutScopedClaimsModeConfigured();
+  if(!scopedConfigured)await ensureAddonTransferTable();
 
   // Read only what we need for the schedule lock key. Everything is checked
   // again within the transaction after the employee schedule lock.
@@ -223,7 +225,10 @@ export async function assignAddonTransfer(input: {
   const tx = pool.transaction();
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
-    await acquireEmployeeScheduleLock(tx, input.assignedEmpId, operationalDate);
+    if(scopedConfigured){
+      // One cross-branch employee lock order for both independently occupied intervals.
+      for(const emp of [...new Set([snapshot.OriginalEmpID,input.assignedEmpId])].sort((a,b)=>a-b))await scope.acquireCutScopedEmployeeLock(tx,emp);
+    }else await acquireEmployeeScheduleLock(tx, input.assignedEmpId, operationalDate);
     const found = await new sql.Request(tx)
       .input('id', sql.Int, input.requestId)
       .input('tenant', sql.NVarChar(100), input.tenantId)
@@ -232,14 +237,16 @@ export async function assignAddonTransfer(input: {
         "SELECT r.RequestID,r.BookingID,r.OriginalEmpID,r.ProID,r.Status, " +
         "b.ClientID,b.AssignedEmpID,b.Status AS BookingStatus,b.ConvertedInvID, " +
         "b.AbsoluteEndUtc,b.PublicWorkDate,b.BookingDate " +
+        (scopedConfigured?",b.AbsoluteStartUtc,b.BranchID AS BookingBranchID,c.TenantId AS ClientTenantId,b.ConvertedInvType ":"") +
         "FROM dbo.TblBookingAddonTransferRequest r WITH (UPDLOCK,HOLDLOCK) " +
         "INNER JOIN dbo.Bookings b WITH (UPDLOCK,HOLDLOCK) ON b.BookingID=r.BookingID " +
+        (scopedConfigured?"LEFT JOIN dbo.TblClient c WITH(HOLDLOCK) ON c.ClientID=b.ClientID ":"") +
         "WHERE r.RequestID=@id AND r.TenantId=@tenant AND r.BranchID=@branch AND r.Status=N'pending'"
       );
     const row = found.recordset[0] as
       | { BookingID:number;OriginalEmpID:number;ProID:number;Status:string;
           ClientID:number;AssignedEmpID:number;BookingStatus:string;ConvertedInvID:number|null;
-          AbsoluteEndUtc:Date|null;PublicWorkDate:Date|null;BookingDate:Date }
+          AbsoluteStartUtc:Date|null;AbsoluteEndUtc:Date|null;BookingBranchID:number;ClientTenantId:string|null;ConvertedInvType:string|null;PublicWorkDate:Date|null;BookingDate:Date }
       | undefined;
     if (!row) throw new ExtraServiceTransferError(409, 'طلب التحويل اتغير — حدّث الوارد');
     if (row.AssignedEmpID !== row.OriginalEmpID || row.AssignedEmpID === input.assignedEmpId ||
@@ -249,6 +256,22 @@ export async function assignAddonTransfer(input: {
     }
     if (operationalDate !== sqlDateToYyyyMmDd(row.PublicWorkDate ?? row.BookingDate)) {
       throw new ExtraServiceTransferError(409, 'تاريخ الحجز اتغير');
+    }
+    let scoped=false;
+    const scopeDeny=()=>new ExtraServiceTransferError(409,'SCOPED_ADDON_TRANSFER_UNPROVEN');
+    if(scopedConfigured){
+      const original={tenantId:input.tenantId,branchId:input.branchId,empId:row.OriginalEmpID};
+      scoped=await scope.resolveCutScopedClaimModeInTx(tx,original)==='cut_enforce';
+      const target=await scope.resolveCutScopedClaimModeInTx(tx,{...original,empId:input.assignedEmpId})==='cut_enforce';
+      if(target!==scoped)throw scopeDeny();
+      if(scoped){
+        if(found.recordset.length!==1||row.BookingBranchID!==input.branchId||
+          String(row.ClientTenantId).toLowerCase()!==input.tenantId.toLowerCase()||
+          row.BookingID!==snapshot.BookingID||row.OriginalEmpID!==snapshot.OriginalEmpID||row.ProID!==snapshot.ProID||
+          row.ConvertedInvType!==null||!row.AbsoluteStartUtc||!row.AbsoluteEndUtc||
+          !['pending','confirmed','rescheduled','arrived','queued','in_service'].includes(String(row.BookingStatus).toLowerCase()))throw scopeDeny();
+        await scope.assertExactScopedBookingClaimsInTx(tx,{...original,bookingId:row.BookingID,startAt:new Date(row.AbsoluteStartUtc),endAt:new Date(row.AbsoluteEndUtc)});
+      }else await acquireEmployeeScheduleLock(tx,input.assignedEmpId,operationalDate);
     }
     const employee = await new sql.Request(tx)
       .input('emp', sql.Int, input.assignedEmpId)
@@ -297,7 +320,15 @@ export async function assignAddonTransfer(input: {
         "WHERE BookingID=@bid AND Status IN (N'pending',N'loaded',N'charged')"
       );
     if (handed.recordset.length) throw new ExtraServiceTransferError(409, 'الطلب اتحول بالفعل للتحصيل');
+    if(scoped){
+      const {absoluteSlotStartsForInterval}=await import('./claims/slotClaimMath');
+      const {bindBookingSlotClaimTx}=await import('./claims/BookingSlotClaimSqlStore');
+      const slots=absoluteSlotStartsForInterval({startAt,endAt});if(!slots.length||slots.length>289)throw scopeDeny();
+      const occupied=await bindBookingSlotClaimTx(tx).listByEmpSlots({empId:input.assignedEmpId,slotStartsUtcMs:slots});
+      if(occupied.some(c=>c.claimType!=='HOLD'||c.expiresAtUtcMs===null||c.expiresAtUtcMs>Date.now()))throw scopeDeny();
+    }
     await assertEmployeeIntervalAvailable({
+      ...(scoped?{installedSchemaOnly:true}:{}),
       empId: input.assignedEmpId, branchId: input.branchId, operationalDate,
       startAt, endAt, transaction: tx,
     });
@@ -328,6 +359,16 @@ export async function assignAddonTransfer(input: {
         "WHERE RequestID=@request AND Status=N'pending'"
       );
     if (changed.rowsAffected[0] !== 1) throw new ExtraServiceTransferError(409,'الطلب اتغير');
+    if(scoped){
+      const written=await tx.request().input('rid',sql.Int,input.requestId).query<{AssignedEmpID:number;BookingServiceID:number;StartAtUtc:Date;EndAtUtc:Date;BookingID:number;BranchID:number;TenantId:string;Status:string}>(`
+        SELECT AssignedEmpID,BookingServiceID,StartAtUtc,EndAtUtc,BookingID,BranchID,TenantId,Status
+        FROM dbo.TblBookingAddonTransferRequest WITH(UPDLOCK,HOLDLOCK) WHERE RequestID=@rid`);
+      const w=written.recordset[0];
+      if(written.recordset.length!==1||!w||w.AssignedEmpID!==input.assignedEmpId||w.BookingServiceID!==bookingServiceId||
+        w.BookingID!==row.BookingID||w.BranchID!==input.branchId||w.Status!=='assigned'||
+        String(w.TenantId).toLowerCase()!==input.tenantId.toLowerCase()||
+        new Date(w.StartAtUtc).getTime()!==startAt.getTime()||new Date(w.EndAtUtc).getTime()!==endAt.getTime())throw scopeDeny();
+    }
     await tx.commit();
     try {
       await AvailabilityMutationNotifier.bookingOccupancyChanged({
