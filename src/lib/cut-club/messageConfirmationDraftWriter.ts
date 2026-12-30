@@ -61,9 +61,14 @@ async function issueSession(tx:Transaction,resolve:AccountResolver,tenantId:stri
 /** Test only factory: refuses all remote/live environments even with env flags.
  * Future routes require a reviewed separately activated factory and trusted adapter. */
 export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
+ // mssql exposes its connection config at runtime but omits it from public TS types.
+ // Inspect strictly; absence or unknown shape must fail closed, not bypass the guard.
+ const config:unknown=Reflect.get(db,'config');
+ const localConfig=!!config&&typeof config==='object'&&'server' in config&&'database' in config&&
+   config.server==='127.0.0.1'&&config.database==='last132_agent';
  if(process.env.CI!=='true'||process.env.CUT_CLUB_EPHEMERAL_SQL!=='1'||
    process.env.CUT_CLUB_EPHEMERAL_HOST!=='127.0.0.1'||process.env.CLOUD_DB_SERVER||process.env.DB_SERVER||
-   db.config.server!=='127.0.0.1'||db.config.database!=='last132_agent')
+   !localConfig)
    throw Error('DRAFT_WRITER_ISOLATED_ONLY');
  const database=await db.request().query<{Name:string}>('SELECT DB_NAME() AS Name');
  if(database.recordset[0]?.Name!=='last132_agent')throw Error('DRAFT_WRITER_ISOLATED_ONLY');
