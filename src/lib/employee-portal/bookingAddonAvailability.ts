@@ -217,12 +217,34 @@ export async function reserveAddon(input: {
       throw new AddonGuardError(409,'جدول المواعيد اتغير — افحصه من جديد');
     }
     const newEnd = new Date(p.endAt.getTime()+service.DurationMinutes*60000);
+    const {resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    const binding={tenantId:input.tenantId,branchId:booking.BranchID,empId:input.empId};
+    const scoped=await resolveCutScopedClaimModeInTx(tx,binding)==='cut_enforce';
+    let canonicalStart:Date|null=null;
+    let ownerKey:string|null|undefined;
+    if(scoped){
+      const r=await request(tx).input('id',sql.Int,input.bookingId).query<{AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;BranchID:number;AssignedEmpID:number}>(`
+        SELECT AbsoluteStartUtc,AbsoluteEndUtc,BranchID,AssignedEmpID FROM dbo.Bookings WITH(UPDLOCK,HOLDLOCK) WHERE BookingID=@id`);
+      const row=r.recordset[0];
+      if(r.recordset.length!==1||!row||row.BranchID!==binding.branchId||row.AssignedEmpID!==binding.empId||
+        !row.AbsoluteStartUtc||!row.AbsoluteEndUtc||new Date(row.AbsoluteEndUtc).getTime()!==p.endAt.getTime())throw new AddonGuardError(409,'مدة الحجز غير مؤكدة — راجع الكاشير');
+      canonicalStart=new Date(row.AbsoluteStartUtc);
+      if(p.endAt.getTime()-canonicalStart.getTime()!==Number(booking.TotalDuration)*60000)throw new AddonGuardError(409,'مدة الحجز غير مؤكدة — راجع الكاشير');
+      ownerKey=await assertExactScopedBookingClaimsInTx(tx,{...binding,bookingId:input.bookingId,startAt:canonicalStart,endAt:p.endAt});
+    }
     // Authoritative re-check under schedule lock, including queue, future bookings,
     // holds, breaks and actual shift windows. Never trust a preview by itself.
     await assertEmployeeIntervalAvailable({
       empId:input.empId,startAt:p.endAt,endAt:newEnd,
       operationalDate:p.operationalDate,branchId:booking.BranchID,transaction:tx,
+      ...(scoped?{installedSchemaOnly:true}:{}),
     });
+    if(scoped&&canonicalStart){
+      const {bindBookingSlotClaimTx}=await import('@/lib/booking/claims/BookingSlotClaimSqlStore');
+      const {txAtomicRescheduleClaims}=await import('@/lib/booking/claims/slotClaimOps');
+      await txAtomicRescheduleClaims(bindBookingSlotClaimTx(tx),{bookingId:input.bookingId,empId:input.empId,branchId:booking.BranchID,
+        newStartAt:canonicalStart,newEndAt:newEnd,ownerKey});
+    }
     await request(tx)
       .input('bid',sql.Int,input.bookingId)
       .input('endTime',sql.VarChar(8),cairoHhmm(newEnd))
@@ -235,6 +257,11 @@ export async function reserveAddon(input: {
       .input('price',sql.Decimal(18,2),Number(service.SPrice1)||0)
       .input('minutes',sql.Int,service.DurationMinutes)
       .query("INSERT INTO dbo.BookingServices (BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES (@bid,@proId,@empId,1,@price,@minutes)");
+    if(scoped&&canonicalStart){
+      const checked=await request(tx).input('id',sql.Int,input.bookingId).query<{AbsoluteEndUtc:Date}>('SELECT AbsoluteEndUtc FROM dbo.Bookings WITH(HOLDLOCK) WHERE BookingID=@id');
+      if(checked.recordset.length!==1||new Date(checked.recordset[0].AbsoluteEndUtc).getTime()!==newEnd.getTime())throw new AddonGuardError(409,'مدة الحجز غير مؤكدة — راجع الكاشير');
+      await assertExactScopedBookingClaimsInTx(tx,{...binding,bookingId:input.bookingId,startAt:canonicalStart,endAt:newEnd});
+    }
     await tx.commit();
     tx = null;
     // Refresh booking availability in other screens after the schedule extension.

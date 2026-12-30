@@ -39,8 +39,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const businessDayId = owned.ownership.businessDayId!;
 
     const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
-    if(cutLegacyWriterFenced(session?.TenantId??null,branchId))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
-    if (isBookingSchedulingPortEnabled()) {
+    const scoped=cutLegacyWriterFenced(session?.TenantId??null,branchId);
+    if(scoped&&!session?.TenantId)return NextResponse.json({ok:false,code:'SCOPED_STAFF_CONVERT_UNPROVEN'},{status:409});
+    if (scoped||isBookingSchedulingPortEnabled()) {
       const actor = await buildStaffActorContext(userID, session?.TenantId);
       const deps = await buildBookingSchedulingPorts(actor);
       const converted = await convertBooking(deps, {

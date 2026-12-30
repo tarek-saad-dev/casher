@@ -4,6 +4,7 @@ name: CUT CLUB Gems
 # first paid invoice; Silver at 3 gems, Gold at 10; gems only raise a tier, never lower one).
 #   report : read only. Counts from production: tier table, customers per tier and per gem count,
 #            how many gems raise, how many would drop if tiers came from gems alone. No names or ids.
+#   top-balances-report : read only. Where the largest points balances come from (counts and amounts, no ids).
 #   on/off : writes only CUT_CLUB_GEMS_ENABLED to /home/casher/app/.env.local (backup first), restarts through
 #            the deploy workflow, checks readiness.
 
@@ -18,6 +19,7 @@ on:
         options:
           - report
           - earn-report
+          - top-balances-report
           - 'on'
           - 'off'
 
@@ -62,7 +64,7 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Report (read only)
-        if: inputs.action == 'report' || inputs.action == 'earn-report'
+        if: inputs.action == 'report' || inputs.action == 'earn-report' || inputs.action == 'top-balances-report'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -82,11 +84,11 @@ jobs:
           [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
           [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
           npm ci --no-audit --no-fund > .gems-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
-          if [[ "$ACTION" == "earn-report" ]]; then npx tsx scripts/cut-club/earn-rule-report.ts; else npx tsx scripts/cut-club/gems-tier-report.ts; fi
+          if [[ "$ACTION" == "top-balances-report" ]]; then npx tsx scripts/cut-club/top-balances-report.ts; elif [[ "$ACTION" == "earn-report" ]]; then npx tsx scripts/cut-club/earn-rule-report.ts; else npx tsx scripts/cut-club/gems-tier-report.ts; fi
           REMOTE
 
       - name: Set CUT_CLUB_GEMS_ENABLED
-        if: inputs.action != 'report' && inputs.action != 'earn-report'
+        if: inputs.action != 'report' && inputs.action != 'earn-report' && inputs.action != 'top-balances-report'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -112,7 +114,7 @@ jobs:
           REMOTE
 
       - name: Restart through the deploy workflow
-        if: inputs.action != 'report' && inputs.action != 'earn-report'
+        if: inputs.action != 'report' && inputs.action != 'earn-report' && inputs.action != 'top-balances-report'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -139,7 +141,7 @@ jobs:
           echo "Deploy finished green; the app was restarted with the new environment."
 
       - name: Verify production readiness
-        if: inputs.action != 'report' && inputs.action != 'earn-report'
+        if: inputs.action != 'report' && inputs.action != 'earn-report' && inputs.action != 'top-balances-report'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do

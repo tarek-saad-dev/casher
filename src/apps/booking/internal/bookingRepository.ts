@@ -87,6 +87,53 @@ export async function markBookingConverted(
     legacyInvType: string;
   },
 ): Promise<void> {
+  const {cutScopedClaimsModeConfigured,resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(cutScopedClaimsModeConfigured()){
+    const src=await tx.request().input('id',sql.Int,input.bookingId).query<{
+      BranchID:number;AssignedEmpID:number;ClientID:number;Status:string;ConvertedInvID:number|null;ConvertedInvType:string|null;QueueTicketID:number|null;AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;TenantId:string;
+    }>(`SELECT b.BranchID,b.AssignedEmpID,b.ClientID,b.Status,b.ConvertedInvID,b.ConvertedInvType,b.QueueTicketID,b.AbsoluteStartUtc,b.AbsoluteEndUtc,c.TenantId
+      FROM dbo.Bookings b WITH(UPDLOCK,HOLDLOCK) JOIN dbo.TblClient c WITH(HOLDLOCK) ON c.ClientID=b.ClientID WHERE b.BookingID=@id`);
+    const row=src.recordset[0],deny=()=>Error('SCOPED_CLAIMS_UNPROVEN');
+    if(src.recordset.length!==1||!row)throw deny();
+    const binding={tenantId:row.TenantId,branchId:row.BranchID,empId:row.AssignedEmpID};
+    if(await resolveCutScopedClaimModeInTx(tx,binding)==='cut_enforce'){
+      if(!Number.isSafeInteger(input.legacyInvId)||input.legacyInvId<=0||!input.legacyInvType||input.legacyInvType.length>20||
+        !row.AbsoluteStartUtc||!row.AbsoluteEndUtc)throw deny();
+      const link=await tx.request().input('inv',sql.Int,input.legacyInvId).input('type',sql.NVarChar(20),input.legacyInvType)
+        .query<{invType:string;BranchID:number;ClientID:number}>(`
+        SELECT invType,BranchID,ClientID FROM dbo.TblinvServHead WITH(UPDLOCK,HOLDLOCK) WHERE invID=@inv AND invType=@type`);
+      if(link.recordset.length!==1||link.recordset[0].invType!==input.legacyInvType||link.recordset[0].BranchID!==row.BranchID||link.recordset[0].ClientID!==row.ClientID)throw deny();
+      const {bindBookingSlotClaimTx}=await import('@/lib/booking/claims/BookingSlotClaimSqlStore');
+      const claims=bindBookingSlotClaimTx(tx),n=(await claims.listByBookingId(input.bookingId)).length;
+      if(row.ConvertedInvID!==null||row.ConvertedInvType!==null){
+        if(row.ConvertedInvID===input.legacyInvId&&row.ConvertedInvType===input.legacyInvType&&row.Status==='completed'&&n===0)return;
+        throw deny();
+      }
+      const queue=await tx.request().input('id',sql.Int,input.bookingId).query<{QueueTicketID:number;BranchID:number;EmpID:number;ClientID:number;Status:string;ServiceStartedAt:Date;ServiceEndedAt:Date|null;DurationMinutes:number}>(`
+        SELECT QueueTicketID,BranchID,EmpID,ClientID,Status,ServiceStartedAt,ServiceEndedAt,DurationMinutes
+        FROM dbo.QueueTickets WITH(UPDLOCK,HOLDLOCK) WHERE BookingID=@id AND Status NOT IN(N'cancelled',N'skipped',N'no_show')`);
+      const q=queue.recordset[0];
+      if(row.QueueTicketID!==null||queue.recordset.length){
+        if(queue.recordset.length!==1||!q||row.QueueTicketID!==q.QueueTicketID||q.BranchID!==row.BranchID||q.EmpID!==row.AssignedEmpID||
+          q.ClientID!==row.ClientID||!Number.isSafeInteger(q.DurationMinutes)||q.DurationMinutes<1||
+          !['in_service','done'].includes(q.Status)||!q.ServiceStartedAt||
+          (q.Status==='done'&&(!q.ServiceEndedAt||new Date(q.ServiceEndedAt)<new Date(q.ServiceStartedAt))))throw deny();
+      }
+      if(row.Status==='completed'){
+        if(!q||q.Status!=='done'||n!==0)throw deny();
+      }else{
+        if(!['confirmed','pending','rescheduled','arrived','queued','in_service'].includes(String(row.Status).toLowerCase()))throw deny();
+        await assertExactScopedBookingClaimsInTx(tx,{...binding,bookingId:input.bookingId,startAt:new Date(row.AbsoluteStartUtc),endAt:new Date(row.AbsoluteEndUtc)});
+      }
+      const updated=await tx.request().input('id',sql.Int,input.bookingId).input('inv',sql.Int,input.legacyInvId)
+        .input('type',sql.NVarChar(20),input.legacyInvType).input('status',sql.NVarChar(30),row.Status).query(`
+        UPDATE dbo.Bookings SET Status=N'completed',ConvertedInvID=@inv,ConvertedInvType=@type,UpdatedAt=GETDATE()
+        WHERE BookingID=@id AND Status=@status AND ConvertedInvID IS NULL AND ConvertedInvType IS NULL;
+        SELECT @@ROWCOUNT n;`);
+      if(Number(updated.recordset[0]?.n)!==1||await claims.deleteByBookingId(input.bookingId)!==n)throw deny();
+      return;
+    }
+  }
   await new sql.Request(tx)
     .input('id', sql.Int, input.bookingId)
     .input('convInvID', sql.Int, input.legacyInvId)

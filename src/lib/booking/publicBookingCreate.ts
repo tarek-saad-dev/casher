@@ -2,6 +2,7 @@
  * Booking Phase 6 — transactional public booking create.
  */
 import 'server-only';
+import {createHash} from 'node:crypto';
 import { getPool, sql } from '@/lib/db';
 import {
   PublicBookingSelectionError,
@@ -194,6 +195,9 @@ export type PublicBookingCreateInput = {
   useExtractedEventDelivery?: boolean;
   /** DRVO-019: tenant resolved by the route; branch, services and barber must belong to it. */
   expectedTenantId?: string | null;
+  /** Internal-only exact legacy staff bridge; never mapped from public request JSON. */
+  staffLegacyExistingClientId?: number;
+  staffLegacyExpectedEndTime?: string|null;
 };
 
 export type PublicBookingCreateResult = {
@@ -443,6 +447,14 @@ export async function createPublicBooking(
   const isInternalPreview =
     input.purpose === 'internal_preview' && !!input.auth?.userId;
 
+  const staffBridge=input.staffLegacyExistingClientId!==undefined;
+  if(staffBridge){
+    const {cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(!isInternalPreview||input.auth?.canOperate!==true||!input.expectedTenantId||!cutScopedClaimsRequested(input.expectedTenantId)||
+      input.schedulingPortHooks?.tenantId.toLowerCase()!==input.expectedTenantId.toLowerCase()||
+      !Number.isSafeInteger(input.staffLegacyExistingClientId)||Number(input.staffLegacyExistingClientId)<=0||input.referralCode||!input.clientRequestId)
+      throw new PublicBookingCreateError('INVALID_CUSTOMER');
+  }
   const customerName = String(input.customer?.name ?? '').trim();
   if (customerName.length < 2 || customerName.length > MAX_NAME) {
     throw new PublicBookingCreateError('INVALID_CUSTOMER');
@@ -573,7 +585,7 @@ export async function createPublicBooking(
   }
   const branchCodeEarly = String(input.branchCode).trim().toUpperCase();
 
-  const requestFingerprint = buildCreateRequestFingerprint({
+  const canonicalRequestFingerprint = buildCreateRequestFingerprint({
     contractVersion: BOOKING_PLAN_CONTRACT_VERSION,
     branchCode: branchCodeEarly,
     workDate: workDateEarly,
@@ -586,6 +598,10 @@ export async function createPublicBooking(
     packageId: hasPackage ? Number(input.packageId) : null,
     addonProIds: earlyAddonIds,
   });
+
+  const requestFingerprint=staffBridge?createHash('sha256').update(canonicalRequestFingerprint+'\0'+JSON.stringify({
+    tenantId:input.expectedTenantId,existingClientId:input.staffLegacyExistingClientId,assertedEnd:input.staffLegacyExpectedEndTime??null,leadSource:input.leadSource,notes,
+  })).digest('hex'):canonicalRequestFingerprint;
 
   // Early idempotency — before availability precheck
   if (idempotencyKey) {
@@ -828,6 +844,7 @@ export async function createPublicBooking(
   const endTimeHhmm = formatCairoHhmm(endMs, timezone);
   const startTimeStr = `${precheck.requestedTime}:00`;
   const endTimeStr = `${endTimeHhmm}:00`;
+  if(staffBridge&&input.staffLegacyExpectedEndTime!=null&&input.staffLegacyExpectedEndTime!==endTimeHhmm)throw new PublicBookingCreateError('PLAN_CREATE_MISMATCH');
 
   let idempotencyRequestId: number | null = null;
   let notificationAlreadySent = false;
@@ -962,13 +979,10 @@ export async function createPublicBooking(
     });
     if((scopedMode==='cut_enforce'&&holdKey&&(!scopedHoldTokenShape(holdKey)||!input.scopedHoldHolderDigest))||
        (scopedMode!=='cut_enforce'&&scopedHoldTokenReserved(holdKey)))throw new PublicBookingCreateError('HOLD_CONFLICT');
-    const clientId = await bridgeUpsertCustomer(
-      input,
-      transaction,
-      customerName,
-      customerPhone,
-      branchNow.branchId,
-    );
+    if(staffBridge&&scopedMode!=='cut_enforce')throw new PublicBookingCreateError('INVALID_CUSTOMER');
+    const clientId = staffBridge
+      ? await (await import('@/lib/booking/claims/scopedStaffBookingCreate')).lockScopedExistingClientInTx(transaction,{clientId:input.staffLegacyExistingClientId!,tenantId:branchNow.tenantId,name:customerName,phone:customerPhone})
+      : await bridgeUpsertCustomer(input,transaction,customerName,customerPhone,branchNow.branchId);
 
     // Final customer-identity guard: never persist a real booking under a smoke/test name.
     const clientSnap = await new sql.Request(transaction)
@@ -1031,7 +1045,7 @@ export async function createPublicBooking(
     const storedNameNow =
       linked.Name != null ? String(linked.Name).trim() : '';
     if (
-      nameToPersist.length >= 2 &&
+      !staffBridge && nameToPersist.length >= 2 &&
       storedNameNow.localeCompare(nameToPersist, undefined, { sensitivity: 'accent' }) !== 0
     ) {
       await new sql.Request(transaction)

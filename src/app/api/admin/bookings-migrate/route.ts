@@ -127,6 +127,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const __auth = await requireDevelopmentAdmin();
   if (!isAuthResult(__auth)) return __auth;
+  const {cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(cutScopedClaimsModeConfigured())return NextResponse.json({ok:false,code:'SCOPED_BOOKING_MIGRATION_UNAVAILABLE'},{status:409});
 
   /* secret gate replaced by requireDevelopmentAdmin (Phase 1A) */
 

@@ -83,6 +83,24 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return bookingQueueNotFoundResponse();
     }
 
+    const {cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutScopedClaimsModeConfigured()){
+      const {mutateScopedQueueInTx}=await import('@/lib/booking/claims/scopedQueueLifecycle');
+      const tx=db.transaction();await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        const result=await mutateScopedQueueInTx(tx,{ticketId,branchId:Number(ticket.BranchID),tenantId:branch.tenantId,userId:branch.userId,action:'announce',forceAnnounce:force});
+        if(result.handled){
+          await tx.commit();
+          if(result.changed)try{
+            const {AvailabilityMutationNotifier}=await import('@/lib/booking/AvailabilityMutationNotifier');
+            await AvailabilityMutationNotifier.queueOccupancyChanged({employeeId:result.empId,businessDate:result.businessDate,branchId:result.branchId,reason:'scoped_queue_announce'});
+          }catch{/* best effort after commit */}
+          return NextResponse.json({ok:true,message:result.changed?'تم النداء بنجاح':'تم النداء مسبقًا',alreadyAnnounced:!result.changed,ticketId,ticketCode:ticket.TicketCode,status:'called'});
+        }
+        await tx.rollback();
+      }catch{try{await tx.rollback();}catch{}return NextResponse.json({ok:false,code:'SCOPED_QUEUE_UNPROVEN'},{status:409});}
+    }
+
     // Check if already announced (unless force=true)
     const alreadyAnnounced = ticket.Status === "called" ||
       (schema.hasAnnouncedAt && ticket.AnnouncedAt != null) ||

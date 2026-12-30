@@ -6,6 +6,8 @@ on:
     paths:
       - 'src/lib/booking/memberRescheduleLockedSource.ts'
       - 'src/lib/booking/memberRescheduleReceipt.ts'
+      - 'scripts/drvo/scoped-claims-writer-inventory.py'
+      - 'src/lib/booking/claims/scopedClaimsReconciliation.ts'
       - 'src/lib/booking/__tests__/memberRescheduleLockedSource.integration.test.ts'
       - 'src/lib/cut-club/memberOtp.ts'
       - '.github/workflows/member-reschedule-locked-source.yml'
