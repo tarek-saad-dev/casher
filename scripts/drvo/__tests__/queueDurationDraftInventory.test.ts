@@ -25,7 +25,7 @@ describe('queue duration draft safety and source writer inventory',()=>{
     }
     console.log('QUEUE_DURATION_DIRECT_WRITER_INVENTORY '+JSON.stringify(direct.sort((a,b)=>a.path.localeCompare(b.path))));
     console.log('QUEUE_DURATION_POTENTIAL_WRITER_INVENTORY '+JSON.stringify(potential.sort()));
-    for(const p of ['src/app/api/queue/route.ts','src/lib/operationsQueueCreateCore.ts'])
+    for(const p of ['src/app/api/queue/route.ts','src/lib/operationsQueueCreateCore.ts','src/app/api/operations/bookings/[id]/arrive/route.ts'])
       expect(direct.find(x=>x.path===p)?.verbs).toContain('INSERT');
   });
   it('canonical legacy route and operations core persist computed durations, never an invented migration value',()=>{
@@ -42,6 +42,9 @@ describe('queue duration draft safety and source writer inventory',()=>{
     const present=buildInsertColumns({...fixture,hasDurationMinutes:true,allColumns:['durationminutes']});
     expect(missing.columns).not.toContain('DurationMinutes');
     expect(present.paramNames[present.columns.indexOf('DurationMinutes')]).toBe('@durationMinutes');
+    const arrive=read('src/app/api/operations/bookings/[id]/arrive/route.ts');
+    expect(arrive).toContain("insReq.input('durationMinutes',sql.Int,lockedInterval?.durationMinutes??null)");
+    expect(arrive).toContain('FROM dbo.Bookings b WITH (UPDLOCK,HOLDLOCK)');
     const draft=read('docs/casher-queue-duration-draft/add-nullable-duration.sql');
     expect(draft).toContain('ALTER TABLE dbo.QueueTickets ADD DurationMinutes int NULL');
     expect(draft).not.toMatch(/\b(?:UPDATE|INSERT|DELETE|MERGE)\b/i);
