@@ -688,4 +688,51 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     });
   });
 
+  it('retains the exact composite employee-slot identity when a staff move changes employee at the same time', async()=>{
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval,txAtomicRescheduleClaims}=await import('../claims/slotClaimOps');
+    const startAt=new Date('2027-01-20T12:00:00Z'),endAt=new Date('2027-01-20T12:15:00Z');
+    await inTransaction(async tx=>{
+      const claims=bindBookingSlotClaimTx(tx);
+      await txClaimBookingInterval(claims,{empId:901,branchId:1,bookingId:9001,startAt,endAt});
+      await txAtomicRescheduleClaims(claims,{bookingId:9001,empId:902,branchId:3,newStartAt:startAt,newEndAt:endAt});
+      const rows=await claims.listByBookingId(9001);
+      expect(rows.length).toBe(3);
+      expect(rows.every(r=>r.empId===902&&r.branchId===3)).toBe(true);
+      await txAtomicRescheduleClaims(claims,{bookingId:9001,empId:902,branchId:3,newStartAt:startAt,newEndAt:endAt});
+      expect((await claims.listByBookingId(9001)).map(r=>r.claimId).sort()).toEqual(rows.map(r=>r.claimId).sort());
+    });
+  });
+  it('updates existing exact employee/time claims on a same-time cross-branch move without deleting or duplicating them',async()=>{
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval,txAtomicRescheduleClaims}=await import('../claims/slotClaimOps');
+    const startAt=new Date('2027-01-20T13:00:00Z'),endAt=new Date('2027-01-20T13:15:00Z');
+    await inTransaction(async tx=>{
+      const claims=bindBookingSlotClaimTx(tx);
+      const before=await txClaimBookingInterval(claims,{empId:903,branchId:1,bookingId:9002,startAt,endAt});
+      await txAtomicRescheduleClaims(claims,{bookingId:9002,empId:903,branchId:3,newStartAt:startAt,newEndAt:endAt});
+      const rows=await claims.listByBookingId(9002);
+      expect(rows.every(r=>r.empId===903&&r.branchId===3)).toBe(true);
+      expect(rows.map(r=>r.claimId).sort()).toEqual(before.claims.map(r=>r.claimId).sort());
+    });
+  });
+  it('does not steal existing holder claims when employee, branch or exact interval differs',async()=>{
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimHoldInterval}=await import('../claims/slotClaimOps');
+    const {enforceClaimOrConvertBookingInTx}=await import('../claims/slotClaimIntegration');
+    const saved=process.env.BOOKING_V2_SLOT_CLAIMS_MODE;
+    process.env.BOOKING_V2_SLOT_CLAIMS_MODE='enforce';
+    try{
+      const startAt=new Date('2027-01-20T14:00:00Z'),endAt=new Date('2027-01-20T14:15:00Z');
+      for(const change of [{empId:905},{branchId:3},{endAt:new Date('2027-01-20T14:20:00Z')}]) await inTransaction(async tx=>{
+        const claims=bindBookingSlotClaimTx(tx);
+        const holdToken='fixture-claim-hold-'+randomUUID();
+        await txClaimHoldInterval(claims,{empId:904,branchId:1,startAt,endAt,holdToken});
+        await expect(enforceClaimOrConvertBookingInTx(claims,{empId:904,branchId:1,startAt,endAt,bookingId:9003,holdToken,...change})).rejects.toThrow();
+        expect((await claims.listByHoldToken(holdToken)).length).toBe(3);
+        expect((await claims.listByBookingId(9003)).length).toBe(0);
+      });
+    }finally{if(saved===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=saved;}
+  });
+
 });
