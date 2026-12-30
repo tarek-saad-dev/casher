@@ -4,6 +4,10 @@ import { beforeAll, afterAll, describe, it, vi } from 'vitest';
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>db}));
 import { executeUnifiedEmployeeExpenseSqlDraft, UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '../unifiedEmployeeExpenseSqlDraft';
+import { executeUnifiedOrdinaryCreditRevisionDraft } from '../unifiedEmployeeOrdinaryCreditSqlDraft';
+import { readVersionedOrdinaryCreditEvidence } from '../unifiedEmployeeOrdinaryCreditEvidenceDraft';
+import { syncEmployeeDailyTargetLedgerEntry } from '@/lib/payroll/employee-target/employee-daily-target-ledger-sync.service';
+import { upsertHourlyWageLedgerEntry } from '@/lib/services/employeeLedgerDualWrite';
 import { executeUnifiedExpenseReversalDraft } from '../unifiedEmployeeExpenseReversalSqlDraft';
 import { executeUnifiedCarryoverDraft, executeUnifiedCarryoverReversalDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
@@ -76,7 +80,7 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
       Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID bigint NULL,CashMoveID int NULL,IsVoided bit DEFAULT 0,CreatedByUserID int NULL,AttendanceID int NULL,Notes nvarchar(500),CreatedAt datetime2 NULL,UpdatedAt datetime2 NULL,VoidReason nvarchar(500) NULL);
     INSERT dbo.Location VALUES(3,'${tenant}'),(1,'${other}');
     INSERT dbo.TblBranch VALUES(3,1),(1,1);
-    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}'),(29,'${tenant}'),(30,'${tenant}'),(31,'${tenant}'),(32,'${tenant}'),(33,'${tenant}'),(34,'${tenant}'),(35,'${tenant}'),(36,'${tenant}'),(37,'${tenant}');
+    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}'),(29,'${tenant}'),(30,'${tenant}'),(31,'${tenant}'),(32,'${tenant}'),(33,'${tenant}'),(34,'${tenant}'),(35,'${tenant}'),(36,'${tenant}'),(37,'${tenant}'),(38,'${tenant}'),(39,'${tenant}');
     INSERT dbo.FixtureDayShift VALUES(81,6,1);
     INSERT dbo.TblExpINCat VALUES(5,'${tenant}',N'مصروفات'),(6,'${tenant}',N'ايرادات');INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
     INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
@@ -553,5 +557,56 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
     await assert.rejects(()=>inTx(tx=>executeUnifiedCarryoverReversalDraft(tx,reversal(35,'dddddddd-dddd-4ddd-8ddd-000000000036','ffffffff-ffff-4fff-8fff-000000000035'),async()=>{})),/already spent or absorbed debt/);
     assert.deepEqual(await totals(),noCash);
   }finally{vi.unstubAllEnvs();}
+ });
+ it('canonical daily target/hourly wage mutable source credits produce append-only versions, exact debt after reduction and no extra cash',async()=>{
+  await query(`
+    CREATE TABLE dbo.TblEmpDailyTarget(ID int PRIMARY KEY,EmpID int,BranchID int,WorkDate date,TargetAmount decimal(12,2));
+    CREATE TABLE dbo.TblEmpDailyPayroll(ID int PRIMARY KEY,EmpID int,BranchID int,WorkDate date,DailyWage decimal(12,2),AttendanceID int NULL,Status nvarchar(20),SupersededByPayrollRevisionID int NULL);
+    INSERT dbo.TblEmpDailyTarget VALUES(501,38,3,'2026-12-30',0),(502,39,3,'2026-12-30',2);
+    INSERT dbo.TblEmpDailyPayroll VALUES(601,38,3,'2026-12-30',0,NULL,N'Generated',NULL);
+    INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
+     VALUES(3,39,'2026-12-30',N'credit',N'target',2,'2026-12',N'TblEmpDailyTarget',502);
+  `);
+  const scope=req(28,38).scope;
+  async function post(kind:'target'|'hourly_wage',amountMinor:number,emp=38){
+    const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+     const sourceId=kind==='target'?(emp===38?501:502):601;
+     const p=new sql.Request(tx).input('id',sql.Int,sourceId).input('amount',sql.Decimal(12,2),amountMinor/100);
+     await p.query(kind==='target'?'UPDATE dbo.TblEmpDailyTarget SET TargetAmount=@amount WHERE ID=@id':'UPDATE dbo.TblEmpDailyPayroll SET DailyWage=@amount WHERE ID=@id');
+     const outcome=await executeUnifiedOrdinaryCreditRevisionDraft(tx,{scope:{...scope,employeeId:emp},kind,refId:sourceId,workDate:'2026-12-30',desiredMinor:amountMinor,actor:{kind:'payroll-system',userId:null},
+       postCanonicalCredit:async(t)=>kind==='target'?syncEmployeeDailyTargetLedgerEntry({dailyTarget:{id:sourceId,empId:emp,branchId:3,workDate:'2026-12-30',targetAmount:amountMinor/100},actorUserId:null,transaction:t}):
+        upsertHourlyWageLedgerEntry(db,{payrollId:sourceId,empId:emp,branchId:3,workDate:'2026-12-30',attendanceId:null,dailyWage:amountMinor/100},t)});
+     await tx.commit();return outcome;
+    }catch(e){try{await tx.rollback()}catch{}throw e;}
+  }
+  const before=await totals(),target=await post('target',1000),wage=await post('hourly_wage',500);
+  assert.equal(target.outcome,'posted');assert.equal(wage.outcome,'posted');
+  assert.equal((await post('target',1000)).outcome,'unchanged');
+  assert.deepEqual(await totals(),before);
+  const initial=(await query("SELECT ID,EntryReason FROM dbo.TblEmpLedgerEntry WHERE EmpID=38 ORDER BY ID")).recordset;
+  const targetId=initial.find(x=>x.EntryReason==='target').ID,wageId=initial.find(x=>x.EntryReason==='hourly_wage').ID;
+  await run(req(28,38,1200));
+  await post('target',400);
+  const decreased=(await query("SELECT ID,Amount FROM dbo.TblEmpLedgerEntry WHERE ID="+String(targetId))).recordset[0];
+  assert.equal(decreased.ID,targetId);assert.equal(Number(decreased.Amount),4);
+  const debt=await run(req(29,38,100));
+  const debtR=await query(`SELECT e.SourceStatus,e.BalanceAfterMinor,e.UnreconciledCreditDebtMinor,l.LineKind,l.AmountMinor FROM dbo.EmployeeExpenseAllocationEvent e JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID WHERE e.CashMoveID=${debt.cashMoveId};`);
+  assert.deepEqual(debtR.recordset.map(x=>[x.SourceStatus,Number(x.BalanceAfterMinor),Number(x.UnreconciledCreditDebtMinor),x.LineKind,Number(x.AmountMinor)]),[['balance-reconciliation-required',-400,600,'uncovered-debt',100]]);
+  await post('target',900);await post('target',0);
+  await post('hourly_wage',800);await post('hourly_wage',0);
+  const oldTarget=await query("SELECT COUNT(*) n FROM dbo.TblEmpLedgerEntry WHERE ID="+String(targetId));assert.equal(oldTarget.recordset[0].n,0);
+  const oldWage=await query("SELECT ID,IsVoided,Amount FROM dbo.TblEmpLedgerEntry WHERE ID="+String(wageId));assert.deepEqual(oldWage.recordset.map(x=>[x.ID,x.IsVoided,Number(x.Amount)]),[[wageId,true,8]]);
+  const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+   const t=await readVersionedOrdinaryCreditEvidence(tx,scope,targetId),w=await readVersionedOrdinaryCreditEvidence(tx,scope,wageId);
+   assert.deepEqual([t?.issuedMinor,t?.activeMinor,t?.lastVersion,w?.issuedMinor,w?.activeMinor,w?.lastVersion],[1500,0,4,800,0,3]);
+   await tx.commit();
+  }catch(e){try{await tx.rollback()}catch{}throw e;}
+  const rev=await query("SELECT COUNT(*) n FROM dbo.EmployeeExpenseOrdinaryCreditRevision WHERE EmpID=38 AND ActorKind=N'payroll-system' AND ActorUserID IS NULL");assert.equal(rev.recordset[0].n,7);
+  await assert.rejects(()=>post('target',300,39),/unversioned/);
+  const historical=await query("SELECT Amount FROM dbo.TblEmpLedgerEntry WHERE EmpID=39");assert.equal(Number(historical.recordset[0].Amount),2);
+  const after=await totals();assert.equal(Number(after.cash),Number(before.cash)+2);
+  await assert.rejects(()=>query("UPDATE dbo.EmployeeExpenseOrdinaryCreditRevision SET AfterMinor=AfterMinor"));
  });
 });

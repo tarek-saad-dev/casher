@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
+import { readVersionedOrdinaryCreditEvidence, type OrdinaryCreditRevisionProof } from './unifiedEmployeeOrdinaryCreditEvidenceDraft';
 import { lockUnifiedExpenseCreditScope } from './unifiedEmployeeExpenseCreditDraft';
 import { readUnifiedEmployeeExpenseDraftBalance } from './unifiedEmployeeExpenseSqlDraft';
 import { planVerifiedPayrollDeduction,type EmployeeExpenseScope,type ExpenseSourceSlice } from './unifiedEmployeeExpenseAllocation';
@@ -50,15 +51,24 @@ async function sources(tx:Transaction,c:Command):Promise<ExpenseSourceSlice[]>{
   WHERE s.TenantID=@tenant AND s.BranchID=@branch AND s.EmpID=@emp AND s.PayrollMonth=@month AND s.SourceKind IN(N'hourly_wage',N'monthly_salary',N'target',N'commission',N'bonus')
   ORDER BY s.SourceSliceID;`);
  if(r.recordset.length>1000)return fail('Payroll deduction source exceeds bound');
- return r.recordset.map(row=>{
-  const credit=id(row.CreditMinor),slice=id(row.OriginalSliceMinor),reduced=minor(row.Reduced),consumed=minor(row.Consumed);
-  if(id(row.ActualID)!==id(row.CreditLedgerEntryID)||minor(row.ActualMinor)!==credit||row.EntryDirection!=='credit'||row.EntryReason!==row.SourceKind||
-   row.CostCenter!=='ordinary-payroll'||id(row.OriginCreditEntryID)!==id(row.CreditLedgerEntryID)||id(row.OriginBranchID)!==c.scope.branchId||row.OriginPayrollMonth!==c.scope.payrollMonth||reduced>slice||consumed>slice)
+ const result:ExpenseSourceSlice[]=[];const versions=new Map<number,OrdinaryCreditRevisionProof|null>();
+ for(const row of r.recordset){
+  const issue=id(row.CreditMinor),slice=id(row.OriginalSliceMinor),reduced=minor(row.Reduced),consumed=minor(row.Consumed),ledgerId=id(row.CreditLedgerEntryID);
+  if(['target','hourly_wage'].includes(row.SourceKind)&&!versions.has(ledgerId))versions.set(ledgerId,await readVersionedOrdinaryCreditEvidence(tx,c.scope,ledgerId));
+  const revision=versions.get(ledgerId),proof=revision?.slices.get(id(row.SourceSliceID));
+  let credit=issue,creditReduced=0;
+  if(revision){
+    if(revision.kind!==row.SourceKind||!proof||proof.originalMinor!==slice||issue!==slice)return fail('Versioned ordinary payroll source identity changed');
+    credit=revision.issuedMinor;creditReduced=proof.creditReducedMinor;
+  }else if(id(row.ActualID)!==ledgerId||minor(row.ActualMinor)!==issue||row.EntryDirection!=='credit'||row.EntryReason!==row.SourceKind)
     return fail('Ordinary payroll source no longer proves its credit');
-  return{scope:c.scope,sourceSliceId:id(row.SourceSliceID),creditEntryId:id(row.CreditLedgerEntryID),creditDirection:'credit',kind:row.SourceKind as ExpenseSourceSlice['kind'],
-    creditMinor:credit,originalSliceMinor:slice,netCapacityMinor:row.IsVoided?0:slice-reduced,consumedMinor:consumed,costCenter:'ordinary-payroll',
-    originCreditEntryId:id(row.OriginCreditEntryID),originScope:c.scope};
- });
+  if(row.CostCenter!=='ordinary-payroll'||id(row.OriginCreditEntryID)!==ledgerId||id(row.OriginBranchID)!==c.scope.branchId||row.OriginPayrollMonth!==c.scope.payrollMonth||reduced>slice||consumed>slice)
+    return fail('Ordinary payroll source lineage invalid');
+  result.push({scope:c.scope,sourceSliceId:id(row.SourceSliceID),creditEntryId:ledgerId,creditDirection:'credit',kind:row.SourceKind as ExpenseSourceSlice['kind'],
+    creditMinor:credit,originalSliceMinor:slice,netCapacityMinor:revision?Math.max(0,slice-creditReduced-reduced):row.IsVoided?0:slice-reduced,consumedMinor:consumed,costCenter:'ordinary-payroll',
+    originCreditEntryId:id(row.OriginCreditEntryID),originScope:c.scope});
+ }
+ return result;
 }
 async function line(tx:Transaction,c:Command,revision:number,ordinal:number,kind:'reduce'|'restore-reduction'|'uncovered-payroll',amount:number,sourceId:number|null,originalId:number|null){
  await bind(tx,c).input('revision',sql.BigInt,revision).input('ordinal',sql.Int,ordinal).input('kind',sql.NVarChar(28),kind)

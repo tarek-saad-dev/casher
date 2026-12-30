@@ -4,6 +4,7 @@ import { sql } from '@/lib/db';
 import { createHash } from 'node:crypto';
 import { createUnifiedExpenseDraft, type ImmutableExpenseReceipt } from './unifiedEmployeeExpenseDraftTransaction';
 import { type EmployeeExpenseScope, type ExpenseSourceSlice, type UnifiedExpenseIntent, type UnifiedExpensePlan } from './unifiedEmployeeExpenseAllocation';
+import { readVersionedOrdinaryCreditEvidence, type OrdinaryCreditRevisionProof } from './unifiedEmployeeOrdinaryCreditEvidenceDraft';
 import { proveCarryoverIncomingSource } from './unifiedEmployeeCarryoverEvidenceDraft';
 import { proveUnifiedProductSourceGroups, appendUnifiedProductAllocation, proveUnifiedProductExpenseReplay } from './unifiedEmployeeProductBridgeDraft';
 import { singleUnifiedExpenseScopeLockSql, lockUnifiedExpenseEmployeeLedgerSql } from './unifiedEmployeeExpenseDraftLockSql';
@@ -67,12 +68,18 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     ORDER BY x.SourceSliceID;
   `);
   if(r.recordset.length>1000)return fail('Expense source proof exceeds bounded draft limit');
-  const sources:ExpenseSourceSlice[]=[];
+  const sources:ExpenseSourceSlice[]=[];const creditVersions=new Map<number,OrdinaryCreditRevisionProof|null>();
   for(const row of r.recordset){
-    const creditMinor=id(row.CreditMinor),originalSliceMinor=id(row.OriginalSliceMinor);
-    if(id(row.LedgerCreditID)!==id(row.CreditLedgerEntryID)||exactInt(row.ActualCreditMinor)!==creditMinor||row.EntryDirection!=='credit')
-      return fail('Expense source no longer proves its positive ledger credit');
+    const originalIssueMinor=id(row.CreditMinor),originalSliceMinor=id(row.OriginalSliceMinor),creditId=id(row.CreditLedgerEntryID);
     const kind=String(row.SourceKind),center=String(row.CostCenter);
+    if(['target','hourly_wage'].includes(kind)&&!creditVersions.has(creditId))creditVersions.set(creditId,await readVersionedOrdinaryCreditEvidence(tx,s,creditId));
+    const revision=creditVersions.get(creditId),versionSlice=revision?.slices.get(id(row.SourceSliceID));
+    let creditMinor=originalIssueMinor,creditReduced=0;
+    if(revision){
+      if(revision.kind!==kind||!versionSlice||versionSlice.originalMinor!==originalSliceMinor||originalIssueMinor!==originalSliceMinor)return fail('Versioned ordinary expense source identity changed');
+      creditMinor=revision.issuedMinor;creditReduced=versionSlice.creditReducedMinor;
+    }else if(id(row.LedgerCreditID)!==creditId||exactInt(row.ActualCreditMinor)!==originalIssueMinor||row.EntryDirection!=='credit')
+      return fail('Expense source no longer proves its positive ledger credit');
     // Direct current-month product credits require exact synchronized claim
     // proof; typed transfer and reversal lifecycle remain explicitly blocked.
     const pairedCarryover=kind==='carryover'&&row.ParentTransferLineID!==null;
@@ -80,7 +87,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
       ((kind==='settlement'||kind==='carryover')&&center!=='unknown'&&!pairedCarryover))
       return fail('Retail/cross-branch transfer lifecycle adapter is not ready');
     const legacyUnknown=(kind==='settlement'||kind==='carryover')&&center==='unknown';
-    if((legacyUnknown||pairedCarryover)?row.EntryReason!=='settlement':(!directReasons.has(kind)&&kind!=='product_target')||row.EntryReason!==kind)
+    if(!revision&&((legacyUnknown||pairedCarryover)?row.EntryReason!=='settlement':(!directReasons.has(kind)&&kind!=='product_target')||row.EntryReason!==kind))
       return fail('Expense source ledger reason mismatch');
     const reduced=exactInt(row.Reduced),consumed=exactInt(row.Consumed);
     if(reduced>originalSliceMinor||consumed>originalSliceMinor)return fail('Expense source consumption exceeds original slice');
@@ -96,13 +103,15 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     }
     sources.push({scope:s,sourceSliceId:id(row.SourceSliceID),creditEntryId:id(row.CreditLedgerEntryID),
       creditDirection:'credit',kind:kind as ExpenseSourceSlice['kind'],creditMinor,originalSliceMinor,
-      netCapacityMinor:row.IsVoided?0:originalSliceMinor-reduced,consumedMinor:consumed,
+      netCapacityMinor:revision?Math.max(0,originalSliceMinor-creditReduced-reduced):row.IsVoided?0:originalSliceMinor-reduced,consumedMinor:consumed,
+      ...(revision&&creditReduced>0?{creditAdjustmentDeficitMinor:Math.max(0,consumed+reduced-(originalSliceMinor-creditReduced))}:{}),
       costCenter:center as ExpenseSourceSlice['costCenter'],originCreditEntryId:row.OriginCreditEntryID===null?null:id(row.OriginCreditEntryID),
       originScope:row.OriginCreditEntryID===null?null:{...s,branchId:id(row.OriginBranchID),payrollMonth:String(row.OriginPayrollMonth)},
     });
   }
   if(locked.recordset.some(row=>!row.IsVoided&&row.EntryReason==='product_target'&&!sources.some(s=>s.kind==='product_target'&&s.creditEntryId===id(row.ID))))
     return fail('Product credit has no new immutable source proof; historical attribution prohibited');
+  for(const [ledgerId,revision] of creditVersions)if(revision&&(sources.filter(s=>s.creditEntryId===ledgerId).length!==revision.slices.size||[...revision.slices.keys()].some(id=>!sources.some(s=>s.sourceSliceId===id))))return fail('Versioned ordinary source issuance is incomplete');
   await proveUnifiedProductSourceGroups(tx,s,actorUserId,sources,productPostingBySlice);
   return sources;
 }
@@ -143,11 +152,11 @@ async function append(tx:Transaction,intent:UnifiedExpenseIntent,fingerprint:str
  const r=await bind(tx,intent.scope).input('requestId',sql.UniqueIdentifier,intent.requestId).input('hash',sql.VarBinary(32),hash(fingerprint))
    .input('cashId',sql.Int,posted.cashMoveId).input('ledgerId',sql.Int,posted.ledgerDebitId).input('amount',sql.BigInt,intent.amountMinor)
    .input('before',sql.BigInt,plan.balanceBeforeMinor).input('after',sql.BigInt,plan.balanceAfterMinor)
-   .input('state',sql.NVarChar(40),plan.status).input('actor',sql.Int,actorUserId).query(`
+   .input('state',sql.NVarChar(40),plan.status).input('creditDebt',sql.BigInt,plan.unreconciledCreditDebtMinor??0).input('actor',sql.Int,actorUserId).query(`
    INSERT dbo.EmployeeExpenseAllocationEvent(TenantID,BranchID,EmpID,PayrollMonth,RequestID,IntentHash,Kind,LedgerEntryID,CashMoveID,AmountMinor,
-     BalanceBeforeMinor,BalanceAfterMinor,SourceStatus,ActorUserID)
+     BalanceBeforeMinor,BalanceAfterMinor,SourceStatus,UnreconciledCreditDebtMinor,ActorUserID)
    OUTPUT INSERTED.EventID
-   VALUES(@tenant,@branch,@emp,@month,@requestId,@hash,N'expense',@ledgerId,@cashId,@amount,@before,@after,@state,@actor);
+   VALUES(@tenant,@branch,@emp,@month,@requestId,@hash,N'expense',@ledgerId,@cashId,@amount,@before,@after,@state,@creditDebt,@actor);
  `);
  const eventId=id(r.recordset[0]?.EventID);
  for(const [i,slice] of plan.slices.entries()){

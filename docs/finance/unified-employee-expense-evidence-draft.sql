@@ -17,7 +17,7 @@ CREATE TABLE dbo.EmployeeExpenseAllocationEvent (
  IntentHash binary(32) NOT NULL, Kind nvarchar(32) NOT NULL,
  LedgerEntryID int NOT NULL, CashMoveID int NULL, AmountMinor bigint NOT NULL,
  BalanceBeforeMinor bigint NOT NULL, BalanceAfterMinor bigint NOT NULL,
- SourceStatus nvarchar(40) NOT NULL, ActorUserID int NOT NULL,
+ SourceStatus nvarchar(40) NOT NULL, UnreconciledCreditDebtMinor bigint NOT NULL CONSTRAINT DF_EmployeeExpenseAllocationEvent_CreditDebt DEFAULT(0), ActorUserID int NOT NULL,
  OriginalEventID bigint NULL, TransferGroupID uniqueidentifier NULL,
  CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_EmployeeExpenseAllocationEvent_CreatedAt DEFAULT SYSUTCDATETIME(),
  CONSTRAINT PK_EmployeeExpenseAllocationEvent PRIMARY KEY (EventID),
@@ -27,6 +27,7 @@ CREATE TABLE dbo.EmployeeExpenseAllocationEvent (
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_IDs CHECK (BranchID>0 AND EmpID>0 AND LedgerEntryID>0 AND ActorUserID>0 AND (CashMoveID IS NULL OR CashMoveID>0)),
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_Month CHECK (PayrollMonth LIKE '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND RIGHT(PayrollMonth,2) BETWEEN '01' AND '12' AND PayrollMonth>='2026-12'),
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_Amount CHECK (AmountMinor BETWEEN 1 AND 9007199254740991 AND BalanceBeforeMinor BETWEEN -9007199254740991 AND 9007199254740991 AND BalanceAfterMinor BETWEEN -9007199254740991 AND 9007199254740991),
+ CONSTRAINT CK_EmployeeExpenseAllocationEvent_CreditDebt CHECK(UnreconciledCreditDebtMinor BETWEEN 0 AND 9007199254740991),
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_Status CHECK (SourceStatus IN(N'allocated',N'cost-center-review',N'balance-reconciliation-required',N'unclassified')),
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_Kind CHECK (Kind IN(N'expense',N'expense-reversal',N'payroll-deduction',N'payroll-deduction-reversal',N'transfer-out',N'transfer-in',N'transfer-out-reversal',N'transfer-in-reversal',N'source-reversal')),
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_Balance CHECK (
@@ -57,12 +58,13 @@ CREATE TABLE dbo.EmployeeExpenseAllocationSource (
  CreditLedgerEntryID int NOT NULL, CreditMinor bigint NOT NULL, Ordinal int NOT NULL,
  OriginalSliceMinor bigint NOT NULL, SourceKind nvarchar(32) NOT NULL, CostCenter nvarchar(32) NOT NULL,
  OriginCreditEntryID int NULL, OriginBranchID int NULL, OriginPayrollMonth char(7) NULL,
- ParentTransferLineID bigint NULL, ActorUserID int NOT NULL,
+ ParentTransferLineID bigint NULL, ActorKind nvarchar(24) NOT NULL CONSTRAINT DF_EmployeeExpenseAllocationSource_ActorKind DEFAULT(N'user'), ActorUserID int NULL,
  CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_EmployeeExpenseAllocationSource_CreatedAt DEFAULT SYSUTCDATETIME(),
  CONSTRAINT PK_EmployeeExpenseAllocationSource PRIMARY KEY(SourceSliceID),
  CONSTRAINT UQ_EmployeeExpenseAllocationSource_Ordinal UNIQUE(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,Ordinal),
  CONSTRAINT UQ_EmployeeExpenseAllocationSource_Scope UNIQUE(SourceSliceID,TenantID,BranchID,EmpID,PayrollMonth),
- CONSTRAINT CK_EmployeeExpenseAllocationSource_IDs CHECK (BranchID>0 AND EmpID>0 AND CreditLedgerEntryID>0 AND Ordinal>0 AND ActorUserID>0),
+ CONSTRAINT CK_EmployeeExpenseAllocationSource_IDs CHECK (BranchID>0 AND EmpID>0 AND CreditLedgerEntryID>0 AND Ordinal>0),
+ CONSTRAINT CK_EmployeeExpenseAllocationSource_Actor CHECK((ActorKind=N'user' AND ActorUserID IS NOT NULL AND ActorUserID>0) OR(ActorKind=N'payroll-system' AND ActorUserID IS NULL AND SourceKind IN(N'target',N'hourly_wage'))),
  CONSTRAINT CK_EmployeeExpenseAllocationSource_Month CHECK (PayrollMonth LIKE '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND RIGHT(PayrollMonth,2) BETWEEN '01' AND '12' AND PayrollMonth>='2026-12'),
  CONSTRAINT CK_EmployeeExpenseAllocationSource_Amount CHECK (OriginalSliceMinor>0 AND CreditMinor BETWEEN 1 AND 9007199254740991 AND OriginalSliceMinor<=CreditMinor),
  CONSTRAINT CK_EmployeeExpenseAllocationSource_Kind CHECK (SourceKind IN(N'carryover',N'settlement',N'employee_funding',N'tip',N'product_target',N'hourly_wage',N'monthly_salary',N'target',N'commission',N'bonus')),
@@ -150,5 +152,40 @@ CREATE TABLE dbo.EmployeeExpensePayrollDeductionLine(
 CREATE UNIQUE INDEX UX_EmployeeExpenseDeductionLine_Restore ON dbo.EmployeeExpensePayrollDeductionLine(OriginalLineID) WHERE OriginalLineID IS NOT NULL;
 EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpensePayrollDeductionRevision_Immutable ON dbo.EmployeeExpensePayrollDeductionRevision AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51520, ''Payroll deduction revision is immutable'', 1; END');
 EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpensePayrollDeductionLine_Immutable ON dbo.EmployeeExpensePayrollDeductionLine AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51521, ''Payroll deduction source line is immutable'', 1; END');
+
+
+-- Actual typed daily-target/hourly-payroll credits can update/void/delete
+-- the same legacy ledger row. Version its source amount without adding money.
+CREATE TABLE dbo.EmployeeExpenseOrdinaryCreditRevision(
+ RevisionID bigint IDENTITY PRIMARY KEY,TenantID uniqueidentifier NOT NULL,BranchID int NOT NULL,EmpID int NOT NULL,PayrollMonth char(7) NOT NULL,
+ LedgerEntryID int NOT NULL,RefType nvarchar(80) NOT NULL,RefID int NOT NULL,SourceKind nvarchar(32) NOT NULL,WorkDate date NOT NULL,VersionNumber int NOT NULL,PreviousRevisionID bigint NULL,
+ BeforeMinor bigint NOT NULL,AfterMinor bigint NOT NULL,BalanceBeforeMinor bigint NOT NULL,BalanceAfterMinor bigint NOT NULL,
+ ActorKind nvarchar(24) NOT NULL,ActorUserID int NULL,CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_EmployeeExpenseCreditRevision_CreatedAt DEFAULT SYSUTCDATETIME(),
+ CONSTRAINT UQ_EmployeeExpenseCreditRevision_Version UNIQUE(TenantID,LedgerEntryID,VersionNumber),
+ CONSTRAINT UQ_EmployeeExpenseCreditRevision_Scope UNIQUE(RevisionID,TenantID,BranchID,EmpID,PayrollMonth,LedgerEntryID),
+ CONSTRAINT CK_EmployeeExpenseCreditRevision_Scope CHECK(BranchID>0 AND EmpID>0 AND LedgerEntryID>0 AND RefID>0 AND VersionNumber>0 AND PayrollMonth>='2026-12' AND PayrollMonth=CONVERT(char(7),WorkDate,126)),
+ CONSTRAINT CK_EmployeeExpenseCreditRevision_Type CHECK((RefType=N'TblEmpDailyTarget' AND SourceKind=N'target') OR(RefType=N'TblEmpDailyPayroll' AND SourceKind=N'hourly_wage')),
+ CONSTRAINT CK_EmployeeExpenseCreditRevision_Amount CHECK(BeforeMinor BETWEEN 0 AND 9007199254740991 AND AfterMinor BETWEEN 0 AND 9007199254740991
+  AND BeforeMinor<>AfterMinor AND BalanceBeforeMinor BETWEEN -9007199254740991 AND 9007199254740991 AND BalanceAfterMinor BETWEEN -9007199254740991 AND 9007199254740991
+  AND BalanceAfterMinor=BalanceBeforeMinor+AfterMinor-BeforeMinor),
+ CONSTRAINT CK_EmployeeExpenseCreditRevision_Actor CHECK((ActorKind=N'user' AND ActorUserID IS NOT NULL AND ActorUserID>0) OR(ActorKind=N'payroll-system' AND ActorUserID IS NULL)),
+ CONSTRAINT CK_EmployeeExpenseCreditRevision_Version CHECK((VersionNumber=1 AND PreviousRevisionID IS NULL AND BeforeMinor=0) OR(VersionNumber>1 AND PreviousRevisionID IS NOT NULL)),
+ CONSTRAINT FK_EmployeeExpenseCreditRevision_Previous FOREIGN KEY(PreviousRevisionID,TenantID,BranchID,EmpID,PayrollMonth,LedgerEntryID)
+  REFERENCES dbo.EmployeeExpenseOrdinaryCreditRevision(RevisionID,TenantID,BranchID,EmpID,PayrollMonth,LedgerEntryID)
+);
+CREATE UNIQUE INDEX UX_EmployeeExpenseCreditRevision_Previous ON dbo.EmployeeExpenseOrdinaryCreditRevision(PreviousRevisionID) WHERE PreviousRevisionID IS NOT NULL;
+CREATE TABLE dbo.EmployeeExpenseOrdinaryCreditRevisionLine(
+ RevisionLineID bigint IDENTITY PRIMARY KEY,RevisionID bigint NOT NULL,TenantID uniqueidentifier NOT NULL,BranchID int NOT NULL,EmpID int NOT NULL,PayrollMonth char(7) NOT NULL,
+ LedgerEntryID int NOT NULL,SourceSliceID bigint NOT NULL,Ordinal int NOT NULL,AmountMinor bigint NOT NULL,LineKind nvarchar(16) NOT NULL,
+ CONSTRAINT UQ_EmployeeExpenseCreditRevisionLine_Ordinal UNIQUE(RevisionID,Ordinal),
+ CONSTRAINT CK_EmployeeExpenseCreditRevisionLine_Amount CHECK(Ordinal>0 AND AmountMinor BETWEEN 1 AND 9007199254740991 AND LineKind IN(N'issue',N'reduce')),
+ CONSTRAINT FK_EmployeeExpenseCreditRevisionLine_Revision FOREIGN KEY(RevisionID,TenantID,BranchID,EmpID,PayrollMonth,LedgerEntryID)
+  REFERENCES dbo.EmployeeExpenseOrdinaryCreditRevision(RevisionID,TenantID,BranchID,EmpID,PayrollMonth,LedgerEntryID),
+ CONSTRAINT FK_EmployeeExpenseCreditRevisionLine_Source FOREIGN KEY(SourceSliceID,TenantID,BranchID,EmpID,PayrollMonth)
+  REFERENCES dbo.EmployeeExpenseAllocationSource(SourceSliceID,TenantID,BranchID,EmpID,PayrollMonth)
+);
+CREATE UNIQUE INDEX UX_EmployeeExpenseCreditRevisionLine_SourceIssue ON dbo.EmployeeExpenseOrdinaryCreditRevisionLine(SourceSliceID) WHERE LineKind=N'issue';
+EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpenseOrdinaryCreditRevision_Immutable ON dbo.EmployeeExpenseOrdinaryCreditRevision AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51540, ''Ordinary credit revision is immutable'', 1; END');
+EXEC(N'CREATE OR ALTER TRIGGER dbo.EmployeeExpenseOrdinaryCreditRevisionLine_Immutable ON dbo.EmployeeExpenseOrdinaryCreditRevisionLine AFTER UPDATE, DELETE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted) THROW 51541, ''Ordinary credit revision line is immutable'', 1; END');
 
 COMMIT TRANSACTION;

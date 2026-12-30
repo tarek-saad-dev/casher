@@ -127,3 +127,10 @@ it('canonical request fingerprint binds scope/amount/payment/category/day/shift/
  assert.throws(()=>assertUnifiedExpenseReplay({...intent,notes:'changed'},receipt));
  assert.throws(()=>assertUnifiedExpenseReplay(intent,{...receipt,ledgerDebitId:0}));
 });
+
+it('later ordinary credit reduction after consumption never mints source capacity; exact deficit remains explicit',()=>{
+ const corrected=src(8,'target',1000,{netCapacityMinor:400,consumedMinor:1000,creditAdjustmentDeficitMinor:600});
+ const r=plan(100,[corrected,src(4,'employee_funding',1000)],400);
+ assert.equal(r.status,'balance-reconciliation-required');assert.equal(r.unreconciledCreditDebtMinor,600);
+ assert.deepEqual(r.slices.map(x=>[x.kind,x.sourceSliceId,x.amountMinor]),[['unverified-balance',null,100]]);
+});

@@ -1,4 +1,6 @@
 import 'server-only';
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
+import {resolveLegacyBranchTenantId} from '@/platform/masterData/tenantScope';
 
 import { getPool, sql } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -433,7 +435,7 @@ function formatDateValue(value: unknown): string {
   return String(value).slice(0, 10);
 }
 
-export async function upsertHourlyWageLedgerEntry(
+async function upsertHourlyWageLedgerEntryCore(
   pool: { request: () => sql.Request },
   row: PayrollRowForLedger,
   transaction?: sql.Transaction,
@@ -515,6 +517,23 @@ export async function upsertHourlyWageLedgerEntry(
     `);
 
   return 'inserted';
+}
+
+
+/** Draft source evidence must share the real payroll credit transaction.
+ * Legacy callers without TX must be coordinated before future activation. */
+export async function upsertHourlyWageLedgerEntry(
+ pool:{request:()=>sql.Request},row:PayrollRowForLedger,transaction?:sql.Transaction,
+):Promise<'inserted'|'updated'|'voided'|'skipped'>{
+ if(!UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE||row.workDate.slice(0,7)<'2026-12')return upsertHourlyWageLedgerEntryCore(pool,row,transaction);
+ if(!transaction)throw new EmployeeLedgerDualWriteError('يلزم تسجيل مصدر اليومية داخل نفس معاملة اليومية');
+ const tenantId=await resolveLegacyBranchTenantId(row.branchId,transaction);
+ const {executeUnifiedOrdinaryCreditRevisionDraft}=await import('@/lib/reports/unifiedEmployeeOrdinaryCreditSqlDraft');
+ const outcome=await executeUnifiedOrdinaryCreditRevisionDraft(transaction,{
+  scope:{tenantId,branchId:row.branchId,employeeId:row.empId,payrollMonth:payrollMonthFromWorkDate(row.workDate)},
+  kind:'hourly_wage',refId:row.payrollId,workDate:row.workDate,desiredMinor:Math.max(0,Math.round(row.dailyWage*100)),actor:{kind:'payroll-system',userId:null},
+  postCanonicalCredit:()=>upsertHourlyWageLedgerEntryCore(pool,row,transaction)});
+ return outcome.result;
 }
 
 export async function syncHourlyWageLedgerForWorkDate(

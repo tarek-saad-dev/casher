@@ -19,6 +19,9 @@ export type ExpenseSourceSlice={
   /** Net after direct linked reversals only. Prior active consumption includes allocations,
    * deductions and outgoing transfers/carryover; no second subtraction of those events. */
   netCapacityMinor:number;consumedMinor:number;
+  /** A verified later credit reduction can expose spent/deducted entitlement;
+   * never mint a substitute source. */
+  creditAdjustmentDeficitMinor?:number;
   costCenter:SourceCostCenter;originCreditEntryId:number|null;originScope:EmployeeExpenseScope|null;
 };
 export type ExpenseAllocationSlice={
@@ -34,6 +37,7 @@ export type UnifiedExpensePlan={
   ordinaryPayrollAvailableBeforeMinor:number|null;
   ordinaryPayrollConsumedMinor:number|null;
   ordinaryPayrollRemainingMinor:number|null;
+  unreconciledCreditDebtMinor?:number;
 };
 const priorities:Record<ExpenseSourceKind,1|2|3|4|5>={
   carryover:1,settlement:1,employee_funding:2,tip:3,product_target:4,
@@ -139,15 +143,17 @@ export function planUnifiedEmployeeExpense(input:{
   const after=minor(before-amount,true);
   const sources=validateAndOrder(scope,input.sources);
   const totalAvailable=sum(sources.map(available));
+  const creditDeficit=sum(sources.map(s=>s.creditAdjustmentDeficitMinor??0));
   const positiveBalance=Math.max(0,before);
   const covered=Math.min(amount,positiveBalance);
   const debt=amount-covered;
-  if(totalAvailable!==positiveBalance){
+  if(totalAvailable!==positiveBalance||creditDeficit>0){
     const slices:ExpenseAllocationSlice[]=[];
     if(covered>0)slices.push(unattributed('unverified-balance',covered));
     if(debt>0)slices.push(unattributed('uncovered-debt',debt));
     return {status:'balance-reconciliation-required',balanceBeforeMinor:before,balanceAfterMinor:after,slices,
-      ordinaryPayrollAvailableBeforeMinor:null,ordinaryPayrollConsumedMinor:null,ordinaryPayrollRemainingMinor:null};
+      ordinaryPayrollAvailableBeforeMinor:null,ordinaryPayrollConsumedMinor:null,ordinaryPayrollRemainingMinor:null,
+      ...(creditDeficit>0?{unreconciledCreditDebtMinor:creditDeficit}:{})};
   }
   const {slices,left}=allocateKnown(covered,sources);
   if(left!==0)throw Error('Expense allocation does not conserve');
