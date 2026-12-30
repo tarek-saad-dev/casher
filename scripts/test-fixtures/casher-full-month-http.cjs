@@ -424,6 +424,9 @@ async function mainUnified(){
     pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
     await seed();await require('./seed-normal-target-queue-schema.cjs')({batch,migrate});await monthSeed();
     await migrate('docs/finance/unified-employee-expense-evidence-draft.sql');
+    await batch("IF COL_LENGTH('dbo.TblEmp','EmploymentType') IS NULL ALTER TABLE dbo.TblEmp ADD EmploymentType nvarchar(20); IF COL_LENGTH('dbo.TblEmp','IsPayrollEnabled') IS NULL ALTER TABLE dbo.TblEmp ADD IsPayrollEnabled bit;");
+    await batch("CREATE TABLE dbo.TblEmpBranchPayrollPlan(PlanID int IDENTITY PRIMARY KEY,EmpID int,BranchID int,PayType nvarchar(20),MonthlySalary decimal(12,2),HourlyRate decimal(12,4),DailyRate decimal(12,2),EffectiveFrom date,EffectiveTo date,IsActive bit);");
+    await batch("INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES(7,1,N'monthly',50,'"+sourceMonth+"-01',1),(8,2,N'monthly',50,'"+sourceMonth+"-01',1)");
     await batch("INSERT dbo.TblPaymentMethods VALUES(2,'"+tenant+"',N'QA Card')");
     await batch("CREATE TABLE dbo.TblTreasuryCloseRecon(ID int IDENTITY PRIMARY KEY,NewDay int,ShiftMoveID int NULL,PaymentMethodID int NULL,SystemAmount decimal(18,2),CountedAmount decimal(18,2),Notes nvarchar(400),ClosedByUserID int,BranchID int,IsActive bit default 1,ClosedAt datetime2 default SYSUTCDATETIME(),VarianceAmount AS CountedAmount-SystemAmount)");
     await boot('legacy');
@@ -448,7 +451,13 @@ async function mainUnified(){
       status(await call(endpoint,who,'POST',bonus,{'idempotency-key':key}),201,'actual ordinary additional target');
       status(await call(endpoint,who,'POST',bonus,{'idempotency-key':key}),200,'ordinary target exact replay');
       const count=await query("SELECT COUNT(*) n FROM dbo.EmployeeExpenseAllocationSource WHERE BranchID="+b+" AND EmpID="+emp+" AND SourceKind=N'bonus'");assert.equal(count[0].n,1);
-      await ledger(who,b,emp,sourceMonth,old+28000);
+      const salaryEndpoint='/api/admin/hr/employee-ledger/monthly-salary/post';
+      const salary={month:sourceMonth,empId:emp,postingDate:today,dryRun:false};
+      status(await call(salaryEndpoint,who,'POST',salary),200,'actual monthly salary post');
+      status(await call(salaryEndpoint,who,'POST',salary),200,'monthly salary exact replay');
+      const salaryProof=await query("SELECT COUNT(*) n FROM dbo.EmployeeExpenseAllocationSource WHERE BranchID="+b+" AND EmpID="+emp+" AND SourceKind=N'monthly_salary' AND OriginalSliceMinor=5000");
+      assert.equal(salaryProof[0].n,1);
+      await ledger(who,b,emp,sourceMonth,old+33000);
       const rejected={expINID:b===1?110:120,paymentMethodId:1,amount:1,idempotencyKey:randomUUID()};
       const cashBefore=await sqlCash(b,today,today);
       status(await call('/api/expenses',who,'POST',rejected),409,'mapped legacy generic bypass blocked');
@@ -457,13 +466,13 @@ async function mainUnified(){
       status(await call('/api/admin/hr/employee-ledger/payout',who,'POST',{empId:emp,amount:1,expectedBalance:1,payrollMonth:sourceMonth,paymentMethodId:1,payoutDate:today,confirmedLedgerBranchId:b,idempotencyKey:randomUUID()}),409,'retired dues payout route blocked');
       assert.equal(await sqlCash(b,today,today),cashBefore);
       await draw(who,b,emp,205,[['employee_funding',7500],['tip',1500],['product_target',9000],['bonus',2500]]);
-      await ledger(who,b,emp,sourceMonth,old+7500);
+      await ledger(who,b,emp,sourceMonth,old+12500);
       // Only verified remaining bonus slices are carried, never legacy rows.
       const carry='/api/admin/hr/employee-ledger/month-carryover';
       const prev=await call(carry+'?empId='+emp+'&branchId='+b+'&sourceMonth='+sourceMonth+'&destinationMonth='+destinationMonth+'&amount=50',who);status(prev,200,'generic carryover preview');
       const p={empId:emp,branchId:b,sourceMonth,destinationMonth,amount:50,expectedSourceBalance:prev.json.sourceBalance,expectedDestinationBalance:prev.json.destinationBalance,requestKey:randomUUID()};
       status(await call(carry,who,'POST',p),201,'generic carryover');status(await call(carry,who,'POST',p),200,'generic carryover replay');
-      await ledger(who,b,emp,sourceMonth,old+2500);await ledger(who,b,emp,destinationMonth,5000);
+      await ledger(who,b,emp,sourceMonth,old+7500);await ledger(who,b,emp,destinationMonth,5000);
       await closeDay(who,b,33500,26000);
     }
     // Continue the same guard-enabled fixture through every remaining day, across both
@@ -481,7 +490,7 @@ async function mainUnified(){
     }
     for(const [b,u,emp,old] of [[1,7,7,100000],[2,8,8,50000]]){
       await treasury(cookie(u,b),b,sourceMonth+'-01',end.toISOString().slice(0,10),monthCash[b]);
-      await ledger(cookie(u,b),b,emp,sourceMonth,old+2500);
+      await ledger(cookie(u,b),b,emp,sourceMonth,old+7500);
     }
     console.log('SIGNED_UNIFIED_FULL_MONTH_PASS',JSON.stringify({sourceMonth,days:numberDays,dayBranchAssertions:numberDays*2,monthCash}));
     setClock(destinationMonth+'-01');
