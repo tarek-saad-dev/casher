@@ -715,6 +715,8 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
     ALTER TABLE dbo.TblExpCatEmpMap ADD ID int IDENTITY;
     ALTER TABLE dbo.TblEmp ADD EmpName nvarchar(100) NULL;
     ALTER TABLE dbo.TblCashMove ADD IsEmployeePayrollIncome bit NULL;
+  `);
+  await query(`
     INSERT dbo.TblEmp(EmpID,TenantId,EmpName) VALUES(44,'${tenant}',N'Fixture worker');
     INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(101,'${tenant}',N'ايرادات',N'موظف ثابت'),(102,'${tenant}',N'ايرادات',N'سد غير مؤكد'),(103,'${tenant}',N'ايرادات',N'foreign'),(104,'${other}',N'ايرادات',N'foreign category');
     INSERT dbo.TblExpCatEmpMap(ExpINID,EmpID,TxnKind,IsActive) VALUES(101,44,N'revenue',1),(103,22,N'revenue',1);

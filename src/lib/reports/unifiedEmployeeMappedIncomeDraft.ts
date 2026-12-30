@@ -38,7 +38,7 @@ export async function completeMappedEmployeeIncomeDraft(tx:Transaction,p:Prepare
  const minor=Math.round(input.amount*100);
  if(!Number.isSafeInteger(minor)||minor<=0||Math.abs(input.amount*100-minor)>1e-6)return fail('Invalid exact mapped income');
  const q=await new sql.Request(tx).input('cash',sql.Int,input.cashMoveId).query(`
- SELECT TOP(2) ID,BranchID,EmpID,PayrollMonth,EntryReason,Amount,CreatedByUserID,IsVoided
+ SELECT TOP(2) ID,BranchID,EmpID,PayrollMonth,EntryDirection,EntryReason,RefType,RefID,Amount,CreatedByUserID,IsVoided
  FROM dbo.TblEmpLedgerEntry WITH(UPDLOCK,HOLDLOCK) WHERE CashMoveID=@cash;`);
  if(!p){
    if(q.recordset.length||(!input.replay&&input.outcome&&!input.outcome.startsWith('skipped_')))return fail('Unproved employee income cannot be posted');
@@ -46,7 +46,7 @@ export async function completeMappedEmployeeIncomeDraft(tx:Transaction,p:Prepare
  }
  if(q.recordset.length!==1)return fail('Mapped employee income must have one canonical credit');
  const l=q.recordset[0];
- if(l.IsVoided||l.EntryReason!=='employee_funding'||Number(l.BranchID)!==p.scope.branchId||
+ if(l.IsVoided||l.EntryDirection!=='credit'||l.RefType!=='TblCashMove'||Number(l.RefID)!==input.cashMoveId||l.EntryReason!=='employee_funding'||Number(l.BranchID)!==p.scope.branchId||
     Number(l.EmpID)!==p.scope.employeeId||String(l.PayrollMonth)!==p.scope.payrollMonth||Math.round(Number(l.Amount)*100)!==minor||Math.abs(Number(l.Amount)*100-minor)>1e-6)
    return fail('Mapped employee funding ledger identity mismatch');
  const row=await new sql.Request(tx).input('cash',sql.Int,input.cashMoveId).input('category',sql.Int,p.categoryId)
