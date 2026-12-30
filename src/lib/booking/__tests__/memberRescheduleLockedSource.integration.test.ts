@@ -875,4 +875,21 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }
   });
 
+  it('scoped enforcement decision keeps global OFF and unrelated tenant untouched, proves exact canonical pair and denies cross-scope CUT location/employee',async()=>{
+    const api=await import('../claims/cutScopedClaimsPolicy');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce',BOOKING_V2_SLOT_CLAIMS_MODE:'off'};
+    expect(api.cutScopedClaimsRequested(tenant,env)).toBe(true);
+    expect(api.cutScopedClaimsRequested(foreign,env)).toBe(false);
+    expect(api.cutScopedClaimsRequested(tenant,{...env,CUT_SCOPED_SLOT_CLAIMS_MODE:'off'})).toBe(false);
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      expect(await api.resolveCutScopedClaimModeInTx(tx,{tenantId:tenant,branchId:1,empId:9},env)).toBe('cut_enforce');
+      expect(await api.resolveCutScopedClaimModeInTx(tx,{tenantId:foreign,branchId:2,empId:999},env)).toBe('legacy');
+      await expect(api.resolveCutScopedClaimModeInTx(tx,{tenantId:tenant,branchId:2,empId:9},env)).rejects.toThrow('SCOPED_CLAIMS_UNPROVEN');
+      await expect(api.resolveCutScopedClaimModeInTx(tx,{tenantId:tenant,branchId:1,empId:999},env)).rejects.toThrow('SCOPED_CLAIMS_UNPROVEN');
+      await tx.request().query("INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES('"+tenant+"',1,N'active')");
+      await expect(api.resolveCutScopedClaimModeInTx(tx,{tenantId:tenant,branchId:1,empId:9},env)).rejects.toThrow('SCOPED_CLAIMS_UNPROVEN');
+    });
+  });
+
 });
