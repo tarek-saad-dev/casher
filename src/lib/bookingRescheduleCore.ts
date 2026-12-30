@@ -461,7 +461,7 @@ export async function validateBookingMove(args: {
     return { valid: false, code: 'NOT_FOUND', message: 'حجز غير موجود' };
   }
 
-  if (!isBookingReschedulable(booking.status)) {
+  if (!isBookingReschedulable(booking.status)&&!(args.scopedCanonical===true&&String(booking.status).toLowerCase()==='rescheduled')) {
     return {
       valid: false,
       code: 'NOT_EDITABLE',
@@ -814,7 +814,7 @@ export async function rescheduleBookingMove(args: {
       );
     }
 
-    if (!isBookingReschedulable(booking.status)) {
+    if (!isBookingReschedulable(booking.status)&&!(scopedCanonical&&String(booking.status).toLowerCase()==='rescheduled')) {
       await transaction.rollback();
       throw new ScheduleConflictError('لا يمكن نقل هذا الموعد في حالته الحالية', {
         type: 'booking',
