@@ -83,7 +83,7 @@ async function installedMemberSessionSchema(db:ConnectionPool):Promise<boolean>{
   return sqlResult.recordset.length===1&&trueBit(sqlResult.recordset[0].MemberSessionSchemaReady);
 }
 
-async function readMemberBookingReadinessInternal(probeRescheduleSchema:boolean,onFacts?:(facts:MemberMoveSchemaFacts)=>void):Promise<MemberBookingReadiness>{
+async function readMemberBookingReadinessInternal(probeRescheduleSchema:boolean,onFacts?:(facts:MemberMoveSchemaFacts)=>void,onManagerScope?:(db:ConnectionPool,tenant:string,expectedDb:string,expectedLogin:string)=>Promise<void>):Promise<MemberBookingReadiness>{
   const r:ReadinessFlags={
     localTarget:false,localSqlServer:false,databaseIdentityMatches:false,principalIdentityMatches:false,metadataVisible:false,
     cutAuthConfigured:false,memberSessionSchemaReady:false,cutTenantMapped:false,cutCanonicalBranches:false,cutGleemMapped:false,cutCampMapped:false,cutCanonicalMappingsUnique:false,cutNoUnexpectedActiveMappings:false,cutCanonicalPairVerified:false,bookingEntitled:false,
@@ -173,6 +173,9 @@ async function readMemberBookingReadinessInternal(probeRescheduleSchema:boolean,
             if(probeRescheduleSchema && r.cutCanonicalPairVerified && r.bookingEntitled &&
               r.memberSessionSchemaReady && r.cutAuthConfigured && getCurrentDbTarget()==='local'){
               try{await assertMemberMoveInstalledSchema(db);r.rescheduleSchemaReady=true;}catch{/* incomplete or hidden installed metadata */}
+              if(onManagerScope&&r.rescheduleSchemaReady&&tenantId&&getCurrentDbTarget()==='local'){
+                try{await onManagerScope(db,tenantId,expectedDb,expectedLogin);}catch{/* incomplete manager read */}
+              }
               if(onFacts && getCurrentDbTarget()==='local'){
                 try{onFacts(await readMemberMoveSchemaFacts(db));}catch{/* facts unavailable; do not expose partial results */}
               }
@@ -208,4 +211,18 @@ export async function readMemberRescheduleSchemaFacts(){
   return {ok:true as const,version:1 as const,metadataProbeComplete,cancellationActiveReady:r.cancellationActiveReady,cutCanonicalPairVerified:r.cutCanonicalPairVerified,
     rescheduleSchemaReady:r.rescheduleSchemaReady,rescheduleActivationReady:false as const,rescheduleEnabled:r.rescheduleEnabled,slotClaimsEnforced:r.slotClaimsEnforced,
     ...(metadataProbeComplete&&candidate?candidate:emptyMemberMoveSchemaFacts())};
+}
+
+/** Signed-manager route only; generic BFF routes cannot request this projection. */
+export async function readManagerScopedClaimsReconciliation(actor:import('./claims/managerScopedClaimsReconciliation').ManagerReconciliationActor):Promise<import('./claims/managerScopedClaimsReconciliation').ManagerReconciliationResult>{
+  const {validReconciliationActor,emptyScopedManagerReport,readManagerReconciliationFromProvenPool}=await import('./claims/managerScopedClaimsReconciliation');
+  const unavailable=()=>({denied:false as const,report:emptyScopedManagerReport()});
+  let tenant:string;try{tenant=cutClubTenant();}catch{return unavailable();}
+  if(!validReconciliationActor(actor,tenant))return {denied:true};
+  const result:{value:import('./claims/managerScopedClaimsReconciliation').ManagerReconciliationResult}={value:unavailable()};
+  const r=await readMemberBookingReadinessInternal(true,undefined,async (db,scope,expectedDb,expectedLogin)=>{
+    result.value=await readManagerReconciliationFromProvenPool(db,actor,scope,expectedDb,expectedLogin);
+  });
+  if(!r.localTarget||!r.localSqlServer||!r.databaseIdentityMatches||!r.principalIdentityMatches||!r.cutCanonicalPairVerified||!r.bookingEntitled||!r.rescheduleSchemaReady)return unavailable();
+  return result.value;
 }
