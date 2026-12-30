@@ -113,7 +113,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.TblEmpDailyAdjustment(AdjustmentID INT,BranchID INT,EmpID INT,BusinessDate DATE,AdjustmentType NVARCHAR(40),ReasonCode NVARCHAR(40),ReasonText NVARCHAR(100),Source NVARCHAR(40),CreatedBy INT,CreatedAt DATETIME2,Version INT,IsActive BIT,CancelledAt DATETIME2);
       CREATE TABLE dbo.TblEmpDailyAdjustmentWindow(AdjustmentWindowID INT,AdjustmentID INT,StartTime TIME,EndTime TIME,EndDayOffset INT,SortOrder INT);
       CREATE TABLE dbo.TblBranchExceptionalHours(ExceptionID INT,BranchID INT,BusinessDate DATE,IsClosed BIT,OpenTime TIME,CloseTime TIME,EndDayOffset INT,IsActive BIT,CancelledAt DATETIME2);
-      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT,BranchID INT NULL);
+      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT,BranchID INT NULL,BookingID INT NULL,ClientID INT NULL,CancelledAt DATETIME2 NULL);
       CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT);
       CREATE TABLE dbo.TblBookingHold(HoldID BIGINT IDENTITY PRIMARY KEY,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200) UNIQUE,BusinessDate DATE,SessionKey NVARCHAR(120),ClientRequestId NVARCHAR(80),ConsumedAt DATETIME2,ReleasedAt DATETIME2);
       CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(80),BookingID INT,OwnerKey NVARCHAR(120),ExpiresAtUtc DATETIME2,CreatedAtUtc DATETIME2 DEFAULT SYSUTCDATETIME(),UNIQUE(EmpID,AbsoluteSlotStartUtc));
@@ -1099,6 +1099,32 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(new Date(String(sets[0][0].AbsoluteEndUtc)).getTime()).toBe(end.getTime()+1800000);expect(sets[1][0].n).toBe(12);expect(sets[2][0].n).toBe(2);
     }finally{
       allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9021;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
+
+  it('actual scoped queue cancel verifies branch and releases linked booking claims atomically, never frees in-service ticket',async()=>{
+    const {cancelQueueTicketCore}=await import('@/lib/queueCancelCore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await readyScopedTest(seed);await putScopedBooking(seed,9030,strictInterval);
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9030,startAt:strictInterval.startAt,endAt:strictInterval.endAt});
+      await seed.request().input('day',mssql.Date,strictInterval.businessDate).input('start',mssql.DateTime2,strictInterval.startAt).query(
+        "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,BookingID,ClientID) VALUES(9030,N'FIX-CANCEL',2,N'waiting',9,@start,@day,SYSUTCDATETIME(),12,1,9030,7),(9031,N'FIX-ACTIVE',3,N'in_service',9,@start,@day,SYSUTCDATETIME(),12,1,NULL,7)");
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      await expect(cancelQueueTicketCore({ticketId:9030,sessionBranchId:3,cancelBooking:true})).rejects.toThrow();
+      await expect(cancelQueueTicketCore({ticketId:9031,sessionBranchId:1,cancelBooking:false})).rejects.toThrow();
+      const result=await cancelQueueTicketCore({ticketId:9030,sessionBranchId:1,cancelBooking:true});expect(result.bookingCancelled).toBe(true);
+      const check=await pool!.request().query("SELECT Status FROM dbo.QueueTickets WHERE QueueTicketID=9030;SELECT Status FROM dbo.Bookings WHERE BookingID=9030;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9030;SELECT Status FROM dbo.QueueTickets WHERE QueueTicketID=9031");
+      const sets=check.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('cancelled');expect(sets[1][0].Status).toBe('cancelled');expect(sets[2][0].n).toBe(0);expect(sets[3][0].Status).toBe('in_service');
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9030;DELETE dbo.QueueTickets WHERE QueueTicketID IN(9030,9031);DELETE dbo.Bookings WHERE BookingID=9030;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
       if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
     }
   },30000);
