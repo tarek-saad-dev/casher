@@ -20,6 +20,13 @@ export type ProviderReceipt={
   tenantId:string;requestId:string;challengeId:string;phone:string;purpose:'LOGIN'|'CUT_CLUB_SIGNUP';
   scope:PairedProviderScope;status:'PENDING'|'CONSUMED';verified:boolean;inboundAtMs:number;consumedAtMs:number;
 };
+export type ExpectedMessageStart={
+  tenantId:string;requestId:string;phone:string;purpose:MessagePending['purpose'];browserTokenDigest:string;scope:PairedProviderScope;
+};
+export type ProviderStarted={
+  tenantId:string;requestId:string;challengeId:string;phone:string;purpose:MessagePending['purpose'];scope:PairedProviderScope;
+  createdAtMs:number;expiresAtMs:number;message:string;
+};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DIGEST=/^[0-9a-f]{64}$/;
 const PHONE=/^[1-9][0-9]{7,14}$/;
@@ -57,6 +64,19 @@ function validPending(p:MessagePending,tenantId:string,browserDigest:string,nowM
     Number.isSafeInteger(nowMs)&&Number.isSafeInteger(p.createdAtMs)&&Number.isSafeInteger(p.expiresAtMs)&&
     p.createdAtMs<=nowMs&&nowMs<p.expiresAtMs&&p.expiresAtMs>p.createdAtMs&&
     p.expiresAtMs-p.createdAtMs<=MAX_MESSAGE_LIFETIME_MS;
+}
+/** Validate exact start evidence from the paired authenticated adapter.
+ * Never synthesize expected identity or scope fields into the provider reply. */
+export function validateProviderStart(started:ProviderStarted|null,expected:ExpectedMessageStart,nowMs:number):MessagePending|null {
+  if(!started||started.tenantId!==expected.tenantId||started.requestId!==expected.requestId||
+      started.phone!==expected.phone||started.purpose!==expected.purpose||
+      !sameScope(started.scope,expected.scope)||typeof started.message!=='string'||
+      !/^CUT CLUB: أؤكد تسجيل الدخول\. طلب: [A-Za-z0-9_-]{32}$/.test(started.message)||
+      started.expiresAtMs-started.createdAtMs!==MAX_MESSAGE_LIFETIME_MS)return null;
+  const pending:MessagePending={tenantId:started.tenantId,requestId:started.requestId,challengeId:started.challengeId,
+    phone:started.phone,purpose:started.purpose,scope:started.scope,createdAtMs:started.createdAtMs,expiresAtMs:started.expiresAtMs,
+    browserTokenDigest:expected.browserTokenDigest,status:'READY',lease:null};
+  return mayClaimMessage(pending,expected.tenantId,expected.browserTokenDigest,nowMs)?pending:null;
 }
 export function mayClaimMessage(p:MessagePending,tenantId:string,browserDigest:string,nowMs:number):boolean {
   return p.status==='READY'&&p.lease===null&&validPending(p,tenantId,browserDigest,nowMs);

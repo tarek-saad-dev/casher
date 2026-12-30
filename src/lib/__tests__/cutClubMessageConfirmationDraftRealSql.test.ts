@@ -18,8 +18,8 @@ async function state(p:MessagePending){const r=await pool.request().input('diges
  .query<{Status:string;VerifyLease:string|null}>('SELECT Status,VerifyLease FROM dbo.CutClubMessagePending WHERE TokenDigest=@digest');return r.recordset[0];}
 async function pending(){
  const start=await sqlNow(),p:MessagePending={tenantId:tenant,requestId:randomUUID(),challengeId:randomUUID(),phone,purpose:'LOGIN',browserTokenDigest:dig(randomUUID()),scope,
- createdAtMs:start,expiresAtMs:start+60000,status:'READY',lease:null};
- await writer.prepare(p);return p;
+ createdAtMs:start,expiresAtMs:start+120000,status:'READY',lease:null};
+ await writer.prepare({...p,message:'CUT CLUB: أؤكد تسجيل الدخول. طلب: '+'A'.repeat(32)},p);return p;
 }
 async function receiptFor(p:MessagePending):Promise<ProviderReceipt>{
  const current=await sqlNow();return {tenantId:p.tenantId,requestId:p.requestId,challengeId:p.challengeId,phone:p.phone,purpose:p.purpose,
@@ -67,6 +67,15 @@ describe.skipIf(!enabled)('OFF-only CUT CLUB verification writer, real disposabl
   try{expect(await writer.maySpend(tenant,legacyToken,60_000)).toBe(false);expect(await writer.maySpend(tenant,old2,60_000)).toBe(false);}
   finally{if(old===undefined)delete process.env.CUT_CLUB_OTP_DISABLED;else process.env.CUT_CLUB_OTP_DISABLED=old;}
  });
+ it('rejects forged start response before insertion and enforces one provider challenge per local enrollment',async()=>{
+  const p=await pending();
+  const another={...p,browserTokenDigest:dig(randomUUID()),requestId:randomUUID()};
+  const started={...another,message:'CUT CLUB: أؤكد تسجيل الدخول. طلب: '+'A'.repeat(32)};
+  await expect(writer.prepare({...started,scope:{...scope,accountKey:'wrong'}},another)).rejects.toThrow('INVALID_PENDING');
+  expect(await state(another)).toBeUndefined();
+  await expect(writer.prepare(started,another)).rejects.toThrow();
+  expect(await state(another)).toBeUndefined();
+ });
  it('only one parallel verified WhatsApp message consumption issues a session; never fresh spend',async()=>{
   const p=await pending(),leaseA=randomUUID(),leaseB=randomUUID();
   const claims=await Promise.all([writer.claim(tenant,p.browserTokenDigest,leaseA),writer.claim(tenant,p.browserTokenDigest,leaseB)]);
@@ -94,8 +103,14 @@ describe.skipIf(!enabled)('OFF-only CUT CLUB verification writer, real disposabl
    {purpose:'CUT_CLUB_SIGNUP' as const},{scope:{...scope,channelId:randomUUID()}},{inboundAtMs:p.createdAtMs-1},{consumedAtMs:p.expiresAtMs}])
    await expect(writer.consume(tenant,p.browserTokenDigest,lease,{...r,...change},scope,resolve)).rejects.toThrow('MESSAGE_PROOF_DENIED');
   expect(await state(p)).toMatchObject({Status:'VERIFYING'});
-  expect(await writer.cancel(tenant,p.browserTokenDigest)).toBe(true);
+  expect(await writer.releasePending(foreign,p.browserTokenDigest,lease)).toBe(false);
+  expect(await writer.releasePending(tenant,p.browserTokenDigest,randomUUID())).toBe(false);
+  expect(await writer.releasePending(tenant,p.browserTokenDigest,lease)).toBe(true);
+  expect(await state(p)).toMatchObject({Status:'READY',VerifyLease:null});
+  const otherLease=await claim(p);
   await expect(writer.consume(tenant,p.browserTokenDigest,lease,r,scope,resolve)).rejects.toThrow('MESSAGE_PROOF_DENIED');
+  expect(await writer.cancel(tenant,p.browserTokenDigest)).toBe(true);
+  await expect(writer.consume(tenant,p.browserTokenDigest,otherLease,r,scope,resolve)).rejects.toThrow('MESSAGE_PROOF_DENIED');
  });
  it('atomic writer rolls back consumption if the account resolution is foreign or fails',async()=>{
   const p=await pending(),lease=await claim(p),r=await receiptFor(p);

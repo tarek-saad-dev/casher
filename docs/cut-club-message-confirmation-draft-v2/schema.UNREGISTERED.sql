@@ -32,7 +32,7 @@ EXEC(N'ALTER TABLE dbo.CutClubCustomerSession WITH CHECK ADD CONSTRAINT CK_CutCl
  OR (AuthProofMethod IS NOT NULL AND AuthProofMethod=''WHATSAPP_MESSAGE'' AND AuthVerifiedAtUtc IS NOT NULL AND AuthProofChallengeID IS NOT NULL
  AND OtpVerifiedAtUtc IS NULL AND AuthVerifiedAtUtc<=CreatedAtUtc)
  )');
-EXEC(N'CREATE UNIQUE INDEX UX_CutClubSession_AuthProofChallenge ON dbo.CutClubCustomerSession(TenantId,AuthProofMethod,AuthProofChallengeID) WHERE AuthProofChallengeID IS NOT NULL');
+EXEC(N'CREATE UNIQUE INDEX UX_CutClubSession_AuthProofChallenge ON dbo.CutClubCustomerSession(TenantId,AuthProofChallengeID) WHERE AuthProofChallengeID IS NOT NULL');
 
 CREATE TABLE dbo.CutClubMessagePending (
  TokenDigest CHAR(64) NOT NULL CONSTRAINT PK_CutClubMessagePending PRIMARY KEY,

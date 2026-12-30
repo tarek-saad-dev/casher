@@ -1,8 +1,8 @@
 /** Isolated SQL writer draft. No production route imports this module. */
 import {createHash,randomBytes} from 'node:crypto';
 import sql, {type ConnectionPool,type Transaction} from 'mssql';
-import { canConsumeMessage, hasFreshVerifiedOtp, mayClaimMessage,
- type AuthProof,type MessagePending,type PairedProviderScope,type ProviderReceipt } from './messageConfirmationDraftPolicy';
+import { canConsumeMessage, hasFreshVerifiedOtp, validateProviderStart,
+ type AuthProof,type MessagePending,type PairedProviderScope,type ProviderReceipt,type ExpectedMessageStart,type ProviderStarted } from './messageConfirmationDraftPolicy';
 
 type PendingRow={
  TokenDigest:string;TenantId:string;RequestID:string;ChallengeID:string;PhoneNormalized:string;Purpose:MessagePending['purpose'];
@@ -71,10 +71,11 @@ export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
  return {
   /** Persist only a prevalidated, authenticated paired-provider start.
    * Caller must obtain scope/receipt from trusted server integration, never from browser JSON. */
-  async prepare(p:MessagePending){
+  async prepare(started:ProviderStarted,expected:ExpectedMessageStart){
    return transaction(db,async tx=>{
     const at=await now(tx);
-    if(!mayClaimMessage(p,p.tenantId,p.browserTokenDigest,at.getTime()))throw Error('INVALID_PENDING');
+    const p=validateProviderStart(started,expected,at.getTime());
+    if(!p)throw Error('INVALID_PENDING');
     const r=await target(req(tx),p.tenantId,p.browserTokenDigest)
       .input('requestId',sql.UniqueIdentifier,p.requestId).input('challenge',sql.UniqueIdentifier,p.challengeId)
       .input('phone',sql.NVarChar(20),p.phone).input('purpose',sql.VarChar(24),p.purpose)
@@ -96,6 +97,15 @@ export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
       OUTPUT ${output} WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='READY' AND VerifyLease IS NULL
       AND ExpiresAtUtc>SYSUTCDATETIME() AND CreatedAtUtc<=SYSUTCDATETIME()`);
    return r.recordset[0]?fromRow(r.recordset[0]):null;
+  },
+  /** Release a lease only for a trusted pending/outage result; a consumed
+   * provider result with lost receipt must never become a session on retry. */
+  async releasePending(tenant:string,browserDigest:string,lease:string){
+   const r=await target(db.request(),tenant,browserDigest).input('lease',sql.UniqueIdentifier,lease)
+    .query(`UPDATE dbo.CutClubMessagePending SET Status='READY',VerifyLease=NULL
+      WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='VERIFYING' AND VerifyLease=@lease
+      AND ExpiresAtUtc>SYSUTCDATETIME()`);
+   return r.rowsAffected[0]===1;
   },
   async cancel(tenant:string,browserDigest:string){
    const r=await target(db.request(),tenant,browserDigest).query(`UPDATE dbo.CutClubMessagePending SET Status='CANCELLED',VerifyLease=NULL
