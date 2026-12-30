@@ -51,6 +51,10 @@ export function buildReconciliationHistorySql(columns: ReconciliationHistoryColu
       r.NewDay,
       nd.NewDay AS DayDate,
       r.ShiftMoveID,
+      CASE WHEN r.ShiftMoveID IS NOT NULL AND sm.ID IS NULL THEN 1 ELSE 0 END AS InvalidShiftLink,
+      CASE WHEN (SELECT COUNT(*) FROM dbo.Location l WHERE l.LegacyBranchId = nd.BranchID) = 1
+        AND EXISTS (SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId = nd.BranchID AND l.TenantId = @tenantId AND l.Status = N'active')
+        THEN 0 ELSE 1 END AS InvalidTenantLink,
       s.ShiftName,
       r.PaymentMethodID,
       pm.PaymentMethod,
@@ -65,7 +69,7 @@ export function buildReconciliationHistorySql(columns: ReconciliationHistoryColu
     INNER JOIN [dbo].[TblNewDay] nd ON r.NewDay = nd.ID
     INNER JOIN [dbo].[TblPaymentMethods] pm ON r.PaymentMethodID = pm.PaymentID
     INNER JOIN [dbo].[TblUser] u ON r.ClosedByUserID = u.UserID
-    LEFT JOIN [dbo].[TblShiftMove] sm ON r.ShiftMoveID = sm.ID AND sm.BranchID = nd.BranchID
+    LEFT JOIN [dbo].[TblShiftMove] sm ON r.ShiftMoveID = sm.ID AND sm.BranchID = nd.BranchID AND sm.BusinessDayID = nd.ID
     LEFT JOIN [dbo].[TblShift] s ON sm.ShiftID = s.ShiftID
     WHERE ${where.join(' AND ')}
     ORDER BY ${columns.closedAt?'r.ClosedAt DESC, ':''}nd.NewDay DESC, r.ID DESC

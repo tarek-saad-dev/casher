@@ -9,7 +9,7 @@ const fixture=vi.hoisted(()=>({
   write:vi.fn(),
 }));
 vi.mock('@/lib/db',()=>({getPool:fixture.getPool}));
-vi.mock('mssql',()=>({default:{Int:'Int', Date:'Date'}}));
+vi.mock('mssql',()=>({default:{Int:'Int', Date:'Date', UniqueIdentifier:'UniqueIdentifier'}}));
 vi.mock('@/lib/session',()=>({getSession:vi.fn()}));
 vi.mock('@/lib/sensitiveActionAudit',()=>({executeAuditedAction:fixture.write,isAuditedActionError:()=>false}));
 vi.mock('@/lib/actions/treasuryActions',()=>({closeTreasuryDay:fixture.write}));
@@ -25,7 +25,7 @@ const call=(query:string)=>GET(new NextRequest('http://localhost/api/treasury/re
 describe('GET treasury reconciliation history',()=>{
  beforeEach(()=>{
    vi.clearAllMocks();
-   fixture.requireBranch.mockResolvedValue({branchId:1});
+   fixture.requireBranch.mockResolvedValue({branchId:1,tenantId:'tenant-a'});
    fixture.getPool.mockResolvedValue({request:()=>{
      const req={input:(...args:unknown[])=>{fixture.input(...args);return req;},query:fixture.query};
      return req;
@@ -33,7 +33,7 @@ describe('GET treasury reconciliation history',()=>{
    fixture.query.mockReset();
    fixture.query.mockImplementation(async(query:string)=>{
      if(query.includes('sys.columns')) return {recordset:columns.map(name=>({name}))};
-     return {recordset:[{ID:12,DayDate:new Date('2026-12-29T00:00:00Z'),ShiftMoveID:null,
+     return {recordset:[{ID:12,InvalidShiftLink:0,InvalidTenantLink:0,DayDate:new Date('2026-12-29T00:00:00Z'),ShiftMoveID:null,
          PaymentMethodID:1,PaymentMethod:'Cash',SystemAmount:100,CountedAmount:90,
          VarianceAmount:-10,ClosedByUserID:7,ClosedByUserName:'Manager',ClosedAt:null}]};
    });
@@ -41,7 +41,7 @@ describe('GET treasury reconciliation history',()=>{
  it('queries legacy schema without absent fields; keeps real signed branch/date and returns unknown timestamp as null',async()=>{
    const result=await call('newDay=2026-12-29&branchId=3&expectedBranchId=1');
    expect(result.status).toBe(200);
-   expect(fixture.input.mock.calls).toEqual([['branchId','Int',1],['newDay','Date','2026-12-29']]);
+   expect(fixture.input.mock.calls).toEqual([['branchId','Int',1],['tenantId','UniqueIdentifier','tenant-a'],['newDay','Date','2026-12-29']]);
    const query=fixture.query.mock.calls[1][0];
    expect(query).toContain('nd.NewDay = @newDay');
    expect(query).toContain('nd.BranchID = @branchId');
@@ -71,6 +71,13 @@ describe('GET treasury reconciliation history',()=>{
    fixture.requireBranch.mockResolvedValue(NextResponse.json({error:'denied'},{status:403}));
    expect((await call('newDay=2026-12-29')).status).toBe(403);
    expect(fixture.getPool).not.toHaveBeenCalled();
+ });
+
+ it.each(['InvalidShiftLink','InvalidTenantLink'])('fails closed on %s instead of exposing an invalid record',async marker=>{
+   fixture.query.mockResolvedValueOnce({recordset:columns.map(name=>({name}))}).mockResolvedValueOnce({recordset:[{ID:12,InvalidShiftLink:0,InvalidTenantLink:0,[marker]:1}]});
+   const result=await call('newDay=2026-12-29');
+   expect(result.status).toBe(500);
+   expect(await result.json()).not.toHaveProperty('reconciliations');
  });
 
  it('fails instead of declaring empty history when actual schema is unavailable', async()=>{

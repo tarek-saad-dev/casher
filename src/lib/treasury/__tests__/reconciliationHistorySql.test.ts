@@ -16,6 +16,10 @@ describe('legacy reconciliation history is safe and scope-preserving', () => {
     expect(query).toContain('nd.BranchID = @branchId');
     expect(query).toContain('nd.NewDay = @newDay');
     expect(query).toContain('r.NewDay = nd.ID');
+    expect(query).toContain('sm.BranchID = nd.BranchID AND sm.BusinessDayID = nd.ID');
+    expect(query).toContain('AS InvalidShiftLink');
+    expect(query).toContain('l.TenantId = @tenantId');
+    expect(query).toContain('AS InvalidTenantLink');
     expect(query).toContain('ORDER BY nd.NewDay DESC, r.ID DESC');
   });
 

@@ -178,12 +178,17 @@ export async function GET(request: NextRequest) {
     );
     const columns = readReconciliationHistoryColumns(metadata.recordset);
     const query = buildReconciliationHistorySql(columns, filter);
-    const queryRequest = db.request().input('branchId', sql.Int, branch.branchId);
+    if (!branch.tenantId) return NextResponse.json({ error: 'تعذر التحقق من جهة الفرع' }, { status: 403 });
+    const queryRequest = db.request().input('branchId', sql.Int, branch.branchId)
+      .input('tenantId', sql.UniqueIdentifier, branch.tenantId);
     if (filter.newDay !== null) queryRequest.input('newDay', sql.Date, filter.newDay);
     if (filter.shiftMoveId !== null) queryRequest.input('shiftMoveId', sql.Int, filter.shiftMoveId);
 
     const result = await queryRequest.query(query);
     
+    if (result.recordset.some(row => row.InvalidShiftLink !== 0 || row.InvalidTenantLink !== 0)) {
+      throw new Error('Treasury reconciliation ownership mismatch');
+    }
     const reconciliations: ReconciliationRecord[] = result.recordset.map((row: any) => {
       const variance = row.VarianceAmount || 0;
       const variancePercentage = row.SystemAmount !== 0 
