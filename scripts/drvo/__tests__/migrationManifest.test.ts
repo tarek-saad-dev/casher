@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -195,6 +195,11 @@ describe('DRVO migration manifest', () => {
     expect(passRequests.dependencies).toEqual(['cut-pass']);
     expect(passRequests.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short'});
     expect(passRequests.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/066-cut-pass-requests/schema.sql')));
+    const historicalCorrection=DRVO_MIGRATIONS.find(m=>m.migrationKey==='historical-deduction-47302-event')!;
+    expect(historicalCorrection.migrationId).toBe(67);
+    expect(historicalCorrection.dependencies).toEqual(['casher-accounting-additive-v1']);
+    expect(historicalCorrection.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
+    expect(historicalCorrection.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/067-historical-deduction-47302-event/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),

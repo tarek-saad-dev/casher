@@ -112,8 +112,12 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       vi.stubEnv('HISTORICAL_DEDUCTION_47302_APPROVAL_EXPIRES_AT',new Date(Date.now()+3600000).toISOString());
       expect((await POST(request({...approval,partnerReviewFingerprint:'a'.repeat(64)}))).status).toBe(403);
       expect((await POST(request(approval))).status).toBe(503);
-      await migrate('db/migrations/proposed-historical-deduction-47302-event.sql');
-      await migrate('db/migrations/proposed-historical-deduction-47302-event.sql');
+      await migrate('db/drvo-migrations/067-historical-deduction-47302-event/schema.sql');
+      await migrate('db/drvo-migrations/067-historical-deduction-47302-event/schema.sql');
+      const {historicalDeduction47302EventMigration}=await import('../../../scripts/drvo/migrations/067-historical-deduction-47302-event');
+      expect(await historicalDeduction47302EventMigration.verify({pool,database:'CasherHistoricalCorrectionSmoke',appCommitSha:null})).toEqual({ok:true,failures:[]});
+      expect((await pool.request().query('SELECT COUNT(*) AS n FROM dbo.HistoricalDeduction47302CorrectionEvent')).recordset[0].n).toBe(0);
+
       ctx.operate=false;expect((await POST(request(approval))).status).toBe(403);ctx.operate=true;
       expect((await POST(request({...approval,expectedFingerprint:'a'.repeat(64)}))).status).toBe(403);
       expect((await POST(request({...approval,employeeId:3}))).status).toBe(409);
