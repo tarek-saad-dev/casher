@@ -153,7 +153,8 @@ export interface ReconciliationRecord {
   notes: string | null;
   closedByUserId: number;
   closedByUserName: string;
-  closedAt: string;
+  /** Real closing timestamp when the legacy table stores one; otherwise unavailable. */
+  closedAt: string | null;
 }
 
 export interface ReconciliationHistoryResponse {
