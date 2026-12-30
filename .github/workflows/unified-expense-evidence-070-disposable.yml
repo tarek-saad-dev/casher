@@ -1,0 +1,31 @@
+name: "070 immutable evidence schema (isolated SQL)"
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'db/drvo-migrations/070-unified-employee-expense-evidence/**'
+      - 'scripts/drvo/migrations/070-unified-employee-expense-evidence.ts'
+      - 'scripts/drvo/migrations/index.ts'
+      - 'scripts/drvo/__tests__/unifiedExpenseEvidenceMigrationRealSql.test.ts'
+      - 'scripts/drvo/__tests__/migrationManifest.test.ts'
+      - 'scripts/drvo/__tests__/migrationReconciliation.test.ts'
+      - 'scripts/test-fixtures/run-070-evidence-migration-sql.sh'
+      - '.github/workflows/unified-expense-evidence-070-disposable.yml'
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: github.repository == 'tarek-saad-dev/casher' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: bash scripts/test-fixtures/run-070-evidence-migration-sql.sh

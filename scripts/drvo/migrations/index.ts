@@ -60,6 +60,7 @@ import { cutPassRequestsMigration } from './066-cut-pass-requests';
 import { historicalDeduction47302EventMigration } from './067-historical-deduction-47302-event';
 import { partnerManagementFeeMigration } from './068-partner-management-fee';
 import { queueTicketDurationMigration } from './069-queue-ticket-duration';
+import { unifiedExpenseEvidenceMigration } from './070-unified-employee-expense-evidence';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -125,6 +126,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   historicalDeduction47302EventMigration,
   partnerManagementFeeMigration,
   queueTicketDurationMigration,
+  unifiedExpenseEvidenceMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
