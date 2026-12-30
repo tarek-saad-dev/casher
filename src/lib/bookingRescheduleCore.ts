@@ -824,6 +824,26 @@ export async function rescheduleBookingMove(args: {
       booking.branchId != null &&
       effectiveBranchId !== booking.branchId;
 
+    const {resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    const sourceBinding={tenantId:schedulingPortHooks?.tenantId??null,branchId:Number(booking.branchId??0),empId:booking.assignedEmpId};
+    const targetBinding={tenantId:schedulingPortHooks?.tenantId??null,branchId:Number(effectiveBranchId??0),empId:effectiveEmpId};
+    const sourceMode=await resolveCutScopedClaimModeInTx(transaction,sourceBinding);
+    const targetMode=await resolveCutScopedClaimModeInTx(transaction,targetBinding);
+    if(sourceMode!==targetMode)throw Error('SCOPED_CLAIMS_UNPROVEN');
+    const scopedMoveMode=sourceMode==='cut_enforce';
+    let scopedOwner:string|null|undefined;
+    if(scopedMoveMode){
+      const r=await transaction.request().input('id',sql.Int,bookingId).query<{
+        BranchID:number;AssignedEmpID:number;Status:string;AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;
+      }>('SELECT BranchID,AssignedEmpID,Status,AbsoluteStartUtc,AbsoluteEndUtc FROM dbo.Bookings WITH(UPDLOCK,HOLDLOCK) WHERE BookingID=@id');
+      const locked=r.recordset[0];
+      if(r.recordset.length!==1||!locked||locked.BranchID!==sourceBinding.branchId||locked.AssignedEmpID!==sourceBinding.empId||
+        String(locked.Status).toLowerCase()!==String(booking.status).toLowerCase()||
+        !locked.AbsoluteStartUtc||!locked.AbsoluteEndUtc||
+        new Date(locked.AbsoluteStartUtc).getTime()!==booking.startAt.getTime()||
+        new Date(locked.AbsoluteEndUtc).getTime()!==booking.endAt.getTime())throw Error('SCOPED_CLAIMS_UNPROVEN');
+      scopedOwner=await assertExactScopedBookingClaimsInTx(transaction,{...sourceBinding,bookingId,startAt:booking.startAt,endAt:booking.endAt});
+    }
     // Public create takes booking:emp (then the tenant lock) before
     // operations-schedule. On the port path, take that interval lock first so
     // a concurrent create and this move queue instead of deadlocking.
@@ -876,6 +896,7 @@ export async function rescheduleBookingMove(args: {
         operationalDate,
         excludeBookingId: bookingId,
         branchId: effectiveBranchId ?? undefined,
+        ...(scopedMoveMode?{installedSchemaOnly:true}:{}),
       },
     );
 
@@ -887,7 +908,12 @@ export async function rescheduleBookingMove(args: {
         isSlotClaimConflictError,
       } = await import('@/lib/booking/claims/slotClaimIntegration');
       try {
-        await enforceAtomicRescheduleInTx(
+        if(scopedMoveMode){
+          const {txAtomicRescheduleClaims}=await import('@/lib/booking/claims/slotClaimOps');
+          await txAtomicRescheduleClaims(claimTxFromBookingTransaction(transaction),{
+            bookingId,empId:effectiveEmpId,branchId:targetBinding.branchId,newStartAt:proposedStart,newEndAt:proposedEnd,ownerKey:scopedOwner,
+          });
+        }else await enforceAtomicRescheduleInTx(
           claimTxFromBookingTransaction(transaction),
           {
             bookingId,
@@ -960,6 +986,7 @@ export async function rescheduleBookingMove(args: {
       proposedStart, proposedEnd, operationalDate, publicDayOffset, effectiveBranchId, isCrossBarber,
     });
 
+    if(scopedMoveMode)await assertExactScopedBookingClaimsInTx(transaction,{...targetBinding,bookingId,startAt:proposedStart,endAt:proposedEnd});
     if (useExtractedEventDelivery) {
       await bridgePublishRescheduledEvent(
         { schedulingPortHooks },
@@ -978,7 +1005,7 @@ export async function rescheduleBookingMove(args: {
       const { shadowAtomicReschedule } = await import(
         '@/lib/booking/claims/slotClaimIntegration'
       );
-      await shadowAtomicReschedule({
+      if(!scopedMoveMode)await shadowAtomicReschedule({
         bookingId,
         empId: effectiveEmpId,
         branchId: effectiveBranchId ?? 0,
@@ -1071,7 +1098,8 @@ async function assertMemberSchedulingSchemaAndEntitlement(transaction:import('ms
   const {isBookingSlotClaimsEnforced}=await import('@/lib/booking/claims/BookingSlotClaimFlags');
   const {assertMemberMoveInstalledSchema}=await import('@/lib/booking/memberRescheduleInstalledSchema');
   const {listTenantApps,installedAppCodes}=await import('@/platform/apps/tenantApps');
-  if(!isBookingSlotClaimsEnforced())throw Error('SCHEDULING_UNPROVEN');
+  const {cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(!isBookingSlotClaimsEnforced()&&!cutScopedClaimsRequested(member.tenantId))throw Error('SCHEDULING_UNPROVEN');
   await assertMemberMoveInstalledSchema(transaction);
   if(!installedAppCodes(await listTenantApps(member.tenantId,{executor:transaction,forUpdate:true})).includes('booking'))throw Error('SCHEDULING_UNPROVEN');
 }
@@ -1121,6 +1149,8 @@ export async function readRegularMemberRescheduleCapabilityInTx(
     const {claimTxFromBookingTransaction}=await import('@/lib/booking/claims/slotClaimIntegration');
     await assertMemberSchedulingSchemaAndEntitlement(transaction,member);
     const source=await admitMemberRescheduleSource(transaction,member,bookingCode),booking=source.booking;
+    const {cutScopedClaimsRequested,resolveCutScopedClaimModeInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutScopedClaimsRequested(member.tenantId)&&await resolveCutScopedClaimModeInTx(transaction,{tenantId:member.tenantId,branchId:booking.branchId,empId:booking.employeeId})!=='cut_enforce')return false;
     if(expectedBookingId!=null && booking.bookingId!==expectedBookingId)return false;
     if(booking.startMs==null||booking.endMs==null||!booking.workDate||source.serviceRows.length>20)return false;
     const time=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(booking.startMs));
@@ -1140,6 +1170,9 @@ async function proveNarrowMemberTargetInTx(transaction:import('mssql').Transacti
   const {evaluateMemberRescheduleGuard}=await import('@/lib/booking/memberRescheduleGuard');
   const {claimTxFromBookingTransaction}=await import('@/lib/booking/claims/slotClaimIntegration');
   const {booking,revision}=source;
+  const {cutScopedClaimsRequested,resolveCutScopedClaimModeInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  const scopedMove=cutScopedClaimsRequested(source.owner.tenantId);
+  if(scopedMove&&await resolveCutScopedClaimModeInTx(transaction,{tenantId:source.owner.tenantId,branchId:booking.branchId,empId:booking.employeeId})!=='cut_enforce')throw Error('SCHEDULING_UNPROVEN');
   if(booking.startMs==null||booking.endMs==null||!booking.workDate||
      offer.barberId!==booking.employeeId||offer.branchCode!==booking.branchCode)throw Error('REVIEW_REQUIRED');
   if(offer.startMs===booking.startMs)throw Error('INVALID_SLOT');
@@ -1173,7 +1206,7 @@ async function proveNarrowMemberTargetInTx(transaction:import('mssql').Transacti
   });
   if(!decision.ok)throw Error(decision.reason);
 
-  return {booking,revision,claimTx,assertExactClaims,ownerKey};
+  return {booking,revision,claimTx,assertExactClaims,ownerKey,scopedMove};
 }
 /** Read-only preview proof; offer is not a reservation and commit rechecks it. */
 export async function previewRegularMemberBookingInTx(transaction:import('mssql').Transaction,input:{
@@ -1223,6 +1256,8 @@ export async function moveRegularMemberBookingInTx(
     try{
       const current=await admitMemberRescheduleSource(transaction,member,bookingCode);
       const book=current.booking;
+      const {cutScopedClaimsRequested,resolveCutScopedClaimModeInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+      if(cutScopedClaimsRequested(member.tenantId)&&await resolveCutScopedClaimModeInTx(transaction,{tenantId:member.tenantId,branchId:book.branchId,empId:book.employeeId})!=='cut_enforce')throw Error('REPLAY_STALE');
       if(book.status!=='confirmed'||book.branchCode!==offer.branchCode||book.employeeId!==offer.barberId||
          book.workDate!==offer.workDate||book.dayOffset!==offer.dayOffset||book.startMs!==offer.startMs||
          book.endMs!==offer.endMs||current.revision.serviceTermsFingerprint!==offer.serviceTermsFingerprint)throw Error('REPLAY_STALE');
@@ -1232,11 +1267,11 @@ export async function moveRegularMemberBookingInTx(
     return {receipt:claim.receipt,replay:true as const};
   }
   const source=await admitMemberRescheduleSource(transaction,member,bookingCode);
-  const {booking,revision,claimTx,assertExactClaims,ownerKey}=await proveNarrowMemberTargetInTx(transaction,source,offer,schedulingPortHooks);
-  await enforceAtomicRescheduleInTx(claimTx,{
-    bookingId:booking.bookingId,empId:booking.employeeId,branchId:booking.branchId,
-    newStartAt:new Date(offer.startMs),newEndAt:new Date(offer.endMs),ownerKey,
-  });
+  const {booking,revision,claimTx,assertExactClaims,ownerKey,scopedMove}=await proveNarrowMemberTargetInTx(transaction,source,offer,schedulingPortHooks);
+  const claimInput={bookingId:booking.bookingId,empId:booking.employeeId,branchId:booking.branchId,
+    newStartAt:new Date(offer.startMs),newEndAt:new Date(offer.endMs),ownerKey};
+  if(scopedMove){const {txAtomicRescheduleClaims}=await import('@/lib/booking/claims/slotClaimOps');await txAtomicRescheduleClaims(claimTx,claimInput);}
+  else await enforceAtomicRescheduleInTx(claimTx,claimInput);
   if(await assertExactClaims(offer.startMs,offer.endMs)!==ownerKey)throw Error('CLAIMS_UNPROVEN');
   const notes=await transaction.request().input('id',sql.Int,booking.bookingId)
     .query<{Notes:string|null}>('SELECT Notes FROM dbo.Bookings WITH(UPDLOCK,HOLDLOCK) WHERE BookingID=@id');

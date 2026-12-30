@@ -335,6 +335,12 @@ export async function createOperationsQueueTicket(
   }
 
   try {
+    const {assertScopedQueueCreateInTx,assertPersistedScopedQueueInTx}=await import('@/lib/booking/claims/cutScopedQueueOccupancy');
+    const scopedQueueInput={tenantId:null,branchId,empId,businessDate:dateStr,startAt:finalStartDate,endAt:finalEndDate,durationMinutes:serviceDur,
+      force:source==='booking'||source==='reschedule'};
+    const scopedQueueMode=await assertScopedQueueCreateInTx(transaction,scopedQueueInput);
+    if(scopedQueueMode==='cut_enforce'&&(!schema.hasDurationMinutes||!schema.hasBranchID||new Date(finalStartTime).getTime()!==finalStartDate.getTime()))
+      throw new CreateOperationsQueueError(409,'SCOPED_QUEUE_UNPROVEN');
     await bridgeQueueAssertEmployeeFree(portCtx, transaction, {
       employeeId: empId,
       startMs: finalStartDate.getTime(),
@@ -468,6 +474,7 @@ export async function createOperationsQueueTicket(
 
     const insertTicketRes = await ticketRequest.query(insertQuery);
     const queueTicketId = insertTicketRes.recordset[0].QueueTicketID as number;
+    if(scopedQueueMode==='cut_enforce')await assertPersistedScopedQueueInTx(transaction,scopedQueueInput,queueTicketId);
 
     try {
       for (const line of servicePlan.services) {

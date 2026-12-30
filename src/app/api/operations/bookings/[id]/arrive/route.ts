@@ -389,6 +389,11 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         await transaction.rollback();
         return NextResponse.json({error:'الحجز اتغير، راجع بياناته وحاول تاني'}, {status:409});
       }
+      const {resolveCutScopedClaimModeInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+      if(await resolveCutScopedClaimModeInTx(transaction,{tenantId:branch.tenantId,branchId:Number(locked.BranchID),empId:Number(locked.AssignedEmpID)})==='cut_enforce'){
+        // Until authoritative queue occupancy shares the scoped scheduler/claim lifecycle, never drop a live booking interval.
+        await transaction.rollback();return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'مسار استقبال الحجز غير متاح بهذا الوضع'}, {status:409});
+      }
       const lockedInterval=readStoredArrivalInterval(locked);
       const duplicate=await transaction.request().input('bid',sql.Int,bookingId).query(`
         SELECT TOP 1 QueueTicketID FROM dbo.QueueTickets WITH(UPDLOCK,HOLDLOCK)

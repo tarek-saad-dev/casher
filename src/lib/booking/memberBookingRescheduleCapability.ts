@@ -1,12 +1,13 @@
 import 'server-only';
 import {getPool,sql} from '@/lib/db';
 import {resolveBookingSlotClaimsMode} from '@/lib/booking/claims/BookingSlotClaimFlags';
+import {cutScopedClaimsRequested} from '@/lib/booking/claims/cutScopedClaimsPolicy';
 import type {MemberCancellationBinding} from '@/lib/booking/memberBookingCancellationGuard';
 
 const MAX_CHECKS=3;
 const SOFT_TOTAL_BUDGET_MS=1500;
-export function memberRescheduleCapabilityEnabled(env:NodeJS.ProcessEnv=process.env):boolean{
-  return env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED==='true' && resolveBookingSlotClaimsMode(env)==='enforce';
+export function memberRescheduleCapabilityEnabled(env:NodeJS.ProcessEnv=process.env,tenantId?:string):boolean{
+  return env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED==='true' && (resolveBookingSlotClaimsMode(env)==='enforce'||cutScopedClaimsRequested(tenantId,env));
 }
 
 /** Read-only source proof, not a promise of target slot availability or mutation authority.
@@ -16,7 +17,7 @@ export function memberRescheduleCapabilityEnabled(env:NodeJS.ProcessEnv=process.
  */
 export async function readMemberRescheduleCapabilities(binding:MemberCancellationBinding,selectors:readonly {bookingId:number;code:string}[],env:NodeJS.ProcessEnv=process.env):Promise<Set<number>>{
   const available=new Set<number>();
-  if(!memberRescheduleCapabilityEnabled(env)||!selectors.length||selectors.length>25)return available;
+  if(!memberRescheduleCapabilityEnabled(env,binding.tenantId)||!selectors.length||selectors.length>25)return available;
   const candidates=selectors.filter(s=>Number.isSafeInteger(s.bookingId)&&s.bookingId>0&&/^BK-[A-HJ-NP-Z2-9]{4,12}$/i.test(s.code)&&
     selectors.filter(other=>other.bookingId===s.bookingId).length===1 &&
     selectors.filter(other=>other.code.toUpperCase()===s.code.toUpperCase()).length===1).slice(0,MAX_CHECKS);

@@ -47,7 +47,8 @@ export async function POST(req: NextRequest) {
     const sessionKey =
       typeof body.sessionKey === 'string' ? body.sessionKey.slice(0, 120) : null;
 
-    if (!branchCode || !holdKey || !Number.isInteger(empId) || empId <= 0) {
+    const {cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if (!branchCode || (!holdKey&&!cutScopedClaimsModeConfigured()) || !Number.isInteger(empId) || empId <= 0) {
       return NextResponse.json(
         { ok: false, code: 'INVALID_INPUT', messageAr: 'بيانات الحجز المؤقت غير صالحة' },
         { status: 400 },
@@ -99,6 +100,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const {cutScopedClaimsRequested,mintScopedHolderCapability,resolveCutScopedClaimModeInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutScopedClaimsRequested(ctx.tenantId)){
+      const {gatePublicBookingRoute,finalizePublicBookingError,finalizePublicBookingJson,requirePublicBookingRouteTenancy}=await import('@/lib/booking/publicBookingRouteGate');
+      const {gate,blocked}=gatePublicBookingRoute(req,'create');
+      if(blocked)return blocked;
+      const tenancy=await requirePublicBookingRouteTenancy(req,gate,{branchCode});
+      if(tenancy instanceof NextResponse)return tenancy;
+      if(tenancy.tenantId.toLowerCase()!==ctx.tenantId.toLowerCase())return finalizePublicBookingError(req,gate,'BRANCH_NOT_FOUND');
+      const {validateHoldAgainstBookingPolicy}=await import('@/lib/booking/claims/holdPolicyValidation');
+      try{await validateHoldAgainstBookingPolicy({empId,branchId:ctx.branchId,businessDate,startAt,endAt,includeBusyCheck:true,requireEnforcement:true});}
+      catch{return finalizePublicBookingError(req,gate,'HOLD_CONFLICT');}
+      const {getPool,sql}=await import('@/lib/db');
+      const {createStrictScopedClaimHoldInTx}=await import('@/lib/booking/claims/strictScopedClaimHold');
+      const holder=mintScopedHolderCapability(),tx=new sql.Transaction(await getPool());
+      await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        if(await resolveCutScopedClaimModeInTx(tx,{tenantId:ctx.tenantId,branchId:ctx.branchId,empId})!=='cut_enforce')throw Error('SCOPED_CLAIMS_UNPROVEN');
+        const result=await createStrictScopedClaimHoldInTx(tx,{tenantId:ctx.tenantId,holderDigest:holder.holderDigest},{branchId:ctx.branchId,empId,businessDate,startAt,endAt});
+        await tx.commit();
+        return finalizePublicBookingJson(req,gate,{ok:true,hold:{holdKey:result.holdToken,holdProof:holder.proof,expiresAt:result.expiresAt.toISOString(),ttlMs:BOOKING_HOLD_TTL_MS}},{cacheControl:'no-store'});
+      }catch{try{await tx.rollback();}catch{}return finalizePublicBookingError(req,gate,'HOLD_CONFLICT');}
+    }
+    if(!holdKey)return NextResponse.json({ok:false,code:'INVALID_INPUT'},{status:400});
     const publicTenant = isBookingSchedulingPortEnabled()
       ? await resolvePublicTenantForBranchId(ctx.branchId, 'public/booking/hold')
       : null;
@@ -229,6 +253,21 @@ export async function DELETE(req: NextRequest) {
     const holdKey = searchParams.get('holdKey') ?? '';
     if (!holdKey) {
       return NextResponse.json({ ok: false, code: 'INVALID_INPUT' }, { status: 400 });
+    }
+    const {scopedHoldTokenReserved,scopedHolderDigest,cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(scopedHoldTokenReserved(holdKey)){
+      if(!cutScopedClaimsModeConfigured())return NextResponse.json({ok:false,code:'HOLD_RELEASE_FAILED'},{status:409,headers:{'Cache-Control':'no-store'}});
+      const tenantId=holdKey.slice(2,38);
+      let digest:string;
+      try{digest=scopedHolderDigest(req.headers.get('x-booking-hold-proof'));}
+      catch{return NextResponse.json({ok:false,code:'HOLD_RELEASE_FAILED'},{status:409,headers:{'Cache-Control':'no-store'}});}
+      const {getPool,sql}=await import('@/lib/db');
+      const {releaseStrictScopedClaimHoldByTokenInTx}=await import('@/lib/booking/claims/strictScopedClaimHold');
+      const tx=new sql.Transaction(await getPool());await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        await releaseStrictScopedClaimHoldByTokenInTx(tx,{tenantId,holderDigest:digest},holdKey);
+        await tx.commit();return NextResponse.json({ok:true,released:true},{headers:{'Cache-Control':'no-store'}});
+      }catch{try{await tx.rollback();}catch{}return NextResponse.json({ok:false,code:'HOLD_RELEASE_FAILED'},{status:409,headers:{'Cache-Control':'no-store'}});}
     }
     const released = isBookingSchedulingPortEnabled()
       ? await (async () => {

@@ -88,6 +88,13 @@ export async function POST(req: NextRequest) {
       return finalizePublicBookingError(req, gate, 'BRANCH_NOT_FOUND');
     }
 
+    const scopedProof=req.headers.get('x-booking-hold-proof');
+    const {scopedHolderDigest,scopedHoldTokenReserved}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    let scopedHoldHolderDigest:string|null=null;
+    if(scopedProof!==null&&scopedHoldTokenReserved(body.holdKey)){
+      try{scopedHoldHolderDigest=scopedHolderDigest(scopedProof);}
+      catch{return finalizePublicBookingError(req,gate,'HOLD_CONFLICT');}
+    }
     const customer = (body.customer ?? {}) as { name?: string; phone?: string | null };
     const idempotencyKeyHeader =
       req.headers.get('Idempotency-Key') ?? req.headers.get('idempotency-key');
@@ -115,6 +122,7 @@ export async function POST(req: NextRequest) {
       mode: body.mode,
       planToken: typeof body.planToken === 'string' ? body.planToken : null,
       holdKey: typeof body.holdKey === 'string' ? body.holdKey : null,
+      scopedHoldHolderDigest,
       customer,
       notes: typeof body.notes === 'string' ? body.notes : null,
       referralCode: typeof body.referralCode === 'string' ? body.referralCode : null,

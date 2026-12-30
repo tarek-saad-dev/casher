@@ -263,11 +263,14 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === 'cancel-booking') {
+    const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutLegacyWriterFenced(branch.tenantId,branch.branchId))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
     const bookingId = Number(body.bookingId);
     const contact = await loadBookingCustomerContact(bookingId);
     if (!contact) {
       return NextResponse.json({ ok: false, code: 'BOOKING_NOT_FOUND' }, { status: 404 });
     }
+    if(cutLegacyWriterFenced(branch.tenantId,Number(contact.branchId??0)))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED'},{status:409});
     try {
       const { getPool, sql } = await import('@/lib/db');
       const db = await getPool();

@@ -25,6 +25,9 @@ export type SlotClaimStoreTx = {
     bookingId: number,
     slotStartsUtcMs: number[],
   ): Promise<number>;
+  /** Mutate exactly one source-owned row; never target by UTC slot alone. */
+  deleteExactBookingClaim?(row: SlotClaimRow): Promise<number>;
+  moveExactBookingClaimBranch?(row: SlotClaimRow, targetBranchId: number): Promise<number>;
   /** Convert HOLD → BOOKING in place (same EmpID+slot rows). */
   convertHoldToBooking(args: {
     holdToken: string;
