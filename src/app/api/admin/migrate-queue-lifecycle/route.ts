@@ -6,6 +6,7 @@
 import { NextResponse } from 'next/server';
 import { getPool } from '@/lib/db';
 import { requirePlatformOperator } from '@/lib/api-auth';
+import {queueLifecycleKnownTimingSql} from '@/lib/queue/lifecycleKnownTimingSql';
 
 export const runtime = 'nodejs';
 
@@ -56,26 +57,11 @@ export async function POST() {
       END;
     `);
 
-    // Backfill: set ExpectedStartAt/ExpectedEndAt/DurationMinutes from existing data
-    await db.request().query(`
-      UPDATE qt
-      SET
-        qt.ExpectedStartAt = COALESCE(qt.ExpectedStartAt, qt.EstimatedStartTime),
-        qt.DurationMinutes = COALESCE(qt.DurationMinutes,
-          (SELECT SUM(ISNULL(qts.DurationMinutes, 30))
-           FROM dbo.QueueTicketServices qts
-           WHERE qts.QueueTicketID = qt.QueueTicketID),
-          30),
-        qt.LastStatusChangedAt = COALESCE(qt.LastStatusChangedAt,
-          qt.ServiceEndedAt, qt.ServiceStartedAt, qt.ArrivedAt, qt.CalledAt, qt.CreatedTime)
-      FROM dbo.QueueTickets qt
-      WHERE qt.ExpectedStartAt IS NULL OR qt.DurationMinutes IS NULL;
+    // Backfill only already-known timing/status values. DurationMinutes is
+    // authoritative ticket-head evidence: never synthesize historical values
+    // from optional detail, fallback estimates, or a default duration.
+    await db.request().query(queueLifecycleKnownTimingSql);
 
-      UPDATE qt
-      SET qt.ExpectedEndAt = DATEADD(MINUTE, ISNULL(qt.DurationMinutes, 30), qt.ExpectedStartAt)
-      FROM dbo.QueueTickets qt
-      WHERE qt.ExpectedEndAt IS NULL AND qt.ExpectedStartAt IS NOT NULL;
-    `);
 
     return NextResponse.json({ ok: true, message: 'Queue lifecycle migration complete' });
   } catch (err) {

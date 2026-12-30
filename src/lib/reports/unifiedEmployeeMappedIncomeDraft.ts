@@ -7,11 +7,26 @@ import type {EmployeeExpenseScope} from './unifiedEmployeeExpenseAllocation';
 const fail=(m:string):never=>{throw new Error(m);};
 type Prepared={scope:EmployeeExpenseScope;categoryId:number;businessDate:string};
 type Completed={ledgerDualWrite:boolean;outcome:string};
+
+/** Product/employee source lock ordering begins before category/payment rows. */
+export async function lockMappedIncomeBranchDraft(tx:Transaction,tenantId:string,branchId:number){
+ await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('branch',sql.Int,branchId).query(`
+ IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51690,'Mapped income requires caller transaction',1;
+ DECLARE @lock int,@resource nvarchar(255);
+ SET @resource=N'ProductTargetLedger:'+LOWER(CONVERT(nvarchar(36),@tenant))+N':'+CONVERT(nvarchar(20),@branch);
+ EXEC @lock=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+ IF @lock<0 THROW 51691,'Mapped income branch lock unavailable',1;
+ IF (SELECT COUNT_BIG(*) FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch)<>1
+ OR NOT EXISTS(SELECT 1 FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch AND TenantId=@tenant)
+ THROW 51692,'Mapped income branch outside signed tenant',1;`);
+}
+
 /** Preflight must run before the canonical treasury write. The selected active
  * stable ID mapping is locked; name inference is never financial provenance. */
 export async function prepareMappedEmployeeIncomeDraft(tx:Transaction,input:{
  tenantId:string;branchId:number;categoryId:number;businessDate:string;
 }):Promise<Prepared|null>{
+ await lockMappedIncomeBranchDraft(tx,input.tenantId,input.branchId);
  const q=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,input.tenantId).input('category',sql.Int,input.categoryId).query(`
  SELECT TOP(2)c.ExpINID,c.CatName,m.EmpID MapEmpID,e.EmpID EmployeeID
  FROM dbo.TblExpINCat c WITH(UPDLOCK,HOLDLOCK)

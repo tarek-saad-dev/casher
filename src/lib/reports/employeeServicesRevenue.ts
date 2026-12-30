@@ -140,3 +140,33 @@ export async function getAllEmployeesRevenueTotal(
 
   return roundMoney(Number(result.recordset[0]?.TotalRevenue) || 0);
 }
+
+
+/**
+ * Independent invoice-header check for the optional monthly operating estimate.
+ * Do not replace the older employee-service revenue field: the latter may omit
+ * header discounts or unassigned lines. A mismatch means estimate unavailable.
+ */
+export async function getCompanyInvoiceHeaderNet(
+  startDate: string, endDateExclusive: string, branchId: number,
+): Promise<number | null> {
+  const db = await getPool();
+  const result = await db.request()
+    .input('startDate', sql.Date, startDate)
+    .input('endDateExclusive', sql.Date, endDateExclusive)
+    .input('branchId', sql.Int, branchId)
+    .query(`
+      SELECT ISNULL(SUM(h.GrandTotal),0) AS Net,
+             COUNT_BIG(*) - COUNT_BIG(h.GrandTotal) AS Missing
+      FROM dbo.TblinvServHead h
+      WHERE h.invDate >= @startDate AND h.invDate < @endDateExclusive
+        AND h.BranchID = @branchId
+        AND h.invType IN (N'مبيعات', N'مبيعات بالكارت')
+        AND ${companyInvoicePredicate()}
+    `);
+  const row = result.recordset[0];
+  if (!row || Number(row.Missing) !== 0 || row.Net == null) return null;
+  const net = Number(row.Net);
+  return Number.isFinite(net) && Number.isSafeInteger(Math.round(net*100)) &&
+    Math.abs(net-Math.round(net*100)/100)<1e-6 ? net : null;
+}

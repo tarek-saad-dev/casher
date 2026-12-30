@@ -27,7 +27,7 @@ export async function proveCrossBranchFourLegs(tx:Transaction,p:CashSettlementEv
     AND CONVERT(date,a.invDate)=h.SettlementDate AND CONVERT(date,b.invDate)=h.SettlementDate
     AND ISNULL(a.IsReversed,0)=0 AND ISNULL(b.IsReversed,0)=0 AND a.ReversalOfCashMoveId IS NULL AND b.ReversalOfCashMoveId IS NULL
     AND l.EntryDirection=N'debit' AND c.EntryDirection=N'credit' AND l.EntryReason=N'settlement' AND c.EntryReason=N'settlement'
-    AND l.RefType=N'EmpBranchSettlement' AND c.RefType=N'EmpBranchSettlement' AND l.RefID=h.SettlementID AND c.RefID=h.SettlementID
+    AND ((l.RefType=N'EmpBranchSettlement:source' AND c.RefType=N'EmpBranchSettlement:dest') OR(l.RefType=N'EmpBranchSettlement' AND c.RefType=N'EmpBranchSettlement')) AND l.RefID=h.SettlementID AND c.RefID=h.SettlementID
     AND l.Amount*100=@amount AND c.Amount*100=@amount AND l.IsVoided=0 AND c.IsVoided=0 AND l.PayrollMonth=@month AND c.PayrollMonth=@month
     AND l.EntryDate=h.SettlementDate AND c.EntryDate=h.SettlementDate
     AND 1=(SELECT COUNT_BIG(*) FROM dbo.Location WHERE LegacyBranchId=@from)

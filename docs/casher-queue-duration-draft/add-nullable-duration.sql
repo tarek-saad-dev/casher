@@ -1,0 +1,3 @@
+-- Superseded by the exact registered 069 migration source.
+-- See db/drvo-migrations/069-queue-ticket-duration/schema.sql.
+-- Do not execute this documentation placeholder; official reviewed PLAN/APPLY only.

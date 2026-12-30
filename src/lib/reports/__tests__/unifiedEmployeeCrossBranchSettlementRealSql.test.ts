@@ -40,6 +40,7 @@ describe.skipIf(!enabled)('actual cross-branch four legs and unified immutable s
    CREATE TABLE dbo.TblExpINCat(ExpINID int IDENTITY PRIMARY KEY,TenantId uniqueidentifier,CatName nvarchar(200),ExpINType nvarchar(20));
    CREATE TABLE dbo.TblCashMove(ID int IDENTITY PRIMARY KEY,invID int,invType nvarchar(20),invDate date,invTime nvarchar(50),ClientID int NULL,ExpINID int NULL,GrandTolal decimal(12,2),inOut nvarchar(3),Notes nvarchar(max),ShiftMoveID int NULL,PaymentMethodID int,EmpID int NULL,BranchID int,BusinessDayID int,IsReversed bit DEFAULT 0,ReversalOfCashMoveId int NULL);
    CREATE TABLE dbo.TblEmpLedgerEntry(ID int IDENTITY PRIMARY KEY,BranchID int,EmpID int,EntryDate date,EntryDirection nvarchar(10),EntryReason nvarchar(50),Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID int NULL,CashMoveID int NULL,AttendanceID int NULL,Notes nvarchar(500),IsVoided bit,CreatedByUserID int NULL,CreatedAt datetime2 NULL);
+   CREATE UNIQUE INDEX UX_FixtureActiveLedgerRefReason ON dbo.TblEmpLedgerEntry(RefType,RefID,EntryReason) WHERE IsVoided=0 AND RefType IS NOT NULL AND RefID IS NOT NULL;
    CREATE TABLE dbo.TblEmpBranchSettlement(SettlementID bigint IDENTITY PRIMARY KEY,EmpID int,SourceBranchID int,DestBranchID int,Amount decimal(12,2),SettlementType nvarchar(40),SettlementDate date,Notes nvarchar(500),SourceBusinessDayID int,DestBusinessDayID int,IdempotencyKey nvarchar(80) UNIQUE,CreatedByUserID int,SourceCashMoveID int NULL,DestCashMoveID int NULL,SourceLedgerEntryID int NULL,DestLedgerEntryID int NULL,IsVoided bit DEFAULT 0,VoidReason nvarchar(500) NULL,VoidedAt datetime2 NULL,VoidedByUserID int NULL,ReversalOfSettlementID bigint NULL);
    INSERT dbo.Tenant VALUES('${tenant}',N'active'),('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',N'active');
    INSERT dbo.Location VALUES(1,'${tenant}',N'active'),(2,'${tenant}',N'active');INSERT dbo.TblBranch VALUES(1,1),(2,1);
@@ -125,6 +126,7 @@ describe.skipIf(!enabled)('actual cross-branch four legs and unified immutable s
    });
    const before=await counts(),command=p(13,6),created=await inTx(tx=>executeUnifiedCrossBranchSettlementDraft(tx,command,async()=>{}));
    expect(await counts()).toEqual({Headers:before.Headers+1,Cash:before.Cash+2,Ledger:before.Ledger+2,Evidence:before.Evidence+2});
+   const refs=await q('SELECT RefType FROM dbo.TblEmpLedgerEntry WHERE RefID='+created.settlementId+" AND EntryReason=N'settlement' ORDER BY ID");expect(refs.recordset.map(x=>x.RefType)).toEqual(['EmpBranchSettlement:source','EmpBranchSettlement:dest']);
    const claim=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));
    expect(claim.remaining.get('2026-12')).toBe(600);expect(claim.noncashDebtOffsets.get('2026-12')).toBe(400);expect(claim.paid.get('2026-12')??0).toBe(0);
    const incoming=await inTx(tx=>readUnifiedEmployeeExpenseDraftSources(tx,{tenantId:tenant,employeeId:13,branchId:2,payrollMonth:'2026-12'},12,new Map()));

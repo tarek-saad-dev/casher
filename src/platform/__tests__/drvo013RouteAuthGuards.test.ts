@@ -142,7 +142,7 @@ function reachedGates(info: RouteInfo, method: string): Set<string> {
       if (APPROVED.has(c)) reached.add(c);
       // Fixed CUT activation-readiness operator path: exact GET only, the
       // node handler verifies the existing constant-time BFF key.
-      if (method==='GET' && info.url==='/api/internal/member-booking/readiness' && c==='secureBffKey') reached.add(c);
+      if (method==='GET' && (info.url==='/api/internal/member-booking/readiness' || info.url==='/api/internal/member-booking/reschedule-readiness' || info.url==='/api/internal/member-booking/reschedule-schema-facts') && c==='secureBffKey') reached.add(c);
       if (info.fns.has(c) && !seen.has(c)) {
         seen.add(c);
         queue.push(c);
@@ -178,11 +178,18 @@ describe('DRVO-013 zero unapproved bare staff route handlers', { timeout: 120_00
   });
 
   it('member booking readiness is a fixed GET with canonical BFF gate, not an anonymous exemption',()=>{
-    const info=INFOS.find(x=>x.url==='/api/internal/member-booking/readiness');expect(info).toBeDefined();
-    const src=read(info!.file);expect([...info!.handlers.keys()]).toEqual(['GET']);expect(isPublicRoute(info!.url)).toBe(false);
-    expect(src).toContain("import {secureBffKey} from '@/lib/cut-club/memberOtp'");
-    expect(reachedGates(info!,'GET')).toEqual(new Set(['secureBffKey']));
-    expect(src.indexOf('secureBffKey(req.headers')).toBeLessThan(src.indexOf('await readMemberBookingReadiness()'));
+    for(const [path,call] of [
+      ['/api/internal/member-booking/readiness','readMemberBookingReadiness'],
+      ['/api/internal/member-booking/reschedule-readiness','readMemberRescheduleMetadataReadiness'],
+      ['/api/internal/member-booking/reschedule-schema-facts','readMemberRescheduleSchemaFacts'],
+    ]){
+      const info=INFOS.find(x=>x.url===path);expect(info).toBeDefined();
+      const src=read(info!.file);expect([...info!.handlers.keys()]).toEqual(['GET']);expect(isPublicRoute(info!.url)).toBe(false);
+      expect(src).toContain("import {secureBffKey} from '@/lib/cut-club/memberOtp'");
+      expect(reachedGates(info!,'GET')).toEqual(new Set(['secureBffKey']));
+      expect(src.indexOf('secureBffKey(req.headers')).toBeGreaterThanOrEqual(0);
+      expect(src.indexOf('await '+call+'()')).toBeGreaterThan(src.indexOf('secureBffKey(req.headers'));
+    }
   });
 
   it('staff handlers never authorize from getSession() alone', () => {

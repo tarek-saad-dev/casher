@@ -6,10 +6,10 @@ import type { UnitOfWorkContext, UnitOfWorkFn } from './types';
  * DRVO Unit of Work — one SQL transaction on the shared database.
  * Callers must not commit or rollback inner transactions.
  */
-export async function withUnitOfWork<T>(fn: UnitOfWorkFn<T>): Promise<T> {
+export async function withUnitOfWork<T>(fn: UnitOfWorkFn<T>,options?:{serializable?:boolean}): Promise<T> {
   const db = await getPool();
   const transaction = new sql.Transaction(db);
-  await transaction.begin();
+  if(options?.serializable)await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);else await transaction.begin();
   const ctx: UnitOfWorkContext = {
     transaction,
     request: () => new sql.Request(transaction),

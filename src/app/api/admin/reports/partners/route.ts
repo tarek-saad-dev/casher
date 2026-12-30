@@ -13,6 +13,7 @@ import {
   type ReportBranchRef,
 } from '@/lib/branch';
 import type { PartnersMonthlyReportResponse } from '@/lib/types/partners-report';
+import {consolidatePartnerEntitlements as consolidatePartnerEntitlementsExact} from '@/lib/reports/consolidatedPartnerEntitlement';
 import { roundMoney } from '@/lib/reportMonthUtils';
 
 const PARTNERS_REPORT_PATH = '/admin/reports/partners';
@@ -128,7 +129,7 @@ export async function GET(req: NextRequest) {
           managementFeeSource: b.fee.source,
         },
       })),
-      consolidated: consolidatePartnerEntitlements(perBranch),
+      consolidated: year>2026||(year===2026&&month>=12)?consolidatePartnerEntitlementsExact(perBranch):consolidatePartnerEntitlements(perBranch),
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';

@@ -2,6 +2,8 @@ import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import mssql from 'mssql';
 import {NextRequest} from 'next/server';
 import {randomUUID} from 'node:crypto';
+import {queueTicketDurationMigration} from '../../../../scripts/drvo/migrations/069-queue-ticket-duration';
+import {queueLifecycleKnownTimingSql} from '@/lib/queue/lifecycleKnownTimingSql';
 
 const enabled = process.env.CI === 'true' && process.env.CUT_CLUB_EPHEMERAL_SQL === '1' &&
   process.env.CUT_CLUB_EPHEMERAL_HOST === '127.0.0.1';
@@ -480,6 +482,100 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     await tx.request().input('day',mssql.Date,input.approvedOffer.workDate).input('est',mssql.DateTime2,new Date(startMs)).input('dur',mssql.Int,dur).input('status',mssql.NVarChar(20),status)
       .query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes) VALUES(700,N'FIX-Q',1,@status,9,@est,@day,SYSUTCDATETIME(),@dur)");
   }
+  it('registered 069 owned transaction preserves exact session settings on success and incompatible error',async()=>{
+    const dedicated=await new mssql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',
+      password:process.env.CUT_CLUB_EPHEMERAL_AGENT_PASSWORD!,options:{encrypt:false,trustServerCertificate:true},pool:{max:1,min:0}}).connect();
+    const ctx={pool:dedicated,database:'last132_agent',appCommitSha:null};
+    const options=async()=>(await dedicated.request().query('SELECT @@SPID AS spid,@@OPTIONS & 16896 AS settings,@@TRANCOUNT AS txCount')).recordset[0];
+    try{
+      const identity=await dedicated.request().query('SELECT DB_NAME() AS db,SUSER_SNAME() AS login');
+      expect(identity.recordset[0]).toMatchObject({db:'last132_agent',login:'drvo_agent'});
+      for(const value of ['OFF','ON']){
+        await dedicated.request().batch('SET XACT_ABORT '+value+'; SET NOCOUNT '+value+';');
+        const before=await options();expect(before.settings).toBe(value==='ON'?16896:0);
+        expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(true);
+        await queueTicketDurationMigration.apply(ctx);
+        expect(await options()).toEqual(before);
+        expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(true);
+        await dedicated.request().batch('ALTER TABLE dbo.QueueTickets ALTER COLUMN DurationMinutes nvarchar(10) NULL');
+        try{
+          expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(false);
+          await expect(queueTicketDurationMigration.apply(ctx)).rejects.toThrow('Queue duration schema incompatible');
+          expect(await options()).toEqual(before);
+          expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(false);
+          const proof=await dedicated.request().query("SELECT t.name AS typeName FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.QueueTickets',N'U') AND c.name=N'DurationMinutes'");
+          expect(proof.recordset[0].typeName).toBe('nvarchar');
+        }finally{await dedicated.request().batch('ALTER TABLE dbo.QueueTickets ALTER COLUMN DurationMinutes int NULL');}
+      }
+    }finally{await dedicated.close();}
+  },15000);
+  it('registered 069 nullable queue duration schema preserves historical unknowns and strict read uses only proven new duration',async()=>{
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      const startMs=input.approvedOffer.startMs-60*60000;
+      await tx.request().query('ALTER TABLE dbo.QueueTickets DROP COLUMN DurationMinutes');
+      await tx.request().input('day',mssql.Date,input.approvedOffer.workDate).input('est',mssql.DateTime2,new Date(startMs))
+        .query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime) VALUES(699,N'FIX-OLD',1,N'waiting',9,@est,@day,SYSUTCDATETIME())");
+      const ctx={pool:tx as unknown as mssql.ConnectionPool,database:'last132_agent',appCommitSha:null};
+      expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(false);
+      await tx.request().batch('SET XACT_ABORT ON; SET NOCOUNT ON;');
+      const opts=await tx.request().query('SELECT @@OPTIONS & 16896 AS settings,@@TRANCOUNT AS txCount');
+      expect(opts.recordset[0]).toMatchObject({settings:16896,txCount:1});
+      await queueTicketDurationMigration.apply(ctx);await queueTicketDurationMigration.apply(ctx);
+      expect((await tx.request().query('SELECT @@OPTIONS & 16896 AS settings,@@TRANCOUNT AS txCount')).recordset).toEqual(opts.recordset);
+      await tx.request().batch('SET XACT_ABORT OFF; SET NOCOUNT OFF;');
+      expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(true);
+      const schema=await tx.request().query("SELECT c.is_nullable,c.default_object_id,t.name AS typeName FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.QueueTickets',N'U') AND c.name=N'DurationMinutes'");
+      expect(schema.recordset).toEqual([{is_nullable:true,default_object_id:0,typeName:'int'}]);
+      expect((await tx.request().query('SELECT DurationMinutes FROM dbo.QueueTickets WHERE QueueTicketID=699')).recordset[0].DurationMinutes).toBeNull();
+      const strict=()=>buildQueueIntervalsForEmps(tx as unknown as mssql.ConnectionPool,[9],input.approvedOffer.workDate,new Date(),999,{failHard:true,installedSchemaOnly:true});
+      await expect(strict()).rejects.toThrow('QUEUE_DURATION_UNPROVEN');
+      await tx.request().query('UPDATE dbo.QueueTickets SET DurationMinutes=0 WHERE QueueTicketID=699');
+      await expect(strict()).rejects.toThrow('QUEUE_DURATION_UNPROVEN');
+      // Synthetic fixture closes old ticket; historical production rows are never rewritten.
+      await tx.request().query("UPDATE dbo.QueueTickets SET DurationMinutes=NULL,Status=N'completed' WHERE QueueTicketID=699");
+      const plan=await tx.request().query('SELECT SUM(DurationMinutes) AS duration FROM dbo.TblPro WHERE ProID=77');
+      const computed=plan.recordset[0].duration;expect(computed).toBe(30);
+      await queueSnapshot(tx,input,computed,startMs);
+      const rows=await tx.request().query('SELECT QueueTicketID,DurationMinutes FROM dbo.QueueTickets WHERE QueueTicketID IN(699,700) ORDER BY QueueTicketID');
+      expect(rows.recordset).toEqual([{QueueTicketID:699,DurationMinutes:null},{QueueTicketID:700,DurationMinutes:computed}]);
+      const intervals=(await strict()).get(9)??[];
+      expect(intervals).toHaveLength(1);expect(intervals[0].end.getTime()-intervals[0].start.getTime()).toBe(computed*60000);
+    });
+  });
+  it('legacy lifecycle timing backfill never populates unknown historical duration or invents an end time',async()=>{
+    await inTransaction(async tx=>{
+      await tx.request().query(`
+        ALTER TABLE dbo.QueueTickets ADD ExpectedStartAt DATETIME2 NULL,ExpectedEndAt DATETIME2 NULL,
+          LastStatusChangedAt DATETIME2 NULL,ServiceEndedAt DATETIME2 NULL,ArrivedAt DATETIME2 NULL,CalledAt DATETIME2 NULL;
+        INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes)
+          VALUES(701,N'FIX-UNKNOWN',1,N'completed',9,'2026-12-28T10:00:00','2026-12-28','2026-12-28T09:30:00',NULL),
+                (702,N'FIX-KNOWN',2,N'completed',9,'2026-12-28T11:00:00','2026-12-28','2026-12-28T10:30:00',40);
+      `);
+      await tx.request().query(queueLifecycleKnownTimingSql);
+      const r=await tx.request().query("SELECT QueueTicketID,DurationMinutes,ExpectedStartAt,ExpectedEndAt,LastStatusChangedAt FROM dbo.QueueTickets WHERE QueueTicketID IN(701,702) ORDER BY QueueTicketID");
+      expect(r.recordset[0]).toMatchObject({QueueTicketID:701,DurationMinutes:null,ExpectedEndAt:null});
+      expect(r.recordset[0].ExpectedStartAt.toISOString()).toBe('2026-12-28T10:00:00.000Z');expect(r.recordset[0].LastStatusChangedAt.toISOString()).toBe('2026-12-28T09:30:00.000Z');
+      expect(r.recordset[1]).toMatchObject({QueueTicketID:702,DurationMinutes:40});
+      expect(r.recordset[1].ExpectedEndAt.toISOString()).toBe('2026-12-28T11:40:00.000Z');
+    });
+  });
+  it('registered 069 queue duration refuses incompatible existing column without changing it',async()=>{
+    await inTransaction(async tx=>{
+      await tx.request().query('ALTER TABLE dbo.QueueTickets ALTER COLUMN DurationMinutes nvarchar(10) NULL');
+      const ctx={pool:tx as unknown as mssql.ConnectionPool,database:'last132_agent',appCommitSha:null};
+      expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(false);
+      await tx.request().batch('SET XACT_ABORT OFF; SET NOCOUNT OFF;');
+      const opts=await tx.request().query('SELECT @@OPTIONS & 16896 AS settings,@@TRANCOUNT AS txCount');
+      expect(opts.recordset[0]).toMatchObject({settings:0,txCount:1});
+      await expect(queueTicketDurationMigration.apply(ctx)).rejects.toThrow('Queue duration schema incompatible');
+      expect((await tx.request().query('SELECT @@OPTIONS & 16896 AS settings,@@TRANCOUNT AS txCount')).recordset).toEqual(opts.recordset);
+      expect((await queueTicketDurationMigration.verify(ctx)).ok).toBe(false);
+      const proof=await tx.request().query("SELECT t.name AS typeName FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.QueueTickets',N'U') AND c.name=N'DurationMinutes'");
+      expect(proof.recordset[0].typeName).toBe('nvarchar');
+    });
+  });
   it('strict actual move accepts proved absent legacy objects and valid authoritative ticket head duration without creating tables',async()=>{
     process.env.BOOKING_V2_SLOT_CLAIMS_MODE='enforce';
     await inTransaction(async tx=>{

@@ -9,6 +9,7 @@ vi.mock('@/lib/services/employeeLedgerService',()=>({getEmployeeBranchBalance:vi
 vi.mock('@/lib/db',()=>{
  class Req {input(){return this;} async query(text:string){
  ctx.queries.push(text);
+ if(text.includes('AS linkedSettlementId'))return {recordset:[{linkedSettlementId:55}]};
  if(text.includes('SELECT EmpID FROM dbo.TblEmp'))return {recordset:[{EmpID:10}]};
  if(text.includes('s.IdempotencyKey = @key'))return {recordset:ctx.replay?[ctx.replay]:[]};
  if(text.includes('SELECT PaymentID FROM dbo.TblPaymentMethods'))return {recordset:[{PaymentID:5}]};

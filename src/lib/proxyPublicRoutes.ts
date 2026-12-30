@@ -66,7 +66,7 @@ export const CRON_BEARER_PREFIX_ROUTES = [
  * service token and refuses anything else, so the edge gate here is only a shape check.
  */
 /** Fixed member readiness uses the existing BFF Bearer at the node handler, no session bypass for sibling paths. */
-export const SERVICE_TOKEN_EXACT_ROUTES = ['/api/internal/member-booking/readiness'] as const;
+export const SERVICE_TOKEN_EXACT_ROUTES = ['/api/internal/member-booking/readiness','/api/internal/member-booking/reschedule-readiness','/api/internal/member-booking/reschedule-schema-facts'] as const;
 export const SERVICE_TOKEN_PREFIX_ROUTES = [
   '/api/agent/service/',
 ] as const;

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
+import { periodTreasuryDateKeys, periodTreasuryLivePolicySql, TREASURY_PERIOD_LIVE_FROM } from '@/lib/treasury/periodTreasuryLivePolicySql';
 import { buildTreasuryIncomeBreakdown } from '@/lib/treasury/incomeBreakdown';
-import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
-import { isTenantContextError } from '@/platform/tenant/tenantContext';
+import { resolveLegacyBranchTenantId, tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
+import { isTenantContextError, TenantContextError } from '@/platform/tenant/tenantContext';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 
 /**
@@ -17,6 +18,12 @@ import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch'
  *
  * Response shape: TreasuryPeriodSummaryResponse (see types/treasury.ts)
  */
+function isPeriodDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '1900-01-01') return false;
+  const parsed = new Date(date + 'T00:00:00Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
 export async function GET(request: NextRequest) {
   try {
     // PHASE1D: never trust browser branchId — always filter by the session's active branch
@@ -31,9 +38,9 @@ export async function GET(request: NextRequest) {
     const userIdRaw = sp.get('userId');
     const userId   = userIdRaw && userIdRaw !== 'all' ? parseInt(userIdRaw) : null;
 
-    if (!dateFrom || !dateTo) {
+    if (!dateFrom || !dateTo || sp.getAll('dateFrom').length !== 1 || sp.getAll('dateTo').length !== 1 || sp.getAll('userId').length > 1 || !isPeriodDate(dateFrom) || !isPeriodDate(dateTo) || dateFrom > dateTo) {
       return NextResponse.json(
-        { error: 'dateFrom و dateTo مطلوبان' },
+        { error: 'الفترة المطلوبة غير صالحة' },
         { status: 400 }
       );
     }
@@ -43,6 +50,11 @@ export async function GET(request: NextRequest) {
     }
 
     const tenantId = await tenantIdForBranchContext(branch, db);
+    // Legacy cash rows carry BranchID, not TenantID. Prove this active branch
+    // has exactly one active tenant owner before returning any monetary rows.
+    if (await resolveLegacyBranchTenantId(branch.branchId, db) !== tenantId) {
+      throw new TenantContextError('TENANT_CONTEXT_UNRESOLVED', 'Treasury branch tenant ownership mismatch');
+    }
 
     // ── 1. Load all payment methods ────────────────────────────────────────
     const pmResult = await db.request().query(`
@@ -62,12 +74,14 @@ export async function GET(request: NextRequest) {
       'cm.invDate >= @dateFrom',
       'cm.invDate <= @dateTo',
       '(sm.ID IS NULL OR sm.BranchID = @branchId)',
+      periodTreasuryLivePolicySql(),
     ];
     const req2 = db.request()
       .input('branchId', sql.Int, branch.branchId)
       .input('tenantId', sql.UniqueIdentifier, tenantId)
       .input('dateFrom', sql.Date, dateFrom)
-      .input('dateTo',   sql.Date, dateTo);
+      .input('dateTo',   sql.Date, dateTo)
+      .input('livePeriodFrom', sql.Date, TREASURY_PERIOD_LIVE_FROM);
 
     if (userId !== null) {
       whereConditions.push('sm.UserID = @userId');
@@ -240,11 +254,13 @@ export async function GET(request: NextRequest) {
         'cm.invDate >= @mtdFrom',
         'cm.invDate <= @mtdTo',
         '(sm.ID IS NULL OR sm.BranchID = @mtdBranchId)',
+        periodTreasuryLivePolicySql(),
       ];
       const mtdReq = db.request()
         .input('mtdBranchId', sql.Int, branch.branchId)
         .input('mtdFrom', sql.Date, monthStart)
-        .input('mtdTo',   sql.Date, monthEnd);
+        .input('mtdTo',   sql.Date, monthEnd)
+        .input('livePeriodFrom', sql.Date, TREASURY_PERIOD_LIVE_FROM);
 
       if (userId !== null) {
         mtdWhereConditions.push('sm.UserID = @mtdUserId');
@@ -297,10 +313,7 @@ export async function GET(request: NextRequest) {
       }
 
       // Walk every calendar day from monthStart → monthEnd accumulating running totals
-      const cursor = new Date(monthStart + 'T00:00:00');
-      const endDate = new Date(monthEnd + 'T00:00:00');
-      while (cursor <= endDate) {
-        const dk = cursor.toISOString().split('T')[0];
+      for (const dk of periodTreasuryDateKeys(monthStart, monthEnd)) {
         if (mtdByDate[dk]) {
           runIncome  += mtdByDate[dk].income;
           runExpense += mtdByDate[dk].expense;
@@ -325,7 +338,6 @@ export async function GET(request: NextRequest) {
             paymentTotals: pmSnapshot,
           };
         }
-        cursor.setDate(cursor.getDate() + 1);
       }
     }
 
