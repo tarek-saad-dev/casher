@@ -129,6 +129,15 @@ export async function assignQueueCustomerThroughPort(
 export async function createOperationsQueueTicket(
   input: CreateOperationsQueueInput,
 ): Promise<CreateQueueResponse> {
+  const {cutScopedClaimsModeConfigured,cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(cutScopedClaimsRequested(input.queuePortHooks?.tenantId)){
+    if(!input.queuePortHooks||input.joinTransaction||!['walk_in','operations_barber_header'].includes(input.source))throw new CreateOperationsQueueError(409,'SCOPED_EXACT_QUEUE_UNPROVEN');
+    try{
+      const {createScopedExactQueueTicket}=await import('@/lib/booking/claims/scopedExactQueueCreate');
+      return await createScopedExactQueueTicket({branchId:input.branchId,empId:input.empId,services:input.serviceIds.map(proId=>({proId,qty:1})),customer:input.customer,...(input.useClientPlannedTimes||input.trustExpectedStart?{expectedStartAt:input.expectedStartTime,expectedEndAt:input.expectedEndTime}:{advisoryExpectedStartAt:input.expectedStartTime}),style:'operations',source:input.source==='operations_barber_header'?'operations_barber_header':'walk_in',hooks:input.queuePortHooks});
+    }catch{throw new CreateOperationsQueueError(409,'تعذر إثبات الخدمة أو توافر الموظف',{reason:'SCOPED_EXACT_QUEUE_UNPROVEN'});}
+  }
+  if(cutScopedClaimsModeConfigured()&&[1,3].includes(input.branchId))throw new CreateOperationsQueueError(409,'SCOPED_EXACT_QUEUE_UNPROVEN');
   const db = await getPool();
   const {
     empId,
@@ -718,6 +727,15 @@ export async function executeQuickQueueOperation(
     };
   }
 
+  const {cutScopedClaimsModeConfigured,cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(cutScopedClaimsRequested(options?.queuePortHooks?.tenantId)){
+    if(!options?.queuePortHooks)return {ok:false,error:'تعذر إثبات نطاق الدور',reason:'service_unavailable'};
+    try{
+      const {createScopedExactQueueTicket}=await import('@/lib/booking/claims/scopedExactQueueCreate');
+      return await createScopedExactQueueTicket({branchId,empId:null,services:[{proId:QUICK_QUEUE_SERVICE_ID,qty:1}],customer:{name:QUICK_QUEUE_WALK_IN_NAME},style:'operations',source:'walk_in',hooks:options.queuePortHooks});
+    }catch{return {ok:false,error:'الخدمة أو الموعد غير متاح لهذا الفرع',reason:'service_unavailable'};}
+  }
+  if(cutScopedClaimsModeConfigured()&&[1,3].includes(branchId))return {ok:false,error:'تعذر إثبات نطاق الدور',reason:'service_unavailable'};
   const db = await getPool();
   const service = await resolveQuickQueueService(db);
 

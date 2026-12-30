@@ -14,7 +14,8 @@ export async function POST() {
     if (!isActiveBranchContext(branch)) return branch;
 
     let portOptions: { queuePortHooks?: Awaited<ReturnType<typeof buildQueuePortHooksForActor>>; useExtractedEventDelivery?: boolean } | undefined;
-    if (isQueueSchedulingPortEnabled()) {
+    const {cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if (isQueueSchedulingPortEnabled()||cutScopedClaimsRequested(branch.tenantId)) {
       const actor = await buildStaffActorContext(branch.userId, branch.tenantId);
       portOptions = {
         queuePortHooks: await buildQueuePortHooksForActor(actor),

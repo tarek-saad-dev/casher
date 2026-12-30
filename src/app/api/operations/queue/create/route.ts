@@ -65,7 +65,8 @@ export async function POST(req: NextRequest) {
     };
 
     let response;
-    if (isQueueSchedulingPortEnabled()) {
+    const {cutScopedClaimsRequested}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if (isQueueSchedulingPortEnabled()||cutScopedClaimsRequested(sessionBranch.tenantId)) {
       const actor = await buildStaffActorContext(sessionBranch.userId, sessionBranch.tenantId);
       const queuePortHooks = await buildQueuePortHooksForActor(actor);
       response = await createQueueTicket({

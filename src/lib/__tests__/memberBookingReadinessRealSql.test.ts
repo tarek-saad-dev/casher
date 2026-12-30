@@ -1,11 +1,19 @@
 import {beforeAll,afterAll,describe,it,expect,vi} from 'vitest';
-import {NextRequest} from 'next/server';
+import {NextRequest,NextResponse} from 'next/server';
+const managerAuth=vi.hoisted(()=>({requireAdmin:vi.fn(),requirePageAccess:vi.fn(),requireBranchReportAccess:vi.fn()}));
+vi.mock('@/lib/api-auth',()=>({requireAdmin:managerAuth.requireAdmin,requirePageAccess:managerAuth.requirePageAccess,isAuthResult:(v:unknown)=>typeof v==='object'&&v!==null&&(v as {ok?:boolean}).ok===true}));
+vi.mock('@/lib/branch/context',()=>({requireBranchReportAccess:managerAuth.requireBranchReportAccess,isActiveBranchContext:(v:unknown)=>typeof v==='object'&&v!==null&&typeof (v as {branchId?:number}).branchId==='number'}));
 import mssql from 'mssql';
 const enabled=process.env.CI==='true'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1';
 let pool:mssql.ConnectionPool|null=null;let approved=false,poolCalls=0;
 let target:'local'|'cloud'='local',configDb='last132_agent';
 vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getCurrentDbTarget:()=>target,getDbConnectionInfo:()=>({target,local:{database:configDb}}),getPool:async()=>{poolCalls++;if(!approved||!pool||target!=='local')throw Error('ISOLATED_POOL_REQUIRED');return pool;}}));
 import {GET} from '@/app/api/internal/member-booking/readiness/route';
+import {GET as managerGET} from '@/app/api/admin/reports/booking-claims-reconciliation/route';
+import {businessDateTimeToEpochMs,shiftBusinessDate} from '@/lib/booking/domain/BusinessDate';
+import {getCairoBusinessDate} from '@/lib/businessDate';
+import {classifyProxyAuth} from '@/lib/proxyPublicRoutes';
+import {proxy} from '@/proxy';
 import {GET as factsGET} from '@/app/api/internal/member-booking/reschedule-schema-facts/route';
 import {MEMBER_MOVE_FACT_KEYS} from '@/lib/booking/memberRescheduleInstalledSchema';
 import {GET as rescheduleGET} from '@/app/api/internal/member-booking/reschedule-readiness/route';
@@ -187,5 +195,59 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
    const index=await pool!.request().query("SELECT COUNT(*) AS n FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.TblBookingSlotClaim') AND name=N'UX_RescheduleFixture_Claim'");
    expect(index.recordset[0].n).toBe(0);
    const failedFacts=await(await factsCall()).json();expect(failedFacts.metadataProbeComplete).toBe(true);expect(MEMBER_MOVE_FACT_KEYS.filter(k=>failedFacts[k]===false)).toEqual(['slotClaimUniqueIndexReady']);
+ });
+
+ it('manager route reads actual isolated two-branch aggregate only, denies missing grant, and returns incomplete without repair',async()=>{
+   expect(classifyProxyAuth('/api/admin/reports/booking-claims-reconciliation').kind).toBe('session_required');
+   expect(proxy(new NextRequest('https://fixture.example/api/admin/reports/booking-claims-reconciliation',{headers:{authorization:'Bearer '+key}})).status).toBe(401);
+   const member='713d433e-f36b-1410-8820-009ec495c7e4',actor={ok:true,userId:700,tenantId:tenant,membershipId:member,activeBranchId:1};
+   const call=(query='')=>managerGET(new NextRequest('https://fixture.example/api/admin/reports/booking-claims-reconciliation'+query,{headers:{cookie:'pos_session=fixture-signed-manager-seam'}}));
+   managerAuth.requireAdmin.mockResolvedValueOnce(NextResponse.json({error:'private fixture auth detail'},{status:401}));
+   const before=poolCalls;expect((await call()).status).toBe(401);expect((await call('?tenant=other')).status).toBe(400);expect(poolCalls).toBe(before);
+   managerAuth.requireAdmin.mockResolvedValue(actor);managerAuth.requirePageAccess.mockResolvedValue(actor);managerAuth.requireBranchReportAccess.mockResolvedValue({userId:700,tenantId:tenant,branchId:1,canViewReports:true});
+   managerAuth.requirePageAccess.mockResolvedValueOnce(NextResponse.json({error:'denied'},{status:403}));
+   expect((await call()).status).toBe(403);expect(poolCalls).toBe(before);
+   managerAuth.requireBranchReportAccess.mockResolvedValueOnce({userId:700,tenantId:tenant,branchId:1,canViewReports:false});
+   expect((await call()).status).toBe(403);expect(poolCalls).toBe(before);
+   let result=await call();expect(result.status).toBe(200);expect(await result.json()).toMatchObject({scopeVerified:false,complete:false,structuralReady:false,activeBookings:0});
+   // Fixture-only replay of installed schema and exact two branch reporting grants.
+   await pool!.request().query(`
+     CREATE UNIQUE INDEX UX_RescheduleFixture_Claim ON dbo.TblBookingSlotClaim(EmpID,AbsoluteSlotStartUtc);
+     CREATE TABLE dbo.TenantMembership(MembershipId UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,LegacyUserId INT NOT NULL);
+     CREATE TABLE dbo.TblUserBranchAccess(UserID INT,BranchID INT,IsActive BIT,CanViewReports BIT,ValidFrom DATETIME2,ValidTo DATETIME2 NULL);
+     INSERT dbo.TenantMembership VALUES('713d433e-f36b-1410-8820-009ec495c7e4','413d433e-f36b-1410-8820-009ec495c7e1',700);
+     INSERT dbo.TblUserBranchAccess VALUES(700,1,1,1,'2020-01-01',NULL),(700,3,1,0,'2020-01-01',NULL);
+     ALTER TABLE dbo.QueueTickets ADD BranchID INT,ClientID INT,BookingID INT;
+     ALTER TABLE dbo.TblBookingHold ADD SessionKey NVARCHAR(128);
+     ALTER TABLE dbo.TblBookingAddonTransferRequest ADD BranchID INT,OriginalEmpID INT,TenantId NVARCHAR(100),ProID INT,BookingServiceID INT;
+     ALTER TABLE dbo.TblinvServHead ADD invID INT;
+     INSERT dbo.TblEmp VALUES(9030,'413d433e-f36b-1410-8820-009ec495c7e1',N'Private Fixture Employee',N'Barber',1,N'full_time',0,'09:00','23:00');
+   `);
+   expect((await call()).status).toBe(403);
+   await pool!.request().query("UPDATE dbo.TblUserBranchAccess SET CanViewReports=1 WHERE UserID=700 AND BranchID=3");
+   const day=shiftBusinessDate(getCairoBusinessDate(),2),start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00'})),end=new Date(start.getTime()+1800000);
+   await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).input('day',mssql.Date,day).input('start',mssql.DateTime2,start).input('end',mssql.DateTime2,end).query(`
+    INSERT dbo.Bookings(BookingID,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,Status,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc)
+      SELECT TOP(1) 9031,N'PRIVATE-FIXTURE-CODE',1,ClientID,9030,@day,'15:00','15:30',N'confirmed',@day,0,@start,@end FROM dbo.TblClient WHERE TenantId=@tenant ORDER BY ClientID
+   `);
+   result=await call();expect(result.status).toBe(200);const mismatch=await result.json();
+   expect(result.headers.get('Cache-Control')).toContain('no-store');expect(mismatch).toMatchObject({scopeVerified:true,complete:true,structuralReady:false,activeBookings:1,bookingClaimMismatches:1});
+   for(const secret of [tenant,member,'9030','9031','PRIVATE-FIXTURE-CODE','Private Fixture Employee','last132_agent','drvo_agent'])expect(JSON.stringify(mismatch)).not.toContain(secret);
+   await pool!.request().input('start',mssql.DateTime2,start).query(`INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType,HoldToken,ExpiresAtUtc)
+     SELECT 9031,9030,1,DATEADD(minute,v.n,@start),N'BOOKING',NULL,NULL FROM (VALUES(0),(5),(10),(15),(20),(25))v(n)`);
+   const clean=await(await call()).json();expect(clean).toMatchObject({scopeVerified:true,complete:true,structuralReady:true,activeBookings:1,bookingClaimMismatches:0});
+   const proof=await pool!.request().query("SELECT (SELECT COUNT(*) FROM dbo.Bookings WHERE BookingID=9031) bookings,(SELECT COUNT(*) FROM dbo.TblBookingSlotClaim WHERE BookingID=9031) claims,@@LOCK_TIMEOUT lockTimeout");
+   expect(proof.recordset[0]).toMatchObject({bookings:1,claims:6,lockTimeout:-1});
+   await pool!.request().query("UPDATE dbo.TblBookingSlotClaim SET BranchID=4 WHERE BookingID=9031");
+   const outside=await(await call()).json();expect(outside).toMatchObject({complete:false,structuralReady:false,activeBookings:0,bookingClaimMismatches:0,orphanClaims:0});
+   expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9031 AND BranchID=4")).recordset[0].n).toBe(6);
+   await pool!.request().query("UPDATE dbo.TblBookingSlotClaim SET BranchID=1 WHERE BookingID=9031;INSERT dbo.TblEmp VALUES(9033,'513d433e-f36b-1410-8820-009ec495c7e2',N'Foreign fixture employee',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.Bookings(BookingID,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,Status,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc) SELECT 9032,N'FOREIGN-FIXTURE',1,ClientID,9033,BookingDate,StartTime,EndTime,N'confirmed',PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=9031");
+   const foreignInside=await(await call()).json();expect(foreignInside).toMatchObject({complete:false,structuralReady:false,activeBookings:0,bookingClaimMismatches:0,activeQueues:0,orphanClaims:0});
+   expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.Bookings WHERE BookingID=9032 AND AssignedEmpID=9033")).recordset[0].n).toBe(1);
+   await pool!.request().query("DELETE dbo.Bookings WHERE BookingID=9032;UPDATE dbo.TblBookingSlotClaim SET EmpID=9033 WHERE BookingID=9031");
+   const foreignClaim=await(await call()).json();expect(foreignClaim).toMatchObject({complete:false,structuralReady:false,activeBookings:0,orphanClaims:0});
+   expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9031 AND EmpID=9033")).recordset[0].n).toBe(6);
+   managerAuth.requireAdmin.mockResolvedValueOnce({...actor,tenantId:'513d433e-f36b-1410-8820-009ec495c7e2'});
+   const calls=poolCalls;expect((await call()).status).toBe(403);expect(poolCalls).toBe(calls);
  });
 });

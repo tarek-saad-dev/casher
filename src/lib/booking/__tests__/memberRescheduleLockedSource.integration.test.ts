@@ -1377,9 +1377,11 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
           await tx.request().input('id',mssql.Int,id).input('day',mssql.Date,day).input('st',mssql.VarChar(5),i===0?'15:00':'16:00').input('end',mssql.VarChar(5),i===0?'15:30':'16:30').query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime=@st,EndTime=@end,Source=N'website' WHERE BookingID=@id");
           if(i===0)await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId:id,startAt,endAt});
         }
-        await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId:9052,startAt:new Date(begin.getTime()+7200000),endAt:new Date(begin.getTime()+9000000)});
         const before=await readScopedClaimsReconciliationInTx(tx,tenant);
-        expect(before).toMatchObject({complete:true,ready:false,activeBookings:2,bookingClaimMismatches:1,orphanClaims:6});
+        expect(before).toMatchObject({complete:true,ready:false,activeBookings:2,bookingClaimMismatches:1,orphanClaims:0});
+        await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId:9052,startAt:new Date(begin.getTime()+7200000),endAt:new Date(begin.getTime()+9000000)});
+        const unknown=await readScopedClaimsReconciliationInTx(tx,tenant);
+        expect(unknown).toMatchObject({complete:false,ready:false,activeBookings:0,bookingClaimMismatches:0,orphanClaims:0});
         expect(JSON.stringify(before)).not.toContain('9050');expect(JSON.stringify(before)).not.toContain(tenant);
         expect((await bindBookingSlotClaimTx(tx).listByBookingId(9050)).length).toBe(6);expect((await bindBookingSlotClaimTx(tx).listByBookingId(9051)).length).toBe(0);expect((await bindBookingSlotClaimTx(tx).listByBookingId(9052)).length).toBe(6);
       });
@@ -1757,6 +1759,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     let baseline=0;
     try{
       await readyScopedTest(seed);
+      await seed.request().query("IF COL_LENGTH(N'dbo.TblEmpBranchAssignment',N'ID') IS NULL ALTER TABLE dbo.TblEmpBranchAssignment ADD ID INT IDENTITY(1,1)");
       const now=(await seed.request().query('SELECT SYSUTCDATETIME() n')).recordset[0].n as Date,hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(now));
       const from=hour<4?'23:00':hour>=21?'20:00':'00:00',to=hour<4||hour>=21?'06:00':'23:59';
       await seed.request().input('from',mssql.VarChar(5),from).input('to',mssql.VarChar(5),to).query("UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime=@from,EndTime=@to WHERE EmpID=9 AND BranchID=1;UPDATE dbo.TblEmp SET DefaultCheckInTime=@from,DefaultCheckOutTime=@to WHERE EmpID=9");
@@ -1767,7 +1770,9 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       baseline=Number((await seed.request().query("SELECT ISNULL(MAX(QueueTicketID),0) n FROM dbo.QueueTickets")).recordset[0].n);
       await seed.commit();
     }catch(err){await seed.rollback();throw err;}
-    allowFixturePool=true;
+    allowFixturePool=true;let fixtureError='';
+    const scopedModule=await import('../claims/scopedExactQueueCreate'),realCreate=scopedModule.createScopedExactQueueTicket;
+    const proofSpy=vi.spyOn(scopedModule,'createScopedExactQueueTicket').mockImplementation(async input=>{try{return await realCreate(input)}catch(err){fixtureError=String(err);throw err;}});
     try{
       const {POST}=await import('@/app/api/queue/route'),quick=await import('@/app/api/operations/queue/quick/route');
       const call=(body:Record<string,unknown>)=>POST(new NextRequest('https://fixture.invalid/api/queue',{method:'POST',body:JSON.stringify(body)}));
@@ -1775,22 +1780,22 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       const invalid=await call({...body,clientId:70});expect(invalid.status).toBeGreaterThanOrEqual(400);
       expect((await call({...body,services:[{proId:9077,qty:1}]})).status).toBeGreaterThanOrEqual(400);
       expect((await call({...body,services:[{proId:9078,qty:1}]})).status).toBeGreaterThanOrEqual(400);
-      const first=await call(body);expect(first.status,JSON.stringify(await first.clone().json())).toBe(201);const data=await first.json();expect(data.ticket).toMatchObject({empId:9,clientId:7,durationMinutes:60});
+      const first=await call(body);expect(first.status,JSON.stringify(await first.clone().json())+' '+fixtureError).toBe(201);const data=await first.json();expect(data.ticket).toMatchObject({empId:9,clientId:7,durationMinutes:60});
       const id=Number(data.ticketId),proof=await pool!.request().input('id',mssql.Int,id).query("SELECT ClientID,EmpID,BranchID,DurationMinutes,CreatedByUserID FROM dbo.QueueTickets WHERE QueueTicketID=@id;SELECT ProID,Qty,DurationMinutes,Price FROM dbo.QueueTicketServices WHERE QueueTicketID=@id;SELECT COUNT(*) n FROM dbo.QueueTicketHistory WHERE QueueTicketID=@id");
       let rows=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(rows[0][0]).toMatchObject({ClientID:7,EmpID:9,BranchID:1,DurationMinutes:60,CreatedByUserID:1});expect(rows[1]).toEqual([{ProID:77,Qty:2,DurationMinutes:30,Price:200}]);expect(rows[2][0].n).toBe(1);
       const count=async()=>Number((await pool!.request().input('baseline',mssql.Int,baseline).query("SELECT COUNT(*) n FROM dbo.QueueTickets WHERE QueueTicketID>@baseline")).recordset[0].n);
       const before=await count();await pool!.request().batch("CREATE TRIGGER dbo.FixtureFailQueueLine ON dbo.QueueTicketServices AFTER INSERT AS BEGIN IF EXISTS(SELECT 1 FROM inserted WHERE ProID=77) THROW 51800,'fixture line failure',1; END");
       try{expect((await call({...body,clientId:null,services:[{proId:77,qty:1}]})).status).toBeGreaterThanOrEqual(400);expect(await count()).toBe(before);}finally{await pool!.request().batch("DROP TRIGGER dbo.FixtureFailQueueLine");}
       const nearestBody={...body,clientId:null,empId:null,services:[{proId:77,qty:1}]};
-      const concurrent=await Promise.all([call(nearestBody),call(nearestBody)]);expect(concurrent.some(r=>r.status===201)).toBe(true);
+      const concurrent=await Promise.all([call(nearestBody),call(nearestBody)]);expect(concurrent.some(r=>r.status===201),fixtureError).toBe(true);
       for(const response of concurrent)if(response.status===201)expect((await response.json()).ticket).toMatchObject({empId:9,durationMinutes:30});else expect(response.status).toBeGreaterThanOrEqual(400);
       const intervals=(await pool!.request().input('base',mssql.Int,baseline).query("SELECT EstimatedStartTime,DurationMinutes FROM dbo.QueueTickets WHERE QueueTicketID>@base AND EmpID=9 ORDER BY EstimatedStartTime")).recordset;
       for(let i=1;i<intervals.length;i++)expect(new Date(intervals[i].EstimatedStartTime).getTime()).toBeGreaterThanOrEqual(new Date(intervals[i-1].EstimatedStartTime).getTime()+intervals[i-1].DurationMinutes*60000);
-      const q=await quick.POST();expect(q.status,JSON.stringify(await q.clone().json())).toBe(200);expect(await q.json()).toMatchObject({ok:true,empId:9,serviceDurationMinutes:30});
+      const q=await quick.POST();expect(q.status,JSON.stringify(await q.clone().json())+' '+fixtureError).toBe(200);expect(await q.json()).toMatchObject({ok:true,empId:9,serviceDurationMinutes:30});
       const preForeign=await count();await pool!.request().input('q',mssql.Int,QUICK_QUEUE_SERVICE_ID).input('foreign',mssql.UniqueIdentifier,foreign).query('UPDATE dbo.TblPro SET TenantId=@foreign WHERE ProID=@q');
       try{expect((await quick.POST()).status).toBeGreaterThanOrEqual(400);expect(await count()).toBe(preForeign);}finally{await pool!.request().input('q',mssql.Int,QUICK_QUEUE_SERVICE_ID).input('tenant',mssql.UniqueIdentifier,tenant).query('UPDATE dbo.TblPro SET TenantId=@tenant WHERE ProID=@q');}
     }finally{
-      allowFixturePool=false;for(const spy of [...guards,actorGuard,hookGuard])spy.mockRestore();
+      allowFixturePool=false;for(const spy of [...guards,actorGuard,hookGuard,proofSpy])spy.mockRestore();
       await pool!.request().input('base',mssql.Int,baseline).query("DELETE dbo.QueueTicketHistory WHERE QueueTicketID>@base;DELETE dbo.QueueTicketServices WHERE QueueTicketID>@base;DELETE dbo.QueueTickets WHERE QueueTicketID>@base;DELETE dbo.TblPro WHERE ProID IN(9077,9078);UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
       if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
       if(global===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=global;
