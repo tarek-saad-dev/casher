@@ -30,6 +30,27 @@ import {
 import { resolveAppointmentsBranch } from '@/lib/appointments/appointmentsBranchScope';
 
 export const runtime = 'nodejs';
+/** Read admission before looking up contact/options, then the canonical writer
+ * independently re-proves the same authorized branch/tenant in its transaction. */
+async function scopedActorForBooking(bookingId:number,auth:{tenantId?:string;userId:number},branch:{tenantId?:string;branchId:number;userId:number}){
+  const {cutScopedClaimsModeConfigured,cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(!cutScopedClaimsModeConfigured())return null;
+  if(!Number.isSafeInteger(bookingId)||bookingId<=0)throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
+  const {getPool,sql}=await import('@/lib/db');const db=await getPool();
+  const rows=await db.request().input('id',sql.Int,bookingId).query<{BranchID:number;ClientTenant:string|null;EmpTenant:string|null}>(`
+    SELECT b.BranchID,c.TenantId ClientTenant,e.TenantId EmpTenant FROM dbo.Bookings b
+    LEFT JOIN dbo.TblClient c ON c.ClientID=b.ClientID LEFT JOIN dbo.TblEmp e ON e.EmpID=b.AssignedEmpID WHERE b.BookingID=@id`);
+  const row=rows.recordset[0];
+  if(rows.recordset.length!==1||!row)throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
+  if(!cutLegacyWriterFenced(branch.tenantId,row.BranchID)&&!cutLegacyWriterFenced(row.ClientTenant,row.BranchID)&&!cutLegacyWriterFenced(row.EmpTenant,row.BranchID))return null;
+  if(!branch.tenantId||!auth.tenantId||auth.tenantId.toLowerCase()!==branch.tenantId.toLowerCase()||auth.userId!==branch.userId||
+     ![1,3].includes(row.BranchID)||row.ClientTenant?.toLowerCase()!==branch.tenantId.toLowerCase()||row.EmpTenant?.toLowerCase()!==branch.tenantId.toLowerCase())throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
+  const {userCanManageOpsBranchRecord}=await import('@/lib/branch/opsWriteBranch');
+  if(!await userCanManageOpsBranchRecord({tenantId:branch.tenantId,userId:branch.userId,sessionBranchId:branch.branchId,recordBranchId:row.BranchID}))throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
+  return {tenantId:branch.tenantId,branchId:row.BranchID,userId:branch.userId};
+}
+const scopedDenied=()=>NextResponse.json({ok:false,code:'SCOPED_AFFECTED_ACTOR_UNPROVEN'},{status:403});
+
 
 function canViewPhone(roles: string[] | undefined, isSuperAdmin?: boolean): boolean {
   if (isSuperAdmin) return true;
@@ -97,6 +118,8 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: false, code: 'INVALID_BOOKING' }, { status: 400 });
   }
 
+  try{await scopedActorForBooking(bookingId,auth,branch);}catch{return scopedDenied();}
+
   if (typeof body.followUpStatus === 'string') {
     await updateBookingFollowUpStatus({
       bookingId,
@@ -134,6 +157,7 @@ export async function POST(req: NextRequest) {
     if (!Number.isInteger(bookingId) || bookingId <= 0) {
       return NextResponse.json({ ok: false, code: 'INVALID_BOOKING' }, { status: 400 });
     }
+    try{await scopedActorForBooking(bookingId,auth,branch);}catch{return scopedDenied();}
     const alternatives = await suggestAffectedBookingAlternatives({
       bookingId,
       allowOtherBranch: body.allowOtherBranch === true,
@@ -150,14 +174,16 @@ export async function POST(req: NextRequest) {
     userId: number;
     targetEmpId?: number;
   }) => {
-    if (!isBookingSchedulingPortEnabled()) {
+    const scopedActor=await scopedActorForBooking(input.bookingId,auth,branch);
+    if (!scopedActor&&!isBookingSchedulingPortEnabled()) {
       return rescheduleBookingMove(input);
     }
     if (!portHooks) {
       const actor = await buildStaffActorContext(input.userId, auth.tenantId);
       portHooks = await buildSchedulingPortHooksForActor(actor);
     }
-    return rescheduleOpsBooking({ ...input, schedulingPortHooks: portHooks });
+    if(scopedActor&&portHooks.tenantId.toLowerCase()!==scopedActor.tenantId.toLowerCase())throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
+    return rescheduleOpsBooking({ ...input, schedulingPortHooks: portHooks, ...(scopedActor?{scopedAffectedActor:scopedActor}:{}) });
   };
 
   if (action === 'move') {
@@ -197,6 +223,8 @@ export async function POST(req: NextRequest) {
 
   if (action === 'bulk-move') {
     const items = Array.isArray(body.items) ? body.items : [];
+    const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutLegacyWriterFenced(branch.tenantId,branch.branchId)&&items.length>50)return NextResponse.json({ok:false,code:'SCOPED_BULK_LIMIT'},{status:400});
     const results: Array<{
       bookingId: number;
       ok: boolean;
@@ -252,20 +280,44 @@ export async function POST(req: NextRequest) {
     if (!Number.isInteger(bookingId)) {
       return NextResponse.json({ ok: false, code: 'INVALID_BOOKING' }, { status: 400 });
     }
+    try{await scopedActorForBooking(bookingId,auth,branch);}catch{return scopedDenied();}
     const result = await retryBookingEventWhatsApp({ bookingId, eventType });
     return NextResponse.json(result);
   }
 
   if (action === 'whatsapp-status') {
     const bookingId = Number(body.bookingId);
+    try{await scopedActorForBooking(bookingId,auth,branch);}catch{return scopedDenied();}
     const status = await getLatestBookingNotifyStatus(bookingId);
     return NextResponse.json({ ok: true, status });
   }
 
   if (action === 'cancel-booking') {
     const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
-    if(cutLegacyWriterFenced(branch.tenantId,branch.branchId))return NextResponse.json({ok:false,code:'SCOPED_LEGACY_WRITER_FENCED',error:'استخدم مسار الحجز الأساسي الآمن لهذا الإجراء'}, {status:409});
     const bookingId = Number(body.bookingId);
+    let actor:Awaited<ReturnType<typeof scopedActorForBooking>>;
+    try{actor=await scopedActorForBooking(bookingId,auth,branch);}catch{return scopedDenied();}
+    if(actor){
+      const {getPool,sql}=await import('@/lib/db');const {cancelScopedStaffBookingInTx}=await import('@/lib/booking/claims/scopedStaffBookingCancel');
+      const db=await getPool(),tx=db.transaction();await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      let result:Awaited<ReturnType<typeof cancelScopedStaffBookingInTx>>;
+      try{
+        result=await cancelScopedStaffBookingInTx(tx,{bookingId,...actor,reason:'إلغاء صريح — حجوزات متأثرة'});
+        if(!result.handled){await tx.rollback();return scopedDenied();}
+        await tx.commit();
+      }catch{try{await tx.rollback();}catch{}return NextResponse.json({ok:false,code:'SCOPED_STAFF_CANCEL_UNPROVEN'},{status:409});}
+      if(result.cancelled){
+        try{
+          const {AvailabilityMutationNotifier}=await import('@/lib/booking/AvailabilityMutationNotifier');
+          await AvailabilityMutationNotifier.bookingOccupancyChanged({employeeId:result.empId,businessDate:result.businessDate,branchId:result.branchId,reason:'affected_bookings_cancel'});
+        }catch{/* after commit */}
+        try{const {scheduleCancelWhatsAppAfterCommit}=await import('@/lib/booking/bookingEventWhatsApp');await scheduleCancelWhatsAppAfterCommit(bookingId);}catch{/* after commit */}
+        let followUpResolved=true;try{await resolveAffectedBookingAction({bookingId,actorUserId:actor.userId,status:'cancelled'});}catch{followUpResolved=false;}
+        return NextResponse.json({ok:true,cancelled:true,followUpResolved});
+      }
+      return NextResponse.json({ok:true,cancelled:true,idempotentReplay:true});
+    }
+    if(cutLegacyWriterFenced(branch.tenantId,branch.branchId))return scopedDenied();
     const contact = await loadBookingCustomerContact(bookingId);
     if (!contact) {
       return NextResponse.json({ ok: false, code: 'BOOKING_NOT_FOUND' }, { status: 404 });
