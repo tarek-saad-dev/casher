@@ -1194,10 +1194,10 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     try{
       await readyScopedTest(seed);
       const day=shiftBusinessDate(getCairoBusinessDate(),1);
-      start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'14:30',calendarDayOffset:0}));
+      start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'20:30',calendarDayOffset:0}));
       const begin=new Date(start.getTime()-1800000);
       await putScopedBooking(seed,9040,{...strictInterval,businessDate:day,startAt:begin,endAt:start});
-      await seed.request().input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='14:00',EndTime='14:30',Source=N'website' WHERE BookingID=9040;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9040,77,9,1,200,30)");
+      await seed.request().input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='20:00',EndTime='20:30',Source=N'website' WHERE BookingID=9040;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9040,77,9,1,200,30)");
       await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9040,startAt:begin,endAt:start});
       await seed.request().query("INSERT dbo.TblEmp VALUES(29,'"+tenant+"',N'Fixture',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.TblEmpBranchAssignment VALUES(29,1,1,1,'2020-01-01',NULL);INSERT dbo.TblEmpBranchWorkSchedule(EmpID,BranchID,DayOfWeek,IsWorking,StartTime,EndTime,IsActive,EffectiveFrom) SELECT 29,1,d,1,'09:00','23:00',1,'2020-01-01' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d);INSERT dbo.TblBookingAddonTransferRequest(BookingID,RequestID,TenantId,BranchID,OriginalEmpID,ProID,Status) VALUES(9040,9040,'"+tenant+"',1,9,77,N'pending');");
       await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:29,branchId:1,bookingId:9041,startAt:start,endAt:new Date(start.getTime()+1800000)});
