@@ -6,6 +6,8 @@ import sql from 'mssql';
 import {createIsolatedMessageDraftWriter} from '../cut-club/messageConfirmationDraftWriter';
 import {bindVerifiedPhoneInTransaction,digestToken,getCutClubSession,cutClubSessionMaySpend,signInCutClubWithoutOtp} from '../cut-club/memberOtp';
 import {POST as canonicalStart} from '@/app/api/public/cut-club/auth/message-confirmation/start/route';
+import {POST as ordinaryOtpStart} from '@/app/api/public/cut-club/auth/start/route';
+import {POST as ordinaryOtpVerify} from '@/app/api/public/cut-club/auth/verify/route';
 import {POST as canonicalPoll} from '@/app/api/public/cut-club/auth/message-confirmation/poll/route';
 import {GET as canonicalMode} from '@/app/api/public/cut-club/auth/mode/route';
 import type {MessagePending,PairedProviderScope,ProviderReceipt} from '../cut-club/messageConfirmationDraftPolicy';
@@ -195,15 +197,25 @@ describe.skipIf(!enabled)('OFF-only CUT CLUB verification writer, real disposabl
   const req=(body:unknown,method='POST')=>new NextRequest('https://casher.synthetic.invalid/api/public/cut-club/auth/message-confirmation',
     {method,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},...(method==='POST'?{body:JSON.stringify(body)}:{})});
   const challenges=new Map<string,{tenantId:string;requestId:string;challengeId:string;phone:string;purpose:'LOGIN';scope:PairedProviderScope;createdAtMs:number;expiresAtMs:number;message:string}>();
-  const pendingSeen=new Set<string>();let revokeOnConsume=false;
+  const pendingSeen=new Set<string>();let revokeOnConsume=false;let otpChallenge:string|null=null;
   runtimeFixture.release=true;
   runtimeFixture.config.mockResolvedValue({status:'ACTIVE',drvowaBaseUrl:providerOrigin,drvowaIntegrationId:scope.integrationId,inboundApiKey:apiKey});
   vi.stubEnv('CUT_CLUB_MEMBER_WALLET_ENABLED','true');vi.stubEnv('CUT_CLUB_AUTH_TENANT_ID',tenant);vi.stubEnv('CUT_CLUB_AUTH_TENANT_CODE','CUT_SALON_TEST');
   vi.stubEnv('CUT_CLUB_BFF_SHARED_KEY',key);vi.stubEnv('CUT_CLUB_OTP_DISABLED','false');
   const fakeFetch=vi.fn(async(url:string,init:RequestInit)=>{
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer '+apiKey);
+    const body=JSON.parse(String(init.body));
+    if(url===providerOrigin+'/api/external/v1/otp/send'){
+      expect(body.phone).toBe(phone);expect(body.purpose).toBe('LOGIN');
+      otpChallenge=randomUUID();
+      return Response.json({challengeId:otpChallenge,status:'SENT',expiresAtUtc:new Date(await sqlNow()+240000).toISOString(),resendAfterSec:60,idempotentReplay:false});
+    }
+    if(url===providerOrigin+'/api/external/v1/otp/verify'){
+      expect(body.phone).toBe(phone);expect(body.purpose).toBe('LOGIN');expect(body.challengeId).toBe(otpChallenge);expect(body.code).toBe('123456');
+      return Response.json({verified:true,phoneNormalized:phone,purpose:'LOGIN'});
+    }
     expect(url.startsWith(providerOrigin+'/api/external/v2/otp/message-confirmation/')).toBe(true);
-    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer '+apiKey);expect(init.redirect).toBe('error');
-    const body=JSON.parse(String(init.body));expect(body.tenantId).toBe(tenant);
+    expect(init.redirect).toBe('error');expect(body.tenantId).toBe(tenant);
     if(url.endsWith('/capability'))return Response.json({available:true,tenantId:tenant,scope});
     if(url.endsWith('/start')){
       expect(Object.keys(body).sort()).toEqual(['phone','purpose','requestId','tenantId']);
@@ -233,7 +245,20 @@ describe.skipIf(!enabled)('OFF-only CUT CLUB verification writer, real disposabl
    expect((await getCutClubSession(result.sessionToken))?.accountId.toLowerCase()).toBe(account);
    expect(await cutClubSessionMaySpend(result.sessionToken)).toBe(false);
    expect((await canonicalPoll(req({pendingToken:first.pendingToken}))).status).toBe(410);
-   vi.stubEnv('CUT_CLUB_OTP_DISABLED','true');expect(await cutClubSessionMaySpend(result.sessionToken)).toBe(false);
+   // Same active OTP route when the future strict release is test-enabled;
+   // provider V1 transport is mocked, actual verified proof/session writer is SQL.
+   const otpStart=await ordinaryOtpStart(req({phone,purpose:'LOGIN'}));expect(otpStart.status).toBe(200);
+   const otpPending=await otpStart.json() as {pendingToken:string};
+   const otpVerified=await ordinaryOtpVerify(req({pendingToken:otpPending.pendingToken,code:'123456'}));expect(otpVerified.status).toBe(200);
+   const otpSession=await otpVerified.json() as {sessionToken:string};
+   expect((await getCutClubSession(otpSession.sessionToken))?.accountId.toLowerCase()).toBe(account);
+   expect(await cutClubSessionMaySpend(otpSession.sessionToken)).toBe(true);
+   const proof=await pool.request().input('digest',sql.Char(64),digestToken(otpSession.sessionToken))
+      .query('SELECT AuthProofMethod,OtpVerifiedAtUtc FROM dbo.CutClubCustomerSession WHERE TokenDigest=@digest');
+   expect(proof.recordset[0]?.AuthProofMethod).toBe('OTP');expect(proof.recordset[0]?.OtpVerifiedAtUtc).not.toBeNull();
+   vi.stubEnv('CUT_CLUB_OTP_DISABLED','true');
+   expect(await cutClubSessionMaySpend(result.sessionToken)).toBe(false);
+   expect(await cutClubSessionMaySpend(otpSession.sessionToken)).toBe(true);
    await expect(signInCutClubWithoutOtp(phone,'LOGIN')).rejects.toThrow('OTP_REQUIRED');
    vi.stubEnv('CUT_CLUB_OTP_DISABLED','false');
    const second=await begin();expect(await (await canonicalPoll(req({pendingToken:second.pendingToken}))).json()).toEqual({ok:true,status:'PENDING'});
