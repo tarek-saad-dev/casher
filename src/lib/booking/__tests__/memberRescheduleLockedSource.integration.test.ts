@@ -1544,13 +1544,15 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE SEQUENCE dbo.FixtureNewBookingId AS INT START WITH 11000 INCREMENT BY 1; ALTER TABLE dbo.Bookings ADD DEFAULT NEXT VALUE FOR dbo.FixtureNewBookingId FOR BookingID;
       ALTER TABLE dbo.Bookings ADD CreatedByUserID INT NULL,PlanFingerprint NVARCHAR(128) NULL,IdempotencyRequestID BIGINT NULL;
       UPDATE dbo.TblClient SET Name=N'Ahmed Example',Mobile=N'01099999998' WHERE ClientID=7;`);
+    const bridge=await import('../claims/scopedStaffBookingCreate'),realBridge=bridge.createScopedLegacyStaffBooking;let fixtureError='';
+    const bridgeSpy=vi.spyOn(bridge,'createScopedLegacyStaffBooking').mockImplementation(async value=>{try{return await realBridge(value);}catch(err){fixtureError=String((err as {code?:string})?.code??'')+':'+String((err as Error)?.message??'');throw err;}});
     allowFixturePool=true;let bookingId:number|null=null;
     try{
       const {POST}=await import('@/app/api/bookings/route');
       const day=shiftBusinessDate(getCairoBusinessDate(),8),body={clientId:7,empId:9,bookingDate:day,startTime:'15:00',endTime:'15:30',status:'confirmed',source:'phone',services:[{proId:77,qty:1,empId:9}]};
       const request=(b:Record<string,unknown>)=>new NextRequest('https://fixture.invalid/api/bookings',{method:'POST',headers:{'idempotency-key':'fixture-staff-canonical-insert-01'},body:JSON.stringify(b)});
       const clientBefore=await pool!.request().query('SELECT Name,Mobile,TenantId FROM dbo.TblClient WHERE ClientID=7;SELECT COUNT(*) n FROM dbo.TblClient');
-      const first=await POST(request(body)),firstData=await first.json();expect(first.status,JSON.stringify(firstData)).toBe(201);expect(firstData).toMatchObject({idempotentReplay:false});bookingId=Number(firstData.bookingId);expect(bookingId).toBeGreaterThanOrEqual(11000);
+      const first=await POST(request(body)),firstData=await first.json();expect(first.status,JSON.stringify(firstData)+' '+fixtureError).toBe(201);expect(firstData).toMatchObject({idempotentReplay:false});bookingId=Number(firstData.bookingId);expect(bookingId).toBeGreaterThanOrEqual(11000);
       const replay=await POST(request(body));expect(replay.status).toBe(201);expect(await replay.json()).toMatchObject({bookingId,idempotentReplay:true});
       expect((await POST(request({...body,startTime:'16:00',endTime:'16:30'}))).status).toBe(409);
       expect((await POST(request({...body,clientId:99999999}))).status).toBe(409);
@@ -1560,7 +1562,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       expect(sets[1][0].n).toBe(6);expect(sets[2][0]).toMatchObject({ProID:77,EmpID:9,Qty:1,Price:200,DurationMinutes:30});expect(sets[3][0].n).toBe(1);
       expect(sets[4]).toEqual(before[0]);expect(sets[5]).toEqual(before[1]);
     }finally{
-      allowFixturePool=false;for(const spy of [branchGuard,internalGuard,actorGuard,hookGuard])spy.mockRestore();
+      allowFixturePool=false;for(const spy of [branchGuard,internalGuard,actorGuard,hookGuard,bridgeSpy])spy.mockRestore();
       await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID>=11000;DELETE dbo.BookingServices WHERE BookingID>=11000;DELETE dbo.Bookings WHERE BookingID>=11000;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
       if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
       if(global===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=global;
