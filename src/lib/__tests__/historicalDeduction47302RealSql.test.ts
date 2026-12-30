@@ -33,6 +33,7 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       const marker=await pool.request().query("SELECT CASE WHEN DB_NAME()=N'CasherHistoricalCorrectionSmoke' AND EXISTS(SELECT 1 FROM dbo.CasherRouteFixtureMarker WHERE ID=917) THEN 1 ELSE 0 END AS ok");
       if(marker.recordset[0]?.ok!==1)throw Error('fixture marker missing');
       ctx.pool=pool;
+      await pool.request().batch('ALTER DATABASE CasherHistoricalCorrectionSmoke SET COMPATIBILITY_LEVEL = 120');
       const sourceHistory=JSON.stringify([{editedAt:'2026-12-20T20:25:00Z',editedBy:'PRIVATE_FIXTURE_NAME',userId:1,
         changes:{grandTotal:{old:20,new:15},expINID:{old:4,new:4},paymentMethodId:{old:1,new:1},notes:{old:'PRIVATE_FIXTURE_NOTES',new:'PRIVATE_FIXTURE_NOTES'}}}]);
       await pool.request().batch(`
@@ -129,6 +130,9 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       expect((await GET(get())).status).toBe(409);
       expect((await POST(request(approval))).status).toBe(409);
       await pool.request().query('UPDATE dbo.TblCashMove SET GrandTolal=15 WHERE ID=47303');
+      await pool.request().input('h',genuineSql.NVarChar(genuineSql.MAX),'[broken').query('UPDATE dbo.TblCashMove SET EditHistory=@h WHERE ID=47302');
+      expect((await GET(get())).status).toBe(409);
+      expect((await POST(request(approval))).status).toBe(409);
       await pool.request().input('h',genuineSql.NVarChar(genuineSql.MAX),sourceHistory.replace('"old":20','"old":19')).query('UPDATE dbo.TblCashMove SET EditHistory=@h WHERE ID=47302');
       expect((await GET(get())).status).toBe(409);
       await pool.request().input('h',genuineSql.NVarChar(genuineSql.MAX),sourceHistory).query('UPDATE dbo.TblCashMove SET EditHistory=@h WHERE ID=47302');
