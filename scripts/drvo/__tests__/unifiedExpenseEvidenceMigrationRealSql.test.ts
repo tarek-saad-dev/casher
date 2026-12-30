@@ -27,7 +27,7 @@ describe.skipIf(!enabled)('070 exact registered immutable additive migration / i
     FROM sys.columns c WHERE c.object_id IN(OBJECT_ID(N'dbo.TblEmpLedgerEntry'),OBJECT_ID(N'dbo.TblCashMove')) ORDER BY TableName,c.column_id;
   `)).recordsets;
   async function counts(executor:mssql.ConnectionPool|mssql.Transaction){
-    const r=await new mssql.Request(executor).query(tables.map(n=>'SELECT COUNT_BIG(*) AS [RowCount] FROM dbo.['+n+'];').join('\n'));
+    const r=await (executor instanceof mssql.Transaction ? new mssql.Request(executor) : executor.request()).query(tables.map(n=>'SELECT COUNT_BIG(*) AS [RowCount] FROM dbo.['+n+'];').join('\n'));
     return (r.recordsets as unknown as Array<Array<{RowCount:unknown}>>).map(rows=>Number(rows[0].RowCount));
   }
   it('pins exact catalog, rejects collisions, rolls back a late structural failure, applies then records/replays exact migration',async()=>{

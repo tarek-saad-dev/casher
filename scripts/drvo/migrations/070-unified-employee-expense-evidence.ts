@@ -17,7 +17,7 @@ const CHECKSUM=checksumFile(SCHEMA);
 const quoted=UNIFIED_EXPENSE_EVIDENCE_TABLES.map(n=>"N'"+n+"'").join(',');
 const tableScope="s.name=N'dbo' AND t.name IN("+quoted+")";
 type Exec=ConnectionPool|Transaction;
-const request=(executor:Exec)=>new Request(executor);
+const request=(executor:Exec)=>(executor instanceof Transaction ? new Request(executor) : executor.request());
 function canonical(value:unknown):unknown{
  if(typeof value==='string')return value.replace(/\r\n/g,'\n').split('\n').map(line=>line.trimEnd()).join('\n').trim();
  if(Array.isArray(value))return value.map(canonical);
