@@ -1,4 +1,5 @@
 import { rejectUnexpectedTreasuryBranch } from '@/lib/treasury/expectedBranchResponse';
+import { buildReconciliationHistorySql, readReconciliationHistoryColumns, validateReconciliationHistoryFilter } from '@/lib/treasury/reconciliationHistorySql';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool } from '@/lib/db';
 import sql from 'mssql';
@@ -161,68 +162,26 @@ export async function GET(request: NextRequest) {
     const branch = await requireActiveBranchContext();
     if (!isActiveBranchContext(branch)) return branch;
 
-    db = await getPool();
-    
     const searchParams = request.nextUrl.searchParams;
-    const newDayDate = searchParams.get('newDay') || null;
-    const shiftMoveId = searchParams.get('shiftMoveId') ? parseInt(searchParams.get('shiftMoveId')!) : null;
-    
-    let dayId: number | null = null;
-    if (newDayDate) {
-      const dayLookup = await db.request()
-        .input('newDay', sql.Date, newDayDate)
-        .input('branchId', sql.Int, branch.branchId)
-        .query(`SELECT TOP 1 ID FROM [dbo].[TblNewDay] WHERE NewDay = @newDay AND BranchID = @branchId`);
-      dayId = dayLookup.recordset[0]?.ID ?? null;
+    const branchMismatch = rejectUnexpectedTreasuryBranch(searchParams, branch.branchId);
+    if (branchMismatch) return branchMismatch;
+    const filter = validateReconciliationHistoryFilter(searchParams);
+    if (!filter) {
+      return NextResponse.json({ error: 'تاريخ أو وردية غير صالحين' }, { status: 400 });
     }
-    
-    let whereConditions: string[] = ['r.IsActive = 1', 'r.BranchID = @branchId'];
-    const params: any = {};
-    
-    if (dayId !== null) {
-      whereConditions.push('r.NewDay = @dayId');
-      params.dayId = dayId;
-    }
-    
-    if (shiftMoveId !== null) {
-      whereConditions.push('r.ShiftMoveID = @shiftMoveId');
-      params.shiftMoveId = shiftMoveId;
-    }
-    
-    const whereClause = whereConditions.join(' AND ');
-    
-    const query = `
-      SELECT 
-        r.ID,
-        r.NewDay,
-        nd.NewDay AS DayDate,
-        r.ShiftMoveID,
-        s.ShiftName,
-        r.PaymentMethodID,
-        pm.PaymentMethod,
-        r.SystemAmount,
-        r.CountedAmount,
-        r.VarianceAmount,
-        r.Notes,
-        r.ClosedByUserID,
-        u.UserName AS ClosedByUserName,
-        r.ClosedAt
-      FROM [dbo].[TblTreasuryCloseRecon] r
-      INNER JOIN [dbo].[TblNewDay] nd ON r.NewDay = nd.ID
-      INNER JOIN [dbo].[TblPaymentMethods] pm ON r.PaymentMethodID = pm.PaymentID
-      INNER JOIN [dbo].[TblUser] u ON r.ClosedByUserID = u.UserID
-      LEFT JOIN [dbo].[TblShiftMove] sm ON r.ShiftMoveID = sm.ID
-      LEFT JOIN [dbo].[TblShift] s ON sm.ShiftID = s.ShiftID
-      WHERE ${whereClause}
-      ORDER BY r.ClosedAt DESC
-    `;
-    
-    const queryRequest = db.request();
-    queryRequest.input('branchId', sql.Int, branch.branchId);
-    Object.keys(params).forEach(key => {
-      queryRequest.input(key, sql.Int, params[key]);
-    });
-    
+
+    db = await getPool();
+    // Metadata from the same SQL identity; an optional field is only read when the
+    // actual table exposes it. No runtime schema migration or guessed column names.
+    const metadata = await db.request().query<{ name: string }>(
+      "SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.TblTreasuryCloseRecon', N'U')"
+    );
+    const columns = readReconciliationHistoryColumns(metadata.recordset);
+    const query = buildReconciliationHistorySql(columns, filter);
+    const queryRequest = db.request().input('branchId', sql.Int, branch.branchId);
+    if (filter.newDay !== null) queryRequest.input('newDay', sql.Date, filter.newDay);
+    if (filter.shiftMoveId !== null) queryRequest.input('shiftMoveId', sql.Int, filter.shiftMoveId);
+
     const result = await queryRequest.query(query);
     
     const reconciliations: ReconciliationRecord[] = result.recordset.map((row: any) => {
@@ -248,7 +207,7 @@ export async function GET(request: NextRequest) {
         notes: row.Notes,
         closedByUserId: row.ClosedByUserID,
         closedByUserName: row.ClosedByUserName,
-        closedAt: row.ClosedAt
+        closedAt: row.ClosedAt ?? null
       };
     });
     
