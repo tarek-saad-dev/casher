@@ -1377,9 +1377,11 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
           await tx.request().input('id',mssql.Int,id).input('day',mssql.Date,day).input('st',mssql.VarChar(5),i===0?'15:00':'16:00').input('end',mssql.VarChar(5),i===0?'15:30':'16:30').query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime=@st,EndTime=@end,Source=N'website' WHERE BookingID=@id");
           if(i===0)await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId:id,startAt,endAt});
         }
-        await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId:9052,startAt:new Date(begin.getTime()+7200000),endAt:new Date(begin.getTime()+9000000)});
         const before=await readScopedClaimsReconciliationInTx(tx,tenant);
-        expect(before).toMatchObject({complete:true,ready:false,activeBookings:2,bookingClaimMismatches:1,orphanClaims:6});
+        expect(before).toMatchObject({complete:true,ready:false,activeBookings:2,bookingClaimMismatches:1,orphanClaims:0});
+        await txClaimBookingInterval(bindBookingSlotClaimTx(tx),{empId:9,branchId:1,bookingId:9052,startAt:new Date(begin.getTime()+7200000),endAt:new Date(begin.getTime()+9000000)});
+        const unknown=await readScopedClaimsReconciliationInTx(tx,tenant);
+        expect(unknown).toMatchObject({complete:false,ready:false,activeBookings:0,bookingClaimMismatches:0,orphanClaims:0});
         expect(JSON.stringify(before)).not.toContain('9050');expect(JSON.stringify(before)).not.toContain(tenant);
         expect((await bindBookingSlotClaimTx(tx).listByBookingId(9050)).length).toBe(6);expect((await bindBookingSlotClaimTx(tx).listByBookingId(9051)).length).toBe(0);expect((await bindBookingSlotClaimTx(tx).listByBookingId(9052)).length).toBe(6);
       });
