@@ -12,7 +12,7 @@ const ms=(v:unknown)=>v instanceof Date?v.getTime():NaN;
 const positive=(n:unknown)=>Number.isSafeInteger(n)&&Number(n)>0;
 type Counters={activeBookings:number;bookingClaimMismatches:number;activeHolds:number;holdClaimMismatches:number;expiredActiveHolds:number;orphanClaims:number;activeQueues:number;queueTimingMismatches:number;assignedAddons:number;addonTimingMismatches:number;conflictingIntervals:number};
 type Report=Counters&{scopeVerified:boolean;complete:boolean;ready:boolean};
-type Claim={EmpID:number;BranchID:number;AbsoluteSlotStartUtc:Date;ClaimType:string;HoldToken:string|null;BookingID:number|null;OwnerKey:string|null;ExpiresAtUtc:Date|null};
+type Claim={EmpID:number;BranchID:number;AbsoluteSlotStartUtc:Date;ClaimType:string;HoldToken:string|null;BookingID:number|null;OwnerKey:string|null;ExpiresAtUtc:Date|null;EmpTenant:string;EmpActive:boolean;BBranch:number|null;BEmp:number|null;BClientTenant:string|null;HBranch:number|null;HEmp:number|null;HSession:string|null;HExpires:Date|null};
 type Interval={emp:number;start:number;end:number;kind:'booking'|'hold'|'queue'|'addon';bookingId:number|null};
 const fresh=():Counters=>({activeBookings:0,bookingClaimMismatches:0,activeHolds:0,holdClaimMismatches:0,expiredActiveHolds:0,orphanClaims:0,activeQueues:0,queueTimingMismatches:0,assignedAddons:0,addonTimingMismatches:0,conflictingIntervals:0});
 const validBinding=(row:{BranchID:number;EmpID:number;EmpTenant:string;EmpActive:boolean},tenant:string)=>[1,3].includes(row.BranchID)&&positive(row.EmpID)&&eq(row.EmpTenant,tenant)&&row.EmpActive===true;
@@ -32,7 +32,7 @@ function exactSlots(rows:Claim[],emp:number,branch:number,start:number,end:numbe
  */
 export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId:string,deadline=Date.now()+5000):Promise<Report>{
  const counters=fresh();let scopeVerified=false;
- const incomplete=()=>({...counters,scopeVerified,complete:false,ready:false});
+ const incomplete=()=>({...fresh(),scopeVerified,complete:false,ready:false});
  const tenant=tenantId.toLowerCase();
  if(!uuid.test(tenant)||!eq(process.env.CUT_CLUB_AUTH_TENANT_ID??'',tenant))return incomplete();
  try{
@@ -52,9 +52,10 @@ export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId
   const holds=(await request().query<Hold>(`SELECT TOP(251) h.HoldKey,h.SessionKey,h.BranchID,h.EmpID,e.TenantId EmpTenant,e.isActive EmpActive,h.StartAt,h.EndAt,h.ExpiresAt
    FROM dbo.TblBookingHold h WITH(HOLDLOCK) LEFT JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=h.EmpID
    WHERE h.Status=N'active' AND (h.BranchID IN(1,3) OR e.TenantId=@tenant) ORDER BY h.HoldID`)).recordset;
-  const claims=(await request().query<Claim>(`SELECT TOP(20001) sc.EmpID,sc.BranchID,sc.AbsoluteSlotStartUtc,sc.ClaimType,sc.HoldToken,sc.BookingID,sc.OwnerKey,sc.ExpiresAtUtc
+  const claims=(await request().query<Claim>(`SELECT TOP(20001) sc.EmpID,sc.BranchID,sc.AbsoluteSlotStartUtc,sc.ClaimType,sc.HoldToken,sc.BookingID,sc.OwnerKey,sc.ExpiresAtUtc,e.TenantId EmpTenant,e.isActive EmpActive,
+   b.BranchID BBranch,b.AssignedEmpID BEmp,bc.TenantId BClientTenant,h.BranchID HBranch,h.EmpID HEmp,h.SessionKey HSession,h.ExpiresAt HExpires
    FROM dbo.TblBookingSlotClaim sc WITH(HOLDLOCK) LEFT JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=sc.EmpID
-   LEFT JOIN dbo.Bookings b WITH(HOLDLOCK) ON b.BookingID=sc.BookingID LEFT JOIN dbo.TblBookingHold h WITH(HOLDLOCK) ON h.HoldKey=sc.HoldToken
+   LEFT JOIN dbo.Bookings b WITH(HOLDLOCK) ON b.BookingID=sc.BookingID LEFT JOIN dbo.TblClient bc WITH(HOLDLOCK) ON bc.ClientID=b.ClientID LEFT JOIN dbo.TblBookingHold h WITH(HOLDLOCK) ON h.HoldKey=sc.HoldToken
    WHERE sc.BranchID IN(1,3) OR e.TenantId=@tenant OR b.BranchID IN(1,3) OR h.BranchID IN(1,3) ORDER BY sc.ClaimID`)).recordset;
   type Queue={QueueTicketID:number;BranchID:number;EmpID:number;EmpTenant:string;EmpActive:boolean;ClientTenant:string|null;ClientID:number|null;BookingID:number|null;Status:string;DurationMinutes:number;EstimatedStartTime:Date;ServiceStartedAt:Date|null;
       BBranch:number|null;BEmp:number|null;BClient:number|null;BStatus:string|null;BQueue:number|null;InvoiceCount:number};
@@ -63,17 +64,36 @@ export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId
     (SELECT COUNT(*) FROM dbo.TblinvServHead ih WITH(HOLDLOCK) WHERE ih.invID=b.ConvertedInvID AND ih.invType=b.ConvertedInvType AND ih.BranchID=b.BranchID AND ih.ClientID=b.ClientID) InvoiceCount
     FROM dbo.QueueTickets q WITH(HOLDLOCK) LEFT JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=q.EmpID LEFT JOIN dbo.TblClient c WITH(HOLDLOCK) ON c.ClientID=q.ClientID LEFT JOIN dbo.Bookings b WITH(HOLDLOCK) ON b.BookingID=q.BookingID
     WHERE q.Status IN(N'waiting',N'called',N'arrived',N'in_service') AND (q.BranchID IN(1,3) OR e.TenantId=@tenant OR c.TenantId=@tenant OR b.BranchID IN(1,3)) ORDER BY q.QueueTicketID`)).recordset;
-  type Addon={BookingID:number;BranchID:number;EmpID:number;EmpTenant:string;EmpActive:boolean;TenantId:string;OriginalEmpID:number;BBranch:number|null;BEmp:number|null;BStatus:string|null;StartAtUtc:Date;EndAtUtc:Date;LineBookingId:number|null;LineEmpId:number|null;LineProId:number|null;ProID:number;DurationMinutes:number|null;Qty:number|null};
-  const addons=(await request().query<Addon>(`SELECT TOP(251) a.BookingID,a.BranchID,a.AssignedEmpID EmpID,e.TenantId EmpTenant,e.isActive EmpActive,a.TenantId,a.OriginalEmpID,b.BranchID BBranch,b.AssignedEmpID BEmp,b.Status BStatus,a.StartAtUtc,a.EndAtUtc,
+  type Addon={BookingID:number;BranchID:number;EmpID:number;EmpTenant:string;EmpActive:boolean;TenantId:string;OriginalEmpID:number;BBranch:number|null;BEmp:number|null;BStatus:string|null;BClientTenant:string|null;OriginalEmpTenant:string|null;OriginalEmpActive:boolean;StartAtUtc:Date;EndAtUtc:Date;LineBookingId:number|null;LineEmpId:number|null;LineProId:number|null;ProID:number;DurationMinutes:number|null;Qty:number|null};
+  const addons=(await request().query<Addon>(`SELECT TOP(251) a.BookingID,a.BranchID,a.AssignedEmpID EmpID,e.TenantId EmpTenant,e.isActive EmpActive,a.TenantId,a.OriginalEmpID,b.BranchID BBranch,b.AssignedEmpID BEmp,b.Status BStatus,bc.TenantId BClientTenant,oe.TenantId OriginalEmpTenant,oe.isActive OriginalEmpActive,a.StartAtUtc,a.EndAtUtc,
     bs.BookingID LineBookingId,bs.EmpID LineEmpId,bs.ProID LineProId,a.ProID,bs.DurationMinutes,bs.Qty
     FROM dbo.TblBookingAddonTransferRequest a WITH(HOLDLOCK) LEFT JOIN dbo.Bookings b WITH(HOLDLOCK) ON b.BookingID=a.BookingID
-    LEFT JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=a.AssignedEmpID LEFT JOIN dbo.BookingServices bs WITH(HOLDLOCK) ON bs.BookingServiceID=a.BookingServiceID
+    LEFT JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=a.AssignedEmpID LEFT JOIN dbo.TblEmp oe WITH(HOLDLOCK) ON oe.EmpID=a.OriginalEmpID LEFT JOIN dbo.TblClient bc WITH(HOLDLOCK) ON bc.ClientID=b.ClientID LEFT JOIN dbo.BookingServices bs WITH(HOLDLOCK) ON bs.BookingServiceID=a.BookingServiceID
     WHERE a.Status=N'assigned' AND (a.EndAtUtc>SYSUTCDATETIME() OR a.EndAtUtc IS NULL) AND (b.Status IS NULL OR b.Status NOT IN(N'cancelled',N'no_show'))
        AND (a.BranchID IN(1,3) OR a.TenantId=CONVERT(nvarchar(100),@tenant) OR e.TenantId=@tenant OR b.BranchID IN(1,3)) ORDER BY a.RequestID`)).recordset;
   if([bookings,holds,queues,addons].some(rows=>rows.length>ROW_CAP)||claims.length>CLAIM_CAP)return incomplete();
   // Cross-scope structural neighbours are examined only to fail closed. Do not
   // include any outside-pair row counts in a two-branch manager projection.
   if([bookings,holds,queues,addons,claims].some(rows=>rows.some(row=>![1,3].includes(row.BranchID))))return incomplete();
+  // Binding/tenant ownership is an admission gate, not a counter category.
+  // Do not disclose even aggregate row counts for corrupt foreign/unknown links.
+  const holdPrefix='t:'+tenant+':sc1_';
+  const holdOwner=(token:unknown,session:unknown)=>typeof token==='string'&&token.startsWith(holdPrefix)&&/^[0-9a-f]{32}$/.test(token.slice(holdPrefix.length))&&typeof session==='string'&&/^[0-9a-f]{64}$/.test(session)
+    ?createHash('sha256').update('cut-scoped-hold-v1\0'+tenant+'\0'+session+'\0'+token).digest('hex'):null;
+  if(bookings.some(b=>!validBinding(b,tenant)||!eq(b.ClientTenant,tenant))||
+    holds.some(h=>!validBinding(h,tenant)||!holdOwner(h.HoldKey,h.SessionKey))||
+    queues.some(q=>!validBinding(q,tenant)||(q.ClientID!==null&&!eq(q.ClientTenant,tenant))||(q.BookingID!==null&&(q.ClientID===null||q.BBranch!==q.BranchID||q.BEmp!==q.EmpID||q.BClient!==q.ClientID||q.BQueue!==q.QueueTicketID)))||
+    addons.some(a=>!validBinding(a,tenant)||!eq(a.TenantId,tenant)||!eq(a.BClientTenant,tenant)||!eq(a.OriginalEmpTenant,tenant)||a.OriginalEmpActive!==true||
+      a.BBranch!==a.BranchID||a.BEmp!==a.OriginalEmpID||a.EmpID===a.OriginalEmpID||a.LineBookingId!==a.BookingID||a.LineEmpId!==a.EmpID||a.LineProId!==a.ProID))return incomplete();
+  for(const c of claims){
+    if(!validBinding(c,tenant))return incomplete();
+    if(c.ClaimType==='BOOKING'){
+      if(c.BookingID===null||c.HoldToken!==null||c.BBranch!==c.BranchID||c.BEmp!==c.EmpID||!eq(c.BClientTenant,tenant)||(c.OwnerKey!==null&&(typeof c.OwnerKey!=='string'||!/^[0-9a-f]{64}$/.test(c.OwnerKey))))return incomplete();
+    }else if(c.ClaimType==='HOLD'){
+      const owner=holdOwner(c.HoldToken,c.HSession);
+      if(c.HoldToken===null||c.BookingID!==null||c.HBranch!==c.BranchID||c.HEmp!==c.EmpID||!owner||c.OwnerKey!==owner||!Number.isFinite(ms(c.HExpires))||ms(c.ExpiresAtUtc)!==ms(c.HExpires))return incomplete();
+    }else return incomplete();
+  }
   const bookingIds=new Set(bookings.map(b=>b.BookingID)),activeHoldTokens=new Set(holds.filter(h=>ms(h.ExpiresAt)>now).map(h=>h.HoldKey));
   const byBooking=new Map<number,Claim[]>(),byHold=new Map<string,Claim[]>();
   for(const c of claims){

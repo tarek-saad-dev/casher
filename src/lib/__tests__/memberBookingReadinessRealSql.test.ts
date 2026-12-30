@@ -241,6 +241,12 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
    await pool!.request().query("UPDATE dbo.TblBookingSlotClaim SET BranchID=4 WHERE BookingID=9031");
    const outside=await(await call()).json();expect(outside).toMatchObject({complete:false,structuralReady:false,activeBookings:0,bookingClaimMismatches:0,orphanClaims:0});
    expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9031 AND BranchID=4")).recordset[0].n).toBe(6);
+   await pool!.request().query("UPDATE dbo.TblBookingSlotClaim SET BranchID=1 WHERE BookingID=9031;INSERT dbo.TblEmp VALUES(9033,'513d433e-f36b-1410-8820-009ec495c7e2',N'Foreign fixture employee',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.Bookings(BookingID,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,Status,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc) SELECT 9032,N'FOREIGN-FIXTURE',1,ClientID,9033,BookingDate,StartTime,EndTime,N'confirmed',PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=9031");
+   const foreignInside=await(await call()).json();expect(foreignInside).toMatchObject({complete:false,structuralReady:false,activeBookings:0,bookingClaimMismatches:0,activeQueues:0,orphanClaims:0});
+   expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.Bookings WHERE BookingID=9032 AND AssignedEmpID=9033")).recordset[0].n).toBe(1);
+   await pool!.request().query("DELETE dbo.Bookings WHERE BookingID=9032;UPDATE dbo.TblBookingSlotClaim SET EmpID=9033 WHERE BookingID=9031");
+   const foreignClaim=await(await call()).json();expect(foreignClaim).toMatchObject({complete:false,structuralReady:false,activeBookings:0,orphanClaims:0});
+   expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9031 AND EmpID=9033")).recordset[0].n).toBe(6);
    managerAuth.requireAdmin.mockResolvedValueOnce({...actor,tenantId:'513d433e-f36b-1410-8820-009ec495c7e2'});
    const calls=poolCalls;expect((await call()).status).toBe(403);expect(poolCalls).toBe(calls);
  });
