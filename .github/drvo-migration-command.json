@@ -2,7 +2,7 @@
   "action": "PLAN",
   "requested_by": "tarek-saad-dev",
   "pr_number": 967,
-  "target_sha": "8f888109ebb4bca19df98d11233cb93a381d7773",
+  "target_sha": "e72e804f4ca0ec366f34d2baa6ce1b903f787314",
   "migrations": [
     "historical-deduction-47302-event"
   ],
