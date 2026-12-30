@@ -1551,6 +1551,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       INSERT dbo.SaaSPlan VALUES(N'fixture',N'Synthetic plan',0,1,1,NULL,NULL,14,7);
       INSERT dbo.TenantSubscription(TenantId,PlanCode,Status,Origin,Revision) VALUES(@tenant,N'fixture',N'active',N'fixture',1);
     `);
+    await pool!.request().query('ALTER TABLE dbo.TblEmpTemporaryBranchTransfer ADD TransferID INT IDENTITY(1,1);');
     const bridge=await import('../claims/scopedStaffBookingCreate'),realBridge=bridge.createScopedLegacyStaffBooking;let fixtureError='';
     const bridgeSpy=vi.spyOn(bridge,'createScopedLegacyStaffBooking').mockImplementation(async value=>{try{return await realBridge(value);}catch(err){fixtureError=String((err as {code?:string})?.code??'')+':'+String((err as Error)?.message??'');throw err;}});
     allowFixturePool=true;let bookingId:number|null=null;
