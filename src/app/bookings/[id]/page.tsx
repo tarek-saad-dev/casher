@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useOperationalToast } from '@/components/session/OperationalToast';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchWithTimeout, isTimeoutError } from '@/lib/fetchWithTimeout';
+import {submitScopedBookingDetailArrival} from '@/lib/booking/bookingDetailArrivalClient';
 import {
   ArrowRight, User, Clock, Calendar, Phone, Scissors,
   CheckCircle2, XCircle, Ticket, FileText, RefreshCw,
@@ -17,6 +18,7 @@ type BookingStatus =
 
 interface Booking {
   BookingID: number;
+  scopedCanonicalArrival?:true;
   ClientName: string | null;
   ClientMobile: string | null;
   EmpName: string | null;
@@ -161,6 +163,11 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
     setActLoading(true);
     setActionError(null);
     try {
+      if(booking?.scopedCanonicalArrival===true){
+        const received=await submitScopedBookingDetailArrival(id);
+        if(!received.ok){setActionError(received.error);return;}
+        fetchData();showToast(`تم إضافة التذكرة: ${received.ticketCode}`);return;
+      }
       // First mark arrived
       if (booking?.Status === 'confirmed' || booking?.Status === 'pending') {
         await fetchWithTimeout(`/api/bookings/${id}`, {
@@ -250,18 +257,22 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
                 {st === 'pending' && (
                   <ActionBtn label="تأكيد الحجز" color="var(--info)" icon={<CheckCircle2 size={13}/>} onClick={() => doAction('confirm')} loading={actLoading} />
                 )}
-                {['pending','confirmed'].includes(st) && (
+                {booking.scopedCanonicalArrival!==true&&['pending','confirmed'].includes(st) && (
                   <ActionBtn label="سجل الحضور" color="var(--success)" icon={<User size={13}/>} onClick={() => doAction('arrive')} loading={actLoading} />
                 )}
-                {['pending','confirmed','arrived'].includes(st) && (
+                {booking.scopedCanonicalArrival!==true&&['pending','confirmed','arrived'].includes(st) && (
                   <ActionBtn label="أضف للطابور" color="var(--warning)" icon={<Ticket size={13}/>} onClick={doAddToQueue} loading={actLoading} />
                 )}
-                {st === 'arrived' && (
+                {booking.scopedCanonicalArrival===true&&['pending','confirmed','rescheduled','arrived'].includes(st)&&(
+                  <ActionBtn label="استقبال وإضافة للطابور" color="var(--success)" icon={<Ticket size={13}/>} onClick={doAddToQueue} loading={actLoading} />
+                )}
+                {((booking.scopedCanonicalArrival!==true&&st==='arrived')||(booking.scopedCanonicalArrival===true&&['queued','arrived'].includes(st)&&!!booking.QueueTicketID)) && (
                   <ActionBtn label="بدء الخدمة" color="var(--brand)" icon={<Scissors size={13}/>} onClick={() => doAction('start_service')} loading={actLoading} />
                 )}
-                {st === 'in_service' && (
+                {st === 'in_service'&&(booking.scopedCanonicalArrival!==true||!!booking.QueueTicketID) && (
                   <ActionBtn label="إنهاء الخدمة" color="var(--success)" icon={<CheckCircle2 size={13}/>} onClick={() => doAction('complete')} loading={actLoading} />
                 )}
+                {booking.scopedCanonicalArrival===true&&['arrived','in_service'].includes(st)&&!booking.QueueTicketID&&<p className="text-sm text-muted-foreground">يلزم وجود تذكرة طابور مرتبطة لبدء أو إنهاء الخدمة.</p>}
                 {['in_service','completed'].includes(st) && !booking.ConvertedInvID && (
                   <ActionBtn label="تحويل لفاتورة" color="var(--primary)" icon={<FileText size={13}/>} onClick={() => setShowConvert(true)} loading={false} />
                 )}

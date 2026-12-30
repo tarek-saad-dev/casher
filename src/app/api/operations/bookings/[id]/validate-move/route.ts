@@ -30,6 +30,18 @@ export async function POST(req: NextRequest, context: RouteContext) {
       );
     }
 
+    const {admitScopedOperationsMove}=await import('@/lib/booking/claims/scopedOperationsMoveAdmission');
+    const scoped=await admitScopedOperationsMove({id,bookingId,session,newStartAt,operationalDate,targetEmpId});
+    if(scoped.kind==='denied')return NextResponse.json({ok:false,code:'NOT_FOUND'},{status:404});
+    if(scoped.kind==='invalid')return NextResponse.json({ok:false,code:'INVALID_REQUEST'},{status:409});
+    if(scoped.kind==='scoped'){
+      try{
+        const result=await validateBookingMove({bookingId,newStartAt:scoped.newStartAt,operationalDate:scoped.operationalDate,targetEmpId:scoped.targetEmpId,targetBranchId:scoped.branchId,scopedCanonical:true});
+        if(result.valid)return NextResponse.json({valid:true,targetEmpId:result.targetEmpId,targetEmpName:result.targetEmpName,newStartAt:result.newStartAt,newEndAt:result.newEndAt,durationMinutes:result.durationMinutes});
+        // Advisory failures expose no conflict identities from potentially corrupt rows.
+        return NextResponse.json({valid:false,code:result.code??'SCHEDULE_CONFLICT',message:'الفترة غير متاحة'});
+      }catch{return NextResponse.json({valid:false,code:'SCOPED_STAFF_MOVE_UNPROVEN'},{status:409});}
+    }
     const booking = await loadBookingForReschedule(bookingId);
     if (!booking) {
       return NextResponse.json({ error: 'حجز غير موجود' }, { status: 404 });
