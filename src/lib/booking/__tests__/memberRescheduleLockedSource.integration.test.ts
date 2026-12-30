@@ -933,7 +933,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
 
   it('hard production latch keeps scoped enforcement OFF even with operator flag; isolated fixture can exercise it',async()=>{
     const api=await import('../claims/cutScopedClaimsPolicy');
-    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce',NODE_ENV:'production'};
+    const env:NodeJS.ProcessEnv={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce',NODE_ENV:'production'};
     expect(api.cutScopedClaimsRequested(tenant,env)).toBe(false);
     expect(api.cutScopedClaimsRequested(tenant,{...env,NODE_ENV:'test'})).toBe(true);
   });
