@@ -18,6 +18,8 @@ name: CUT CLUB Reward Purchase Switch
 #   mystery-box-setup : owner request 2026-12-24: creates (or updates) the five approved prize rewards and the
 #                       approved box through the admin API as the given admin user, with the given service ids.
 #                       Numbers are fixed in scripts/cut-club/mystery-box-setup-admin.ts. Idempotent.
+#   mystery-box-price : owner 2026-12-30: sets only the box's coin price to the approved number (150); stock,
+#                       prizes and on/off stay as they are. Needs only run_as_user_id.
 #   catalog-setup     : owner request 2026-12-24 15:46Z: creates (or updates) the approved reward catalog through the
 #                       admin API as the given admin user (fade_service_id is the haircut). Numbers are fixed in
 #                       scripts/cut-club/reward-catalog-setup-admin.ts. Idempotent; fails unless every reward can be sold.
@@ -41,6 +43,7 @@ on:
           - mystery-box-off
           - mystery-box-plan
           - mystery-box-setup
+          - mystery-box-price
           - catalog-setup
       run_as_user_id:
         description: 'Admin user id for mystery-box-setup'
@@ -96,7 +99,7 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Mystery box plan or setup
-        if: inputs.action == 'mystery-box-plan' || inputs.action == 'mystery-box-setup' || inputs.action == 'catalog-setup'
+        if: inputs.action == 'mystery-box-plan' || inputs.action == 'mystery-box-setup' || inputs.action == 'mystery-box-price' || inputs.action == 'catalog-setup'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -113,6 +116,9 @@ jobs:
               [[ "$v" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "run_as_user_id and the three service ids must be ids" >&2; exit 1; }
             done
           fi
+          if [[ "$ACTION" == mystery-box-price ]]; then
+            [[ "$RUN_AS" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "run_as_user_id must be an id" >&2; exit 1; }
+          fi
           remote_dir="/home/casher/migration-runs/mystery-box-$RUN_KEY"
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
           rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
@@ -128,6 +134,8 @@ jobs:
           npm ci --no-audit --no-fund > .box-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
           if [[ "$ACTION" == mystery-box-plan ]]; then
             npx tsx scripts/cut-club/mystery-box-setup-admin.ts --mode=plan
+          elif [[ "$ACTION" == mystery-box-price ]]; then
+            npx tsx scripts/cut-club/mystery-box-setup-admin.ts --mode=price --run-as="$RUN_AS"
           elif [[ "$ACTION" == catalog-setup ]]; then
             npx tsx scripts/cut-club/reward-catalog-setup-admin.ts --mode=apply --run-as="$RUN_AS" --haircut="$FADE" --hair-beard="$HAIR_BEARD" --protein="$PROTEIN"
           else

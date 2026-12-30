@@ -8,6 +8,12 @@
  *   --mode=apply --run-as=<UserID> --fade=<ProID> --hair-beard=<ProID> --protein=<ProID>
  *       create the five prize rewards (0 coins, 0 gems, never sold alone) and the box, or update them
  *       to the approved numbers if they already exist (matched by code). Nothing else can be passed in.
+ *   --mode=price --run-as=<UserID>
+ *       change only the box's coin price to APPROVED_BOX.priceCoins; its stock, prizes, weights, expiry
+ *       and on/off stay exactly as they are now (apply would refill stock to the approved numbers).
+ *
+ * Owner, 2026-12-30 05:07Z: "طبّق" on the CUT CLUB store re-pricing card: box price 60 -> 150 coins
+ * (1 coin ~ 0.4 EGP of discount, same rate as the new reward catalog).
  *
  * Owner, 2026-12-24 12:25Z: "نزله بالنسب دي"; 14:44Z: "أيوه شغّله" (create the prizes and box and switch it on).
  */
@@ -34,7 +40,7 @@ export const APPROVED_PRIZES: ReadonlyArray<{ code: string; nameAr: string; name
   { code: 'BOXP-FREE-PROTEIN', nameAr: 'بروتين مجانًا', nameEn: 'Free protein', service: 'protein', itemType: 'FREE_SERVICE', value: null, stock: 2, weight: 1 },
 ];
 export const APPROVED_BOX = { nameAr: 'صندوق المفاجأة', nameEn: 'Mystery box',
-  descriptionAr: 'افتح الصندوق بالكوينز، وكل مرة بتكسب خصم أو خدمة.', priceCoins: 60, stockQuantity: 50, expiresAfterDays: 30, isActive: true };
+  descriptionAr: 'افتح الصندوق بالكوينز، وكل مرة بتكسب خصم أو خدمة.', priceCoins: 150, stockQuantity: 50, expiresAfterDays: 30, isActive: true };
 const PRIZE_EXPIRES_DAYS = 30;
 const ORIGIN = 'http://localhost:3000';
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3).trim();
@@ -43,7 +49,7 @@ const id = (v: string | undefined) => { const n = Number(v); return Number.isSaf
 
 async function main() {
   const mode = arg('mode');
-  if (mode !== 'plan' && mode !== 'apply') fail('mode must be plan or apply');
+  if (mode !== 'plan' && mode !== 'apply' && mode !== 'price') fail('mode must be plan, apply or price');
   const { getPool, closePool, sql } = await import('../../src/lib/db');
   try {
     const pool = await getPool();
@@ -64,7 +70,7 @@ async function main() {
     const runAs = id(arg('run-as'));
     const svc: Record<Service, number | null> = { fade: id(arg('fade')), hairBeard: id(arg('hair-beard')), protein: id(arg('protein')) };
     if (!runAs) fail('run-as must be a user id');
-    for (const [k, v] of Object.entries(svc)) {
+    if (mode === 'apply') for (const [k, v] of Object.entries(svc)) {
       if (!v || !services.recordset.some((s: { ProID: number }) => s.ProID === v)) fail(`${k} must be an active service id of this tenant`);
     }
     const cat = await pool.request().query<{ CategoryID: number }>(`
@@ -91,6 +97,29 @@ async function main() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose JSON read back from our own admin API, checked field by field
       return { status: res.status, data: (await res.json().catch(() => null)) as Record<string, any> | null };
     };
+    if (mode === 'price') {
+      const view = await call('GET', '/api/admin/cut-club/mystery-box');
+      if (view.status !== 200 || view.data?.schemaReady !== true) fail(`read boxes returned ${view.status} ${JSON.stringify(view.data)}`);
+      type ViewBox = { id: number; nameAr: string; nameEn: string; descriptionAr: string; priceCoins: number; stockQuantity: number;
+        isActive: boolean; expiresAfterDays: number | null; prizes: Array<{ rewardItemId: number; weight: number }> };
+      const box = (view.data?.boxes as ViewBox[]).find((b) => b.nameAr === APPROVED_BOX.nameAr);
+      if (!box) fail('box not found');
+      if (!box.prizes.length) fail('box has no prizes');
+      console.log(`Box ${box.id} before: ${box.priceCoins} coins, ${box.stockQuantity} boxes, ${box.isActive ? 'active' : 'hidden'}, ${box.prizes.length} prizes`);
+      const saved = await call('PATCH', `/api/admin/cut-club/mystery-box/${box.id}`, {
+        nameAr: box.nameAr, nameEn: box.nameEn, descriptionAr: box.descriptionAr, priceCoins: APPROVED_BOX.priceCoins,
+        stockQuantity: box.stockQuantity, expiresAfterDays: box.expiresAfterDays ?? undefined, isActive: box.isActive,
+        prizes: box.prizes.map((p) => ({ rewardItemId: p.rewardItemId, weight: p.weight })) });
+      if (saved.status !== 200 || saved.data?.ok !== true) fail(`box save returned ${saved.status} ${JSON.stringify(saved.data)}`);
+      const after = await call('GET', '/api/admin/cut-club/mystery-box');
+      const b = (after.data?.boxes as ViewBox[] | undefined)?.find((x) => x.id === box.id);
+      if (!b) fail('box not found after save');
+      console.log(`Box ${b.id} after: ${b.priceCoins} coins, ${b.stockQuantity} boxes, ${b.isActive ? 'active' : 'hidden'}, ${b.prizes.length} prizes`);
+      if (Number(b.priceCoins) !== APPROVED_BOX.priceCoins || b.stockQuantity !== box.stockQuantity || b.isActive !== box.isActive
+        || b.prizes.length !== box.prizes.length) fail('box changed in more than its price');
+      console.log('MYSTERY_BOX_PRICE PASS');
+      return;
+    }
     const list = await call('GET', '/api/admin/store/items');
     if (list.status !== 200 || !Array.isArray(list.data?.items)) fail(`read store items returned ${list.status}`);
     if (list.data?.prizeOnlyRewardsEnabled !== true) fail('prize-only rewards are not allowed: rewards v2 must be on');
