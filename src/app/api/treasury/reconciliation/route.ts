@@ -186,7 +186,7 @@ export async function GET(request: NextRequest) {
 
     const result = await queryRequest.query(query);
     
-    if (result.recordset.some(row => row.InvalidShiftLink !== 0 || row.InvalidTenantLink !== 0)) {
+    if (result.recordset.some((row: { InvalidShiftLink: number; InvalidTenantLink: number }) => row.InvalidShiftLink !== 0 || row.InvalidTenantLink !== 0)) {
       throw new Error('Treasury reconciliation ownership mismatch');
     }
     const reconciliations: ReconciliationRecord[] = result.recordset.map((row: any) => {
