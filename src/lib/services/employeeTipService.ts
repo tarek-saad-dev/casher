@@ -1,5 +1,5 @@
 import 'server-only';
-import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 
 import { getPool, sql, allocateInvID } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -16,6 +16,7 @@ import { calculateTipAmount } from '@/lib/pos/tipMath';
 import { getCairoInvTimeDotStr } from '@/lib/businessDate';
 import { ensureTenantFinanceCategory } from '@/platform/masterData/financeCategories';
 import { resolveLegacyBranchTenantId } from '@/platform/masterData/tenantScope';
+import { EmployeeCashCommandInputError, EmployeeCashCommandConflict, createEmployeeCashIntent, assertRealEmployeeCashMethod, findEmployeeCashReplay, registerEmployeeCashReceipt } from '@/apps/treasury/public/employeeCashReceiptIdempotency';
 
 export { calculateTipAmount } from '@/lib/pos/tipMath';
 export const EMP_LEDGER_REASON_TIP = 'tip';
@@ -91,6 +92,8 @@ async function insertTipLedgerEntry(
 }
 
 export async function executeEmployeeTip(params: {
+  /** Signed API tenant, when supplied; never infer permission from a global open shift. */
+  expectedTenantId?: string;
   empId: number;
   invoiceTotal: number;
   amountPaid: number;
@@ -103,6 +106,7 @@ export async function executeEmployeeTip(params: {
   businessDayId: number | null;
   /** OPEN ShiftSession id for current-day POS tips. */
   shiftMoveId?: number | null;
+  idempotencyKey?: string;
 }): Promise<EmpLedgerTipResponse> {
   if (!isEmployeeLedgerDualWriteEnabled()) {
     throw new EmployeeTipError(
@@ -110,19 +114,19 @@ export async function executeEmployeeTip(params: {
     );
   }
 
-  if (!params.empId || params.empId <= 0) {
+  if (!Number.isSafeInteger(params.empId) || params.empId <= 0 || params.empId>2147483647) {
     throw new EmployeeTipError('يجب اختيار الحلاق');
   }
-  if (!params.paymentMethodId || params.paymentMethodId <= 0) {
+  if (!Number.isSafeInteger(params.paymentMethodId) || params.paymentMethodId <= 0 || params.paymentMethodId>2147483647) {
     throw new EmployeeTipError('يجب اختيار طريقة الدفع');
   }
   if (!DATE_RE.test(params.date)) {
     throw new EmployeeTipError('date يجب أن يكون بصيغة YYYY-MM-DD');
   }
-  if (!Number.isFinite(params.invoiceTotal) || params.invoiceTotal < 0) {
+  if (!Number.isFinite(params.invoiceTotal) || params.invoiceTotal < 0 || params.invoiceTotal > 99999999.99 || Math.abs(params.invoiceTotal*100-Math.round(params.invoiceTotal*100))>1e-6) {
     throw new EmployeeTipError('إجمالي الفاتورة غير صالح');
   }
-  if (!Number.isFinite(params.amountPaid) || params.amountPaid <= 0) {
+  if (!Number.isFinite(params.amountPaid) || params.amountPaid <= 0 || params.amountPaid > 99999999.99 || Math.abs(params.amountPaid*100-Math.round(params.amountPaid*100))>1e-6) {
     throw new EmployeeTipError('يجب إدخال المبلغ المدفوع بشكل صحيح');
   }
 
@@ -149,6 +153,8 @@ export async function executeEmployeeTip(params: {
 
   const db = await getPool();
   const tenantId = await resolveLegacyBranchTenantId(params.branchId);
+  if(params.expectedTenantId && tenantId!==params.expectedTenantId.toLowerCase()) throw new EmployeeTipError('غير موجود');
+  const intent=createEmployeeCashIntent({kind:'employee_tip',tenantId,branchId:params.branchId,businessDayId:params.businessDayId,shiftMoveId:params.shiftMoveId??null,date:params.date,empId:params.empId,methodId:params.paymentMethodId,userId:params.createdByUserId??null,amount:tipAmount,extras:[Math.round(invoiceTotal*100),Math.round(amountPaid*100)],idempotencyKey:params.idempotencyKey});
 
   const empResult = await db.request()
     .input('empId', sql.Int, params.empId)
@@ -163,18 +169,6 @@ export async function executeEmployeeTip(params: {
   }
   const employeeName = String(empResult.recordset[0].EmpName);
 
-  const pmResult = await db.request()
-    .input('paymentMethodId', sql.Int, params.paymentMethodId)
-    .input('tenantId', sql.UniqueIdentifier, tenantId)
-    .query(`
-      SELECT PaymentID
-      FROM dbo.TblPaymentMethods
-      WHERE PaymentID = @paymentMethodId AND TenantId = @tenantId
-    `);
-  if (pmResult.recordset.length === 0) {
-    throw new EmployeeTipError('طريقة الدفع غير موجودة');
-  }
-
   const invTime = getCairoInvTimeDotStr();
   const cashNotes = buildCashMoveNotes(employeeName, tipAmount, invoiceTotal, amountPaid);
 
@@ -183,10 +177,23 @@ export async function executeEmployeeTip(params: {
 
   try {
     const expenseScope=()=>({tenantId,branchId:params.branchId,employeeId:params.empId,payrollMonth:payrollMonthFromWorkDate(params.date)});
-    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&expenseScope().payrollMonth>='2026-12'){
       if(!Number.isSafeInteger(params.businessDayId)||!params.businessDayId||params.businessDayId<=0)throw Error('تسجيل مصدر الموظف يتطلب يوم عمل مثبت');
+      
       const {lockUnifiedExpenseCreditScope}=await import('@/lib/reports/unifiedEmployeeExpenseCreditDraft');
       await lockUnifiedExpenseCreditScope(transaction,expenseScope());
+    }
+    if(!params.businessDayId||!params.shiftMoveId)throw new EmployeeTipError('يجب إثبات يوم العمل والوردية المفتوحة');
+    const {lockOperationalWrite}=await import('@/modules/operations/infra/businessDayLock');
+    const locked=await lockOperationalWrite(transaction,{branchId:params.branchId,businessDayId:params.businessDayId,shiftSessionId:params.shiftMoveId,requireShift:true});
+    if(params.expectedTenantId && (await resolveLegacyBranchTenantId(params.branchId,transaction)!==params.expectedTenantId.toLowerCase() || locked.shift?.userId!==params.createdByUserId)) throw new EmployeeTipError('غير موجود');
+    if(locked.day.newDay!==params.date)throw new EmployeeTipError('تاريخ التبس لا يطابق يوم العمل');
+    await assertRealEmployeeCashMethod(transaction,intent);
+    const replay=await findEmployeeCashReplay(transaction,intent);
+    if(replay){
+      await transaction.commit();
+      return {success:true,cashMoveId:replay.cashMoveId,ledgerEntryId:replay.ledgerEntryId,invID:replay.invID,employeeName,
+       invoiceTotal,amountPaid,tipAmount,previousBalance:replay.previousBalance,newBalance:replay.newBalance,ledgerDualWrite:true,idempotentReplay:true};
     }
     const previousBalance = await getEmployeeAllTimeBalance(params.empId, transaction);
     const tipExpINID = await ensureTipIncomeCategory(transaction, tenantId);
@@ -235,12 +242,12 @@ export async function executeEmployeeTip(params: {
       createdByUserId: params.createdByUserId,
     });
 
-    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+    const newBalance = roundMoney(previousBalance + tipAmount);
+    await registerEmployeeCashReceipt(transaction,intent,cashMoveId,previousBalance);
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&expenseScope().payrollMonth>='2026-12'){
       const {captureNewCashCreditSource}=await import('@/lib/reports/unifiedEmployeeExpenseCreditDraft');
       await captureNewCashCreditSource(transaction,expenseScope(),{ledgerEntryId,cashMoveId,kind:'tip',amount:tipAmount,actorUserId:params.createdByUserId});
     }
-    const newBalance = roundMoney(previousBalance + tipAmount);
-
     await transaction.commit();
 
     return {
@@ -263,7 +270,7 @@ export async function executeEmployeeTip(params: {
       /* already rolled back */
     }
 
-    if (err instanceof EmployeeTipError || err instanceof EmployeeLedgerDualWriteError) {
+    if (err instanceof EmployeeTipError || err instanceof EmployeeLedgerDualWriteError || err instanceof EmployeeCashCommandInputError || err instanceof EmployeeCashCommandConflict) {
       throw err;
     }
 
