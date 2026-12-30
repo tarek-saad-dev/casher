@@ -931,4 +931,33 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }
   },30000);
 
+  it('hard production latch keeps scoped enforcement OFF even with operator flag; isolated fixture can exercise it',async()=>{
+    const api=await import('../claims/cutScopedClaimsPolicy');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce',NODE_ENV:'production'};
+    expect(api.cutScopedClaimsRequested(tenant,env)).toBe(false);
+    expect(api.cutScopedClaimsRequested(tenant,{...env,NODE_ENV:'test'})).toBe(true);
+  });
+  it('strict scoped queue creation rejects unknown duration, manual override and conflicting exact claim; real queue interval blocks strict hold',async()=>{
+    const api=await import('../claims/cutScopedQueueOccupancy');
+    const {createStrictScopedClaimHoldInTx}=await import('../claims/strictScopedClaimHold');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const interval={...strictInterval,startAt:new Date('2027-01-20T16:00:00Z'),endAt:new Date('2027-01-20T16:15:00Z')};
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce',BOOKING_V2_SLOT_CLAIMS_MODE:'off'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const input={...interval,tenantId:tenant,durationMinutes:15,force:false};
+      await expect(api.assertScopedQueueCreateInTx(tx,{...input,durationMinutes:null},env)).rejects.toThrow('SCOPED_QUEUE_UNPROVEN');
+      await expect(api.assertScopedQueueCreateInTx(tx,{...input,force:true},env)).rejects.toThrow('SCOPED_QUEUE_UNPROVEN');
+      const claims=bindBookingSlotClaimTx(tx);
+      await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9010,startAt:interval.startAt,endAt:interval.endAt});
+      await expect(api.assertScopedQueueCreateInTx(tx,input,env)).rejects.toThrow();
+      await claims.deleteByBookingId(9010);
+      expect(await api.assertScopedQueueCreateInTx(tx,input,env)).toBe('cut_enforce');
+      await tx.request().input('day',mssql.Date,interval.businessDate).input('start',mssql.DateTime2,interval.startAt).query(
+        "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes) VALUES(9010,N'Q-FIX',1,N'waiting',9,@start,@day,SYSUTCDATETIME(),15)");
+      await expect(createStrictScopedClaimHoldInTx(tx,strictHolder,interval)).rejects.toThrow();
+    });
+  });
+
 });
