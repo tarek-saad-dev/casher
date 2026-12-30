@@ -1486,4 +1486,41 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }
   },30000);
 
+  it('actual affected staff cancel route uses exact scoped claim transaction and no cross-tenant booking mutation',async()=>{
+    const auth=await import('@/lib/api-auth'),ctx=await import('@/lib/branch/context'),ops=await import('@/lib/branch/opsWriteBranch'),events=await import('@/lib/booking/bookingEventWhatsApp'),actions=await import('@/lib/booking/affectedBookings'),contact=await import('@/lib/booking/bookingCustomerContact');
+    const guard=vi.spyOn(auth,'requirePageAccess').mockResolvedValue({ok:true,userId:1,tenantId:tenant} as Awaited<ReturnType<typeof auth.requirePageAccess>>);
+    const branchGuard=vi.spyOn(ctx,'requireBranchOperationAccess').mockResolvedValue({branchId:1,branchCode:'GLEEM',tenantId:tenant,userId:1,canOperate:true} as Awaited<ReturnType<typeof ctx.requireBranchOperationAccess>>);
+    const owner=vi.spyOn(ops,'userCanManageOpsBranchRecord').mockResolvedValue(true);
+    // External notifications and affected-inbox bookkeeping are not part of the fixture DB.
+    const notify=vi.spyOn(events,'scheduleCancelWhatsAppAfterCommit').mockImplementation(async()=>undefined as never);
+    const resolve=vi.spyOn(actions,'resolveAffectedBookingAction').mockImplementation(async()=>undefined);
+    const lookup=vi.spyOn(contact,'loadBookingCustomerContact').mockResolvedValue({branchId:1,empId:9,bookingDate:'2027-01-20'} as Awaited<ReturnType<typeof contact.loadBookingCustomerContact>>);
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore'),{txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await readyScopedTest(seed);const day=shiftBusinessDate(getCairoBusinessDate(),7),start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0})),end=new Date(start.getTime()+1800000);
+      for(const [id,clientId] of [[9056,7],[9057,8]]){
+        await putScopedBooking(seed,id,{...strictInterval,businessDate:day,startAt:start,endAt:end},clientId);
+        await seed.request().input('id',mssql.Int,id).input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='15:00',EndTime='15:30',Source=N'website' WHERE BookingID=@id");
+      }
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9056,startAt:start,endAt:end});
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      const {POST}=await import('@/app/api/operations/affected-bookings/route');
+      const req=(id:number)=>new NextRequest('https://fixture.invalid/api/operations/affected-bookings',{method:'POST',body:JSON.stringify({action:'cancel-booking',bookingId:id})});
+      const foreignCase=await POST(req(9057));expect(foreignCase.status).toBeGreaterThanOrEqual(400);expect(notify).not.toHaveBeenCalled();
+      const accepted=await POST(req(9056));expect(accepted.status).toBe(200);expect(await accepted.json()).toMatchObject({ok:true,cancelled:true});
+      const check=await pool!.request().query("SELECT Status FROM dbo.Bookings WHERE BookingID=9056;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9056;SELECT Status FROM dbo.Bookings WHERE BookingID=9057");
+      const sets=check.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('cancelled');expect(sets[1][0].n).toBe(0);expect(sets[2][0].Status).toBe('confirmed');
+      expect(notify).toHaveBeenCalledTimes(1);expect(resolve).toHaveBeenCalledTimes(1);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID IN(9056,9057);DELETE dbo.Bookings WHERE BookingID IN(9056,9057);UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      for(const spy of [guard,branchGuard,owner,notify,resolve,lookup])spy.mockRestore();
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
+
 });
