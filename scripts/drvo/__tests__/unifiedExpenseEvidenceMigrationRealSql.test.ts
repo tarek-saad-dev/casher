@@ -34,15 +34,20 @@ describe.skipIf(!enabled)('070 exact registered immutable additive migration / i
     const before=await snapshot(),ctx={pool,database,appCommitSha:null};
     // First reviewed fixture pass deliberately prints the actual exact catalog
     // digest. A missing pin must fail CI; no migration can commit unpinned.
-    const diagnostic=new mssql.Transaction(pool);await diagnostic.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
-    try{
-      await new mssql.Request(diagnostic).batch(schema);
-      expect(await counts(diagnostic)).toEqual(Array(9).fill(0));
-      const actual=await readUnifiedExpenseEvidenceCatalog(diagnostic);
-      expect(actual.tableCount).toBe(9);
-      console.log('UNIFIED_070_CATALOG_PIN',actual.digest);
-      expect(actual.digest).toBe(pinned);
-    }finally{await diagnostic.rollback();}
+    const diagnostics=[];
+    for(let attempt=0;attempt<2;attempt++){
+      const diagnostic=new mssql.Transaction(pool);await diagnostic.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        await new mssql.Request(diagnostic).batch(schema);
+        expect(await counts(diagnostic)).toEqual(Array(9).fill(0));
+        const actual=await readUnifiedExpenseEvidenceCatalog(diagnostic);
+        expect(actual.tableCount).toBe(9);diagnostics.push(actual);
+        console.log('UNIFIED_070_CATALOG_PIN',actual.digest,JSON.stringify(actual.sectionDigests));
+        if(!/^[0-9a-f]{64}$/.test(pinned))for(let i=0;i<actual.catalog.length;i++)console.log('UNIFIED_070_SECTION',attempt,i,JSON.stringify(actual.catalog[i]));
+      }finally{await diagnostic.rollback();}
+    }
+    expect(diagnostics[0].catalog).toEqual(diagnostics[1].catalog);
+    expect(diagnostics[0].digest).toBe(pinned);
     expect(await snapshot()).toEqual(before);
     expect((await readUnifiedExpenseEvidenceCatalog(pool)).tableCount).toBe(0);
     // Late nested compile error after exact DDL; driver rollback prevents partial installation.

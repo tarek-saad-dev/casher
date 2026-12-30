@@ -2,17 +2,18 @@ import path from 'path';
 import fs from 'fs';
 import {createHash} from 'node:crypto';
 import {Request,Transaction,ISOLATION_LEVEL,type ConnectionPool} from 'mssql';
-import {checksumFile} from '../checksum';
+import {checksumFile,checksumContent} from '../checksum';
 import type {DrvoMigrationDefinition} from '../types';
 
 export const UNIFIED_EXPENSE_EVIDENCE_TABLES=["EmployeeExpenseAllocationEvent","EmployeeExpenseAllocationSource","EmployeeExpenseAllocationLine","EmployeeExpensePayrollDeductionRevision","EmployeeExpensePayrollDeductionLine","EmployeeExpenseOrdinaryCreditRevision","EmployeeExpenseOrdinaryCreditRevisionLine","EmployeeExpenseAttendanceNotice","EmployeeExpenseManualTargetRequest"] as const;
 const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','070-unified-employee-expense-evidence','schema.sql');
 const KEY='unified-employee-expense-evidence';
 const ID=70;
-const CHECKSUM=checksumFile(SCHEMA);
+
 // Must be pinned from the exact disposable SQL fixture before review/apply.
 // An absent pin blocks the migration rather than accepting a merely similar schema.
-export const UNIFIED_EVIDENCE_CATALOG_SHA256='eac61e2626ad6bb946e449bba2fc53b2617348a3950d52f627b0b1e5be8d94d7';
+export const UNIFIED_EVIDENCE_CATALOG_SHA256='PENDING_REPRODUCIBLE_CATALOG_PIN';
+const CHECKSUM=checksumContent('schema:'+checksumFile(SCHEMA)+'\ncatalog:'+UNIFIED_EVIDENCE_CATALOG_SHA256);
 const quoted=UNIFIED_EXPENSE_EVIDENCE_TABLES.map(n=>"N'"+n+"'").join(',');
 const tableScope="s.name=N'dbo' AND t.name IN("+quoted+")";
 type Exec=ConnectionPool|Transaction;
@@ -57,8 +58,10 @@ export async function readUnifiedExpenseEvidenceCatalog(executor:Exec){
  WHERE ${tableScope} ORDER BY t.name,tr.name;`);
  const sets=r.recordsets as unknown[][];
  const tableCount=sets[0]?.length??0;
- const digest=createHash('sha256').update(JSON.stringify(canonical(sets)),'utf8').digest('hex');
- return {tableCount,digest};
+ const catalog=canonical(sets) as unknown[][];
+ const sectionDigests=catalog.map(rows=>createHash('sha256').update(JSON.stringify(rows),'utf8').digest('hex'));
+ const digest=createHash('sha256').update(JSON.stringify(catalog),'utf8').digest('hex');
+ return {tableCount,digest,sectionDigests,catalog};
 }
 async function verifyExecutor(executor:Exec){
  const actual=await readUnifiedExpenseEvidenceCatalog(executor);

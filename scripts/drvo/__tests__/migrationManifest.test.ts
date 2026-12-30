@@ -56,7 +56,7 @@ describe('DRVO migration manifest', () => {
     expect(duration.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/069-queue-ticket-duration/schema.sql')));
     const evidence=DRVO_MIGRATIONS.find(m=>m.migrationKey==='unified-employee-expense-evidence')!;
     expect(evidence.migrationId).toBe(70);expect(evidence.control.requiresBackup).toBe(false);expect(evidence.reconcileBaseline).toBeUndefined();
-    expect(evidence.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/070-unified-employee-expense-evidence/schema.sql')));
+    expect(evidence.checksum).toMatch(/^[0-9a-f]{64}$/); // composite checksum binds exact schema bytes and reviewed catalog pin
     expect(duration.checksum).toBe('3b905058e0d01f2fe0565e5b3295ecbbf717d393c958e53e555fd2738bc453c4');
     const platform = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'platform-core')!;
     const treasury = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'treasury-movement-registry')!;

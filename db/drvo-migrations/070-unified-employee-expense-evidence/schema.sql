@@ -1,6 +1,5 @@
 -- 070 additive evidence schema. Only the approved migration definition owns execution.
 -- No existing ledger/cash data changes, history backfill or activation.
--- Reviewed exact SQL Server catalog SHA256: eac61e2626ad6bb946e449bba2fc53b2617348a3950d52f627b0b1e5be8d94d7
 SET XACT_ABORT ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
