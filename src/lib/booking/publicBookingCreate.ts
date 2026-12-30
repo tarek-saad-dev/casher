@@ -952,7 +952,7 @@ export async function createPublicBooking(
       selectedNameAr = chosen.nameAr;
     }
 
-    const {resolveCutScopedClaimModeInTx,scopedHoldTokenShape}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    const {resolveCutScopedClaimModeInTx,scopedHoldTokenShape,scopedHoldTokenReserved}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
     const scopedMode=await resolveCutScopedClaimModeInTx(transaction,{
       tenantId:branchNow.tenantId,branchId:branchNow.branchId,empId:selectedEmpId,
     });
@@ -961,7 +961,7 @@ export async function createPublicBooking(
       excludeHoldKey:holdKey||null,installedSchemaOnly:true,
     });
     if((scopedMode==='cut_enforce'&&holdKey&&(!scopedHoldTokenShape(holdKey)||!input.scopedHoldHolderDigest))||
-       (scopedMode!=='cut_enforce'&&scopedHoldTokenShape(holdKey)))throw new PublicBookingCreateError('HOLD_CONFLICT');
+       (scopedMode!=='cut_enforce'&&scopedHoldTokenReserved(holdKey)))throw new PublicBookingCreateError('HOLD_CONFLICT');
     const clientId = await bridgeUpsertCustomer(
       input,
       transaction,

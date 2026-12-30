@@ -254,8 +254,9 @@ export async function DELETE(req: NextRequest) {
     if (!holdKey) {
       return NextResponse.json({ ok: false, code: 'INVALID_INPUT' }, { status: 400 });
     }
-    const {scopedHoldTokenShape,scopedHolderDigest}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
-    if(scopedHoldTokenShape(holdKey)){
+    const {scopedHoldTokenReserved,scopedHolderDigest,cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(scopedHoldTokenReserved(holdKey)){
+      if(!cutScopedClaimsModeConfigured())return NextResponse.json({ok:false,code:'HOLD_RELEASE_FAILED'},{status:409,headers:{'Cache-Control':'no-store'}});
       const tenantId=holdKey.slice(2,38);
       let digest:string;
       try{digest=scopedHolderDigest(req.headers.get('x-booking-hold-proof'));}

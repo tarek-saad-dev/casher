@@ -10,6 +10,8 @@ const enabled = process.env.CI === 'true' && process.env.CUT_CLUB_EPHEMERAL_SQL 
 let pool: mssql.ConnectionPool | null = null;
 let competing: mssql.ConnectionPool | null = null;
 let allowFixturePool=false;
+const scopedReleaseFixture=vi.hoisted(()=>({enabled:true}));
+vi.mock('@/lib/booking/claims/cutScopedClaimsReleaseGate',()=>({cutScopedClaimsReleaseReady:()=>scopedReleaseFixture.enabled}));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/db', async () => ({
   sql: (await import('mssql')).default,
@@ -933,9 +935,21 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
 
   it('hard production latch keeps scoped enforcement OFF even with operator flag; isolated fixture can exercise it',async()=>{
     const api=await import('../claims/cutScopedClaimsPolicy');
-    const env:NodeJS.ProcessEnv={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce',NODE_ENV:'production'};
-    expect(api.cutScopedClaimsRequested(tenant,env)).toBe(false);
-    expect(api.cutScopedClaimsRequested(tenant,{...env,NODE_ENV:'test'})).toBe(true);
+    const env:NodeJS.ProcessEnv={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    const actual=await vi.importActual<typeof import('../claims/cutScopedClaimsReleaseGate')>('../claims/cutScopedClaimsReleaseGate');
+    expect(actual.cutScopedClaimsReleaseReady()).toBe(false);
+    scopedReleaseFixture.enabled=false;
+    try{
+      expect(api.cutScopedClaimsRequested(tenant,env)).toBe(false);
+      expect(api.scopedHoldTokenReserved('t:'+tenant+':sc1_'+'a'.repeat(32))).toBe(false);
+      const strict=await import('../claims/strictScopedClaimHold');
+      const request=vi.fn(()=>{throw Error('DB request must not occur while hard-OFF');});
+      const tx={request} as unknown as mssql.Transaction;
+      await expect(strict.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      await expect(strict.releaseStrictScopedClaimHoldByTokenInTx(tx,strictHolder,'t:'+tenant+':sc1_'+'a'.repeat(32))).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      expect(request).not.toHaveBeenCalled();
+    }finally{scopedReleaseFixture.enabled=true;}
+    expect(api.cutScopedClaimsRequested(tenant,env)).toBe(true);
   });
   it('strict scoped queue creation rejects unknown duration, manual override and conflicting exact claim; real queue interval blocks strict hold',async()=>{
     const api=await import('../claims/cutScopedQueueOccupancy');
@@ -989,6 +1003,21 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       const rows=await pool!.request().input('token',mssql.NVarChar(200),token).query("SELECT COUNT(*) n FROM dbo.QueueTickets WHERE QueueTicketID=9011;SELECT COUNT(*) n FROM dbo.TblBookingHold WHERE HoldKey=@token");
       const sets=rows.recordsets as Array<Array<{n:number}>>;expect(sets[0][0].n+sets[1][0].n).toBe(1);
     }finally{await pool!.request().input('token',mssql.NVarChar(200),token).query("DELETE dbo.TblBookingSlotClaim WHERE HoldToken=@token;DELETE dbo.TblBookingHold WHERE HoldKey=@token;DELETE dbo.QueueTickets WHERE QueueTicketID=9011;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3;");}
+  });
+
+  it('existing global OFF and shadow do not execute enforce conversion; global enforce exact valid hold still converts with hard scoped latch OFF',async()=>{
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimHoldInterval}=await import('../claims/slotClaimOps');
+    const {enforceClaimOrConvertBookingInTx}=await import('../claims/slotClaimIntegration');
+    const old=process.env.BOOKING_V2_SLOT_CLAIMS_MODE;scopedReleaseFixture.enabled=false;
+    try{await inTransaction(async tx=>{
+      const claims=bindBookingSlotClaimTx(tx),startAt=new Date('2027-01-20T15:00:00Z'),endAt=new Date('2027-01-20T15:15:00Z'),holdToken='legacy-fixture-'+randomUUID();
+      await txClaimHoldInterval(claims,{empId:915,branchId:1,startAt,endAt,holdToken});
+      const args={empId:915,branchId:1,startAt,endAt,bookingId:9015,holdToken};
+      for(const mode of ['off','shadow']){process.env.BOOKING_V2_SLOT_CLAIMS_MODE=mode;await enforceClaimOrConvertBookingInTx(claims,args);expect((await claims.listByHoldToken(holdToken)).length).toBe(3);}
+      process.env.BOOKING_V2_SLOT_CLAIMS_MODE='enforce';await enforceClaimOrConvertBookingInTx(claims,args);
+      expect((await claims.listByHoldToken(holdToken)).length).toBe(0);expect((await claims.listByBookingId(9015)).length).toBe(3);
+    });}finally{scopedReleaseFixture.enabled=true;if(old===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=old;}
   });
 
 });

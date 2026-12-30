@@ -48,6 +48,8 @@ function tokenOk(token:string,tenant:string){
     /^[0-9a-f]{32}$/.test(token.slice(('t:'+tenant+':sc1_').length));
 }
 async function proveScope(tx:Transaction,h:VerifiedScopedHolder,i:ScopedHoldInterval){
+  const {cutScopedClaimsRuntimeAvailable}=await import('./cutScopedClaimsPolicy');
+  if(!cutScopedClaimsRuntimeAvailable())throw deny();
   const proof=checked(h,i);
   const state=await tx.request().query<{Depth:number;State:number;Isolation:number;Now:Date}>(`
     SELECT @@TRANCOUNT AS Depth,XACT_STATE() AS State,transaction_isolation_level AS Isolation,
@@ -179,6 +181,8 @@ export async function consumeStrictScopedClaimHoldInTx(tx:Transaction,holder:Ver
 
 /** Release route derives exact holder interval from the locked stored token; no selector fields from browser. */
 export async function releaseStrictScopedClaimHoldByTokenInTx(tx:Transaction,holder:VerifiedScopedHolder,token:string){
+  const {cutScopedClaimsRuntimeAvailable}=await import('./cutScopedClaimsPolicy');
+  if(!cutScopedClaimsRuntimeAvailable())throw deny();
   if(!tokenOk(token,holder.tenantId.toLowerCase())||!DIGEST.test(holder.holderDigest))throw deny();
   const r=await tx.request().input('token',sql.NVarChar(200),token).query<HoldRow>(`
     SELECT HoldID,BranchID,EmpID,CONVERT(char(10),BusinessDate,23) AS BusinessDate,

@@ -476,8 +476,8 @@ async function createBookingHoldLegacy(input: {
 }
 
 export async function consumeBookingHold(holdKey: string): Promise<boolean> {
-  const {scopedHoldTokenShape}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
-  if(scopedHoldTokenShape(holdKey))return false;
+  const {scopedHoldTokenReserved}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(scopedHoldTokenReserved(holdKey))return false;
   await ensureBookingHoldTable();
   const db = await getPool();
   const r = await db
@@ -496,8 +496,8 @@ export async function consumeBookingHold(holdKey: string): Promise<boolean> {
 }
 
 export async function releaseBookingHold(holdKey: string): Promise<boolean> {
-  const {scopedHoldTokenShape}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
-  if(scopedHoldTokenShape(holdKey))return false;
+  const {scopedHoldTokenReserved}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(scopedHoldTokenReserved(holdKey))return false;
   await ensureBookingHoldTable();
   const db = await getPool();
   const existing = await db

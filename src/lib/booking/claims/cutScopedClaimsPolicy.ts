@@ -7,14 +7,10 @@ import {absoluteSlotStartsForInterval} from './slotClaimMath';
 export type ScopedClaimBinding=Readonly<{tenantId:string|null|undefined;branchId:number;empId:number}>;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const configured=(env:NodeJS.ProcessEnv)=>(env.CUT_CLUB_AUTH_TENANT_ID??'').toLowerCase();
-// Deliberately hard-OFF for production until every writer and reconciliation passes.
-// Only the existing network-isolated disposable SQL Vitest fixture exercises ON.
-export const CUT_SCOPED_CLAIMS_PRODUCTION_RELEASE_READY:boolean=false;
-const isolatedFixture=(env:NodeJS.ProcessEnv)=>
-  process.env.NODE_ENV==='test'&&env.NODE_ENV==='test'&&env.CI==='true'&&
-  env.CUT_CLUB_EPHEMERAL_SQL==='1'&&env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1';
-const on=(env:NodeJS.ProcessEnv)=>
-  (CUT_SCOPED_CLAIMS_PRODUCTION_RELEASE_READY||isolatedFixture(env))&&
+// Production module is source-latched; only the test fixture mocks this dependency.
+import {cutScopedClaimsReleaseReady} from './cutScopedClaimsReleaseGate';
+export function cutScopedClaimsRuntimeAvailable():boolean{return cutScopedClaimsReleaseReady();}
+const on=(env:NodeJS.ProcessEnv)=>cutScopedClaimsRuntimeAvailable()&&
   env.CUT_SCOPED_SLOT_CLAIMS_MODE==='enforce'&&uuid.test(configured(env));
 const same=(a:unknown,b:string)=>typeof a==='string'&&a.toLowerCase()===b;
 const deny=()=>Error('SCOPED_CLAIMS_UNPROVEN');
@@ -67,6 +63,7 @@ export function scopedHolderDigest(proof:unknown):string{
   if(typeof proof!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(proof)||Buffer.from(proof,'base64url').toString('base64url')!==proof)throw deny();
   return createHash('sha256').update('cut-hold-holder-v1\0'+proof).digest('hex');
 }
+export function scopedHoldTokenReserved(token:unknown):boolean{return cutScopedClaimsRuntimeAvailable()&&scopedHoldTokenShape(token);}
 export function scopedHoldTokenShape(token:unknown):boolean{
   return typeof token==='string'&&/^t:[0-9a-f-]{36}:sc1_[0-9a-f]{32}$/.test(token);
 }
