@@ -80,14 +80,14 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         AbsoluteStartUtc DATETIME2(3) NULL, AbsoluteEndUtc DATETIME2(3) NULL,
         PublicWorkDate DATE NULL, PublicDayOffset TINYINT NULL, ConvertedInvID INT NULL,
         ConvertedInvType NVARCHAR(50) NULL, QueueTicketID INT NULL);
-      CREATE TABLE dbo.BookingServices(BookingServiceID INT PRIMARY KEY, BookingID INT NOT NULL,
+      CREATE TABLE dbo.BookingServices(BookingServiceID INT IDENTITY PRIMARY KEY, BookingID INT NOT NULL,
         ProID INT NOT NULL, EmpID INT NULL, Qty DECIMAL(10,2) NOT NULL, Price DECIMAL(10,2) NOT NULL,
         DurationMinutes INT NULL);
       CREATE INDEX IX_MemberMoveFixture_BookingServices ON dbo.BookingServices(BookingID);
       ALTER TABLE dbo.Bookings ADD BookingDate DATE NULL, StartTime TIME NULL, EndTime TIME NULL,
         Source NVARCHAR(30) NULL, Notes NVARCHAR(500) NULL, PublicCancelledAtUtc DATETIME2 NULL;
       CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20),invID INT NULL);
-      CREATE TABLE dbo.TblBookingCashierHandoff(BookingID INT);
+      CREATE TABLE dbo.TblBookingCashierHandoff(BookingID INT,Status NVARCHAR(20) NULL);
       CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
       CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20));
       ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL;
@@ -140,7 +140,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         (104,N'BK-EEEEEE',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
         (105,N'BK-EEEEEE',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
         (106,N'BK-FFFFFF',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL);
-      INSERT dbo.BookingServices VALUES (1000,100,77,9,1,200,30),(1006,106,77,9,1,200,30);
+      SET IDENTITY_INSERT dbo.BookingServices ON; INSERT dbo.BookingServices(BookingServiceID,BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES (1000,100,77,9,1,200,30),(1006,106,77,9,1,200,30); SET IDENTITY_INSERT dbo.BookingServices OFF;
       INSERT dbo.CutClubMemberAccount(AccountID,TenantId,PhoneNormalized,LegacyClientID,LinkStatus,
         LinkApprovedBy,LinkApprovedAtUtc,LinkProofType)
         VALUES ('${account}','${tenant}',N'201557994946',7,N'ACTIVE',1,SYSUTCDATETIME(),N'IN_PERSON_ID');
@@ -1073,5 +1073,34 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       expect((await bindBookingSlotClaimTx(tx).listByHoldToken(next.holdToken)).length).toBe(3);
     });
   });
+
+  it('actual scoped employee add-on refuses an occupied claim extension and preserves old booking, then extends exact claim coverage on retry',async()=>{
+    const {reserveAddon}=await import('@/lib/employee-portal/bookingAddonAvailability');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let end:Date;
+    try{
+      await readyScopedTest(seed);await prepareCanonicalMove(seed);
+      const row=await seed.request().query('SELECT AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=100');end=new Date(row.recordset[0].AbsoluteEndUtc);
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9021,startAt:end,endAt:new Date(end.getTime()+1800000)});
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      const args={bookingId:100,empId:9,tenantId:tenant,proId:77,expectedEndAt:end.toISOString()};
+      const conflict=await reserveAddon(args);expect(conflict.ok).toBe(false);
+      const before=await pool!.request().query('SELECT AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=100;');
+      let sets=before.recordsets as Array<Array<Record<string,unknown>>>;expect(new Date(String(sets[0][0].AbsoluteEndUtc)).getTime()).toBe(end.getTime());expect(sets[1][0].n).toBe(6);expect(sets[2][0].n).toBe(1);
+      await pool!.request().query('DELETE dbo.TblBookingSlotClaim WHERE BookingID=9021');
+      const success=await reserveAddon(args);expect(success.ok).toBe(true);
+      const after=await pool!.request().query('SELECT AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=100;');
+      sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(new Date(String(sets[0][0].AbsoluteEndUtc)).getTime()).toBe(end.getTime()+1800000);expect(sets[1][0].n).toBe(12);expect(sets[2][0].n).toBe(2);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9021;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
 
 });
