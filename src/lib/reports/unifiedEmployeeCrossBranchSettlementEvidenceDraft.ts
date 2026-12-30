@@ -42,8 +42,8 @@ export async function proveCrossBranchFourLegs(tx:Transaction,p:CashSettlementEv
  * employee income. For original dest debt, whole credit is reduced against
  * existing debt. Verify paired cash/employee legs and exact compensating
  * header if later reversed. Retail cross-branch claim path gated. */
-export async function proveCrossBranchSettlementIncomingSource(tx:Transaction,s:EmployeeExpenseScope,input:{sourceSliceId:number;sourceLedgerId:number;parentLineId:number;creditMinor:number;sliceMinor:number;center:string;originId:unknown;originBranch:unknown;originMonth:unknown;reducedMinor:number}){
- if(input.center==='retail-product')return fail('Cross-branch retail claim lineage is not ready');
+export async function proveCrossBranchSettlementIncomingSource(tx:Transaction,s:EmployeeExpenseScope,input:{sourceSliceId:number;sourceLedgerId:number;parentLineId:number;creditMinor:number;sliceMinor:number;center:string;allowRetailDraft?:boolean;originId:unknown;originBranch:unknown;originMonth:unknown;reducedMinor:number}){
+ if(input.center==='retail-product'&&!input.allowRetailDraft)return fail('Cross-branch retail claim lineage is not ready');
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,s.tenantId).input('branch',sql.Int,s.branchId).input('emp',sql.Int,s.employeeId)
   .input('month',sql.Char(7),s.payrollMonth).input('parent',sql.BigInt,input.parentLineId).input('slice',sql.BigInt,input.sourceSliceId).input('incoming',sql.Int,input.sourceLedgerId).query(`
   SELECT TOP(2) p.AmountMinor ParentMinor,o.CostCenter,o.OriginCreditEntryID,o.OriginBranchID,o.OriginPayrollMonth,

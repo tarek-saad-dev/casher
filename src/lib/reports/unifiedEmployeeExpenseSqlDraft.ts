@@ -84,7 +84,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     // Direct current-month product credits require exact synchronized claim
     // proof; typed transfer and reversal lifecycle remain explicitly blocked.
     const pairedCarryover=kind==='carryover'&&row.ParentTransferLineID!==null;
-    const pairedSettlement=kind==='settlement'&&row.ParentTransferLineID!==null&&center!=='retail-product';
+    const pairedSettlement=kind==='settlement'&&row.ParentTransferLineID!==null;
     if((row.ParentTransferLineID!==null&&!pairedCarryover&&!pairedSettlement)||
       ((kind==='settlement'||kind==='carryover')&&center!=='unknown'&&!pairedCarryover&&!pairedSettlement))
       return fail('Retail/cross-branch transfer lifecycle adapter is not ready');
@@ -98,7 +98,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
         sliceMinor:originalSliceMinor,center,originId:row.OriginCreditEntryID,originBranch:row.OriginBranchID,originMonth:row.OriginPayrollMonth,reducedMinor:reduced,allowRetailDraft:center==='retail-product'});
     }
     if(pairedSettlement)await proveCrossBranchSettlementIncomingSource(tx,s,{sourceSliceId:id(row.SourceSliceID),sourceLedgerId:id(row.CreditLedgerEntryID),parentLineId:id(row.ParentTransferLineID),
-      creditMinor,sliceMinor:originalSliceMinor,center,originId:row.OriginCreditEntryID,originBranch:row.OriginBranchID,originMonth:row.OriginPayrollMonth,reducedMinor:reduced});
+      creditMinor,sliceMinor:originalSliceMinor,center,originId:row.OriginCreditEntryID,originBranch:row.OriginBranchID,originMonth:row.OriginPayrollMonth,reducedMinor:reduced,allowRetailDraft:center==='retail-product'});
     if(kind==='product_target'){
       if(center!=='retail-product'||row.IsVoided||originalSliceMinor!==creditMinor||id(row.OriginCreditEntryID)!==id(row.CreditLedgerEntryID)
         ||id(row.OriginBranchID)!==s.branchId||String(row.OriginPayrollMonth)!==s.payrollMonth)

@@ -115,6 +115,14 @@ export async function proveUnifiedProductSourceGroups(tx:Transaction,scope:Emplo
  const groups=new Map<number,ExpenseSourceSlice[]>();
  for(const s of sources){
    if(s.costCenter!=='retail-product')continue;
+   if(s.kind==='settlement'&&s.originScope?.branchId!==scope.branchId){
+     // Exact canonical cross-branch destination is negative and the entire
+     // incoming product slice was proved as debt absorption; no destination
+     // claim can ever be paid. Original branch claim reader proves the offset.
+     if(!s.originCreditEntryId||!s.originScope||s.originScope.employeeId!==scope.employeeId||!eq(s.originScope.tenantId,scope.tenantId)||
+        s.originScope.payrollMonth>scope.payrollMonth||s.netCapacityMinor!==0||s.consumedMinor!==0)return fail('Cross-branch product must be fully absorbed debt; positive destination claim unavailable');
+     continue;
+   }
    if(!s.originCreditEntryId||!s.originScope||s.originScope.branchId!==scope.branchId||s.originScope.employeeId!==scope.employeeId||
       !eq(s.originScope.tenantId,scope.tenantId)||s.originScope.payrollMonth>scope.payrollMonth||!['product_target','carryover'].includes(s.kind))
       return fail('Invalid unified product root scope');

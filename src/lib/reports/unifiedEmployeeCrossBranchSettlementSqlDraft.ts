@@ -86,7 +86,10 @@ export async function executeUnifiedCrossBranchSettlementDraft(tx:Transaction,p:
  const plan=planUnifiedEmployeeExpense({scope:source,balanceBeforeMinor:before,amountMinor:amount,sources:from});
  if(plan.status==='balance-reconciliation-required'||plan.slices.some(x=>x.sourceSliceId===null||x.costCenter==='employee-debt')||
     planUnifiedEmployeeExpense({scope:dest,balanceBeforeMinor:destBefore,amountMinor:1,sources:to}).status==='balance-reconciliation-required')return fail('Cross-branch source capacity requires reconciliation');
- if(plan.slices.some(x=>x.costCenter==='retail-product'))return fail('Cross-branch retail claim branch ownership requires exact product proof');
+ // Selected retail slices remain rooted in the original branch. The entire
+ // canonical incoming settlement extinguishes negative destination debt, not
+ // a new payable claim. Post-condition independently proves original claim.
+
  const posted=await executeInterBranchSettlement(p,tx,true);
  if(posted.idempotentReplay)return fail('Legacy cross-branch replay cannot be retroactively classified');
  const h=await proveCrossBranchFourLegs(tx,{...base,settlementId:posted.settlementId});assertHeader(p,h);

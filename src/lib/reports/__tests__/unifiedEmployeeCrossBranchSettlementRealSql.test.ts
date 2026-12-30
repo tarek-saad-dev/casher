@@ -6,6 +6,11 @@ vi.mock('server-only',()=>({}));
 vi.mock('@/lib/employeeLedgerConfig',()=>({isEmployeeLedgerDualWriteEnabled:()=>true}));
 vi.mock('@/lib/db',async()=>{const m=(await import('mssql')).default;return {sql:m,getPool:async()=>{if(!c.pool)throw Error('fixture DB absent');return c.pool;},allocateInvID:async()=>++c.id};});
 vi.mock('@/lib/branch/repository',()=>({listActiveBranches:async()=>[{branchId:1,branchCode:'CAMP_CAESAR',branchName:'Camp',lifecycleStatus:'LIVE'},{branchId:2,branchCode:'GLEEM',branchName:'Gleem',lifecycleStatus:'LIVE'}]}));
+import {postProductTargetCredit,readProductPostingById} from '@/lib/services/productTargetLedgerService';
+import {readProductClaimBalances} from '@/lib/services/productTargetClaimRolloverService';
+import {captureNewProductExpenseSource} from '../unifiedEmployeeProductBridgeDraft';
+import {readUnifiedEmployeeExpenseDraftSources} from '../unifiedEmployeeExpenseSqlDraft';
+import {readUnifiedEmployeePartnerCostCenterDraft} from '../unifiedEmployeePartnerCostCenterSqlDraft';
 import {executeUnifiedCrossBranchSettlementDraft,executeUnifiedCrossBranchSettlementReversalDraft} from '../unifiedEmployeeCrossBranchSettlementSqlDraft';
 const tenant='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const enabled=process.env.CASHER_UNIFIED_EXPENSE_DRAFT_FIXTURE==='1';
@@ -38,7 +43,7 @@ describe.skipIf(!enabled)('actual cross-branch four legs and unified immutable s
    INSERT dbo.Tenant VALUES('${tenant}',N'active'),('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',N'active');
    INSERT dbo.Location VALUES(1,'${tenant}',N'active'),(2,'${tenant}',N'active');INSERT dbo.TblBranch VALUES(1,1),(2,1);
    INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',N'7');
-   INSERT dbo.TblEmp VALUES(10,'${tenant}',1),(11,'${tenant}',1),(12,'${tenant}',1);
+   INSERT dbo.TblEmp VALUES(10,'${tenant}',1),(11,'${tenant}',1),(12,'${tenant}',1),(13,'${tenant}',1);
    INSERT dbo.TblPaymentMethods VALUES(5,'${tenant}'),(6,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),(7,'${tenant}');
    INSERT dbo.TblNewDay VALUES(101,1,'2026-12-20',1),(202,2,'2026-12-20',1);
    INSERT dbo.TblCashMove(invID,invType,invDate,GrandTolal,inOut,PaymentMethodID,BranchID,BusinessDayID) VALUES(1,N'ايرادات','2026-12-20',20,N'in',5,1,101);
@@ -81,5 +86,64 @@ describe.skipIf(!enabled)('actual cross-branch four legs and unified immutable s
   await q("EXEC(N'CREATE TRIGGER dbo.FixtureSettlementEvidenceFail ON dbo.EmployeeExpenseAllocationEvent AFTER INSERT AS THROW 51995, ''fixture rollback'', 1;')");
   try{await expect(inTx(tx=>executeUnifiedCrossBranchSettlementDraft(tx,p(),async()=>{}))).rejects.toThrow();}finally{await q("DROP TRIGGER dbo.FixtureSettlementEvidenceFail");}
   expect(await counts()).toEqual(before);
+ });
+ it('retail cross-branch source stays original branch, negative debt offset is not paid/ordinary cost, exact return restores root claim',async()=>{
+  await q(`
+   CREATE TABLE dbo.TblEmpBranchAssignment(EmpID int,BranchID int,IsActive bit,EffectiveFrom date,EffectiveTo date NULL);
+   CREATE TABLE dbo.TblinvServHead(invID int,invType nvarchar(20),BranchID int,UserID int,GrandTotal decimal(10,2),invDate date);
+   CREATE TABLE dbo.TblinvServDetail(invID int,invType nvarchar(20),ProType nvarchar(20));
+   CREATE TABLE dbo.ProductTargetEarning(TenantID uniqueidentifier,BranchID int,InvType nvarchar(20),InvID int,SellerEmpID int,OperatorUserID int,BusinessDate date,NetMinor bigint,EarnedMinor bigint,RequestID uniqueidentifier);
+   CREATE SEQUENCE dbo.ProductTargetLedgerPostingSeq AS int START WITH 1 INCREMENT BY 1;
+   CREATE TABLE dbo.ProductTargetLedgerPosting(PostingID int PRIMARY KEY,TenantID uniqueidentifier,BranchID int,InvType nvarchar(20),InvID int,SourceRequestID uniqueidentifier,SourceVersion int,
+    SellerEmpID int,OperatorUserID int,BusinessDate date,PostingDate date,PayrollMonth nvarchar(7),NetMinor bigint,EarnedMinor bigint,Kind nvarchar(10),
+    OriginalPostingID int NULL,ReversalProofID int NULL,LedgerEntryID int,OperationRequestID uniqueidentifier,ActorUserID int);
+   CREATE TABLE dbo.ProductTargetEarningReversalProof(ProofID int,OriginalPostingID int,TenantID uniqueidentifier,BranchID int,InvType nvarchar(20),InvID int,
+    SourceRequestID uniqueidentifier,SourceVersion int,ReversalRequestID uniqueidentifier,ActorUserID int,ReversalBusinessDate date,EarnedMinor bigint);
+   CREATE TABLE dbo.ProductTargetPayoutAllocation(AllocationID int IDENTITY PRIMARY KEY,TenantID uniqueidentifier,BranchID int,SellerEmpID int,PayrollMonth nvarchar(7),
+    CreditPostingID int,PayoutLedgerEntryID int,AmountMinor bigint,Kind nvarchar(10),OriginalAllocationID int NULL,OperationRequestID uniqueidentifier,ActorUserID int,Reason nvarchar(300));
+   CREATE TABLE dbo.ProductTargetClaimRollover(MoveID int,TenantID uniqueidentifier,BranchID int,SellerEmpID int,CreditPostingID int,SourceMonth nvarchar(7),DestinationMonth nvarchar(7),
+    AmountMinor bigint,Kind nvarchar(10),OriginalMoveID int,RequestID uniqueidentifier,ActorUserID int,Reason nvarchar(300),SourceEntryID int,DestinationEntryID int);
+   INSERT dbo.TblEmpBranchAssignment VALUES(13,1,1,'2026-01-01',NULL);
+   INSERT dbo.TblinvServHead VALUES(601,N'مبيعات',1,12,50,'2026-12-20');
+   INSERT dbo.TblinvServDetail VALUES(601,N'مبيعات',N'pro');
+   INSERT dbo.ProductTargetEarning VALUES('${tenant}',1,N'مبيعات',601,13,12,'2026-12-20',5000,1000,'bbbbbbbb-bbbb-4bbb-8bbb-111111111113');
+   INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,IsVoided)
+    VALUES(1,13,'2026-12-20',N'credit',N'employee_funding',2,'2026-12',N'FixtureFunding',13,0),(2,13,'2026-12-20',N'debit',N'advance',6,'2026-12',N'FixtureOldDebt',13,0);
+   INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
+    OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+    SELECT '${tenant}',1,13,'2026-12',ID,200,1,200,N'employee_funding',N'employee-funding',ID,1,'2026-12',12
+    FROM dbo.TblEmpLedgerEntry WHERE EmpID=13 AND EntryReason=N'employee_funding';
+  `);
+  vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+  const productScope={tenantId:tenant,branchId:1,actorUserId:12};
+  try{
+   const root=await inTx(async tx=>{
+    const created=await postProductTargetCredit(tx,productScope,{invType:'مبيعات',invId:601,sourceRequestId:'bbbbbbbb-bbbb-4bbb-8bbb-111111111113',sourceVersion:1},13);
+    if(created.kind!=='credit'||created.replayed)throw Error('Expected new original branch product credit');
+    await captureNewProductExpenseSource(tx,productScope,created.posting);return created.posting;
+   });
+   const before=await counts(),command=p(13,6),created=await inTx(tx=>executeUnifiedCrossBranchSettlementDraft(tx,command,async()=>{}));
+   expect(await counts()).toEqual({Headers:before.Headers+1,Cash:before.Cash+2,Ledger:before.Ledger+2,Evidence:before.Evidence+2});
+   const claim=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));
+   expect(claim.remaining.get('2026-12')).toBe(600);expect(claim.noncashDebtOffsets.get('2026-12')).toBe(400);expect(claim.paid.get('2026-12')??0).toBe(0);
+   const incoming=await inTx(tx=>readUnifiedEmployeeExpenseDraftSources(tx,{tenantId:tenant,employeeId:13,branchId:2,payrollMonth:'2026-12'},12,new Map()));
+   expect(incoming.map(s=>[s.costCenter,s.originScope?.branchId,s.originalSliceMinor,s.netCapacityMinor])).toEqual([['employee-funding',1,200,0],['retail-product',1,400,0]]);
+   const report=await inTx(tx=>readUnifiedEmployeePartnerCostCenterDraft(tx,productScope,'2026-12',13));
+   if(report.state!=='proof-only')throw Error('Expected original branch report proof');
+   expect(report.accrual).toEqual({state:'proved',ordinaryAccruedMinor:0,productNetMinor:1000});
+   expect(report.retailCashPaidMinor).toBe(0);expect(report.retailNoncashDebtOffsetMinor).toBe(400);expect(report.expenses).toEqual([]);
+   const noPayout=await q("SELECT (SELECT COUNT(*) FROM dbo.ProductTargetPayoutAllocation) n,(SELECT COUNT(*) FROM dbo.ProductTargetClaimRollover) moves");
+   expect(noPayout.recordset[0]).toEqual({n:0,moves:0});
+   await expect(inTx(tx=>executeUnifiedCrossBranchSettlementDraft(tx,p(13,1),async()=>{}))).rejects.toThrow();
+   const reversal={tenantId:tenant,empId:13,sourceBranchId:1,destBranchId:2,payrollMonth:'2026-12',groupId:command.idempotencyKey,requestId:randomUUID(),settlementId:created.settlementId,userId:12,
+    settlementDate:'2026-12-20',sourceBusinessDayId:101,destBusinessDayId:202,voidReason:'fixture retail debt return',authorizedBranchIds:[1,2],cashConfirmed:true as const};
+   const undone=await inTx(tx=>executeUnifiedCrossBranchSettlementReversalDraft(tx,reversal,async()=>{}));
+   expect(await inTx(tx=>executeUnifiedCrossBranchSettlementReversalDraft(tx,reversal,async()=>{}))).toEqual({...undone,idempotentReplay:true});
+   const restored=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));
+   expect(restored.remaining.get('2026-12')).toBe(1000);expect(restored.noncashDebtOffsets.get('2026-12')??0).toBe(0);expect(restored.paid.get('2026-12')??0).toBe(0);
+   expect(await counts()).toEqual({Headers:before.Headers+2,Cash:before.Cash+4,Ledger:before.Ledger+4,Evidence:before.Evidence+4});
+   const balances=await q("SELECT BranchID,SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END) Balance FROM dbo.TblEmpLedgerEntry WHERE EmpID=13 AND IsVoided=0 GROUP BY BranchID ORDER BY BranchID");
+   expect(balances.recordset.map(x=>[x.BranchID,Number(x.Balance)])).toEqual([[1,12],[2,-6]]);
+  }finally{vi.unstubAllEnvs();}
  });
 });

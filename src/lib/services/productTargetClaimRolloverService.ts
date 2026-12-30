@@ -62,11 +62,13 @@ export async function readProductClaimBalances(tx:Transaction,scope:ProductTarge
  const noncashDebtOffsets=new Map<string,number>();
  for(const move of unifiedMoves){
   if(move.reversed)continue;
-  add(move.sourceMonth,-move.amountMinor);add(move.destinationMonth,move.amountMinor);
+  if(move.kind==='carryover'){add(move.sourceMonth,-move.amountMinor);add(move.destinationMonth,move.amountMinor);}
+  else if(move.sourceBranchId!==scope.branchId||move.destinationBranchId===scope.branchId||move.sourceMonth!==move.destinationMonth||move.amountMinor!==move.debtAbsorbedMinor)return reject('Cross-branch retail settlement must be exact full debt offset');
   if([...funded.values()].some(v=>v<0))return reject('Unified claim movement exceeds original entitlement');
-  const debt=(noncashDebtOffsets.get(move.destinationMonth)??0)+move.debtAbsorbedMinor;
+  const debtMonth=move.kind==='cross-branch-debt'?move.sourceMonth:move.destinationMonth;
+  const debt=(noncashDebtOffsets.get(debtMonth)??0)+move.debtAbsorbedMinor;
   if(!Number.isSafeInteger(debt))return reject('Invalid unified noncash debt offset');
-  noncashDebtOffsets.set(move.destinationMonth,debt);
+  noncashDebtOffsets.set(debtMonth,debt);
  }
  const r=await req(tx,scope).input('credit',sql.Int,credit.PostingID).query(`
  SELECT TOP(5001) a.AllocationID,a.TenantID,a.BranchID,a.SellerEmpID,a.PayrollMonth,a.PayoutLedgerEntryID,a.AmountMinor
