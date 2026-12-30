@@ -20,5 +20,6 @@ describe('one canonical carryover pair and immutable source slices',()=>{
   const input={...base,sourceBalanceMinor:2000,sources:[ordinary,funding,retail]};
   expect(planUnifiedCarryoverSources({...input,amountMinor:400}).slices.map(x=>x.slice.costCenter)).toEqual(['employee-funding']);
   expect(()=>planUnifiedCarryoverSources({...input,amountMinor:401})).toThrow('Retail carryover');
+  expect(planUnifiedCarryoverSources({...input,amountMinor:500,enableRetailClaimDraft:true}).slices.map(x=>[x.slice.costCenter,x.slice.amountMinor])).toEqual([['employee-funding',400],['retail-product',100]]);
  });
 });

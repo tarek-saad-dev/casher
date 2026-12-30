@@ -91,7 +91,7 @@ export async function executeUnifiedCarryoverDraft(tx:Transaction,p:MonthCarryov
  const from=await readUnifiedEmployeeExpenseDraftSources(tx,source,p.userId,new Map());
  const to=await readUnifiedEmployeeExpenseDraftSources(tx,dest,p.userId,new Map());
  if(planUnifiedEmployeeExpense({scope:dest,balanceBeforeMinor:destinationBefore,amountMinor:1,sources:to}).status==='balance-reconciliation-required')return fail('Carryover destination source capacity is unverified');
- const plan=planUnifiedCarryoverSources({source,destination:dest,sourceBalanceMinor:sourceBefore,destinationBalanceMinor:destinationBefore,amountMinor:amount,sources:from});
+ const plan=planUnifiedCarryoverSources({source,destination:dest,sourceBalanceMinor:sourceBefore,destinationBalanceMinor:destinationBefore,amountMinor:amount,sources:from,enableRetailClaimDraft:true});
  const result=await applyEmployeeMonthCarryover(tx,p);
  if(result.idempotentReplay)return fail('Legacy carryover replay cannot be retroactively classified');
  const pair=await provePair(tx,p);
@@ -114,5 +114,11 @@ export async function executeUnifiedCarryoverDraft(tx:Transaction,p:MonthCarryov
    if(item.debtAbsorbedMinor>0)await line(tx,dest,inId,destId,item.debtAbsorbedMinor,'reduce',inOrdinal++);
  }
  await checkTotal(tx,source,outId,'consume',amount);await checkTotal(tx,dest,inId,'introduce',amount);
+ if(plan.slices.some(s=>s.slice.costCenter==='retail-product')){
+   // The actual product claims now derive the same immutable generic-pair
+   // sub-slices. Independently verify both months before committing either.
+   await readUnifiedEmployeeExpenseDraftSources(tx,source,p.userId,new Map());
+   await readUnifiedEmployeeExpenseDraftSources(tx,dest,p.userId,new Map());
+ }
  return{...pair,amount:p.amount,idempotentReplay:false};
 }

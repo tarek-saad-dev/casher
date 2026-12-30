@@ -1,4 +1,5 @@
 import 'server-only';
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 import {productTargetReaderScope} from '@/lib/sales/productTargetReleasePolicy';
 import {productTargetHistoryPresent} from '@/lib/sales/productTargetReleaseServer';
 import type { Transaction } from 'mssql';
@@ -123,7 +124,7 @@ async function insertAllocation(tx:Transaction,scope:ProductTargetScope,value:{
  * Caller must use the existing authorized expense/payout transaction.
  * Adds a link to the already-existing debit; no second employee or cash debit.
  */
-export async function allocateProductTargetPayout(tx:Transaction,scope:ProductTargetScope,input:ProductAllocationInput){
+export async function allocateProductTargetPayout(tx:Transaction,scope:ProductTargetScope,input:ProductAllocationInput,includeUnifiedDraft=false){
   await lockProductTargetTransaction(tx,scope,true);
   const identity=validRequest(input.requestId,input.reason);
   const amount=minorUnits(input.amountMinor);if(amount<=0)return reject('Allocation amount must be positive');
@@ -138,10 +139,11 @@ export async function allocateProductTargetPayout(tx:Transaction,scope:ProductTa
     return{replayed:true,allocation:prior};
   }
   if(input.requireExistingAllocation)return reject('Product withdrawal replay has no original allocation');
+  if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&!includeUnifiedDraft)return reject('Use the unified employee expense allocation');
   if(await reversalExists(tx,scope,credit.PostingID))return reject('Reversed product earning cannot receive new allocation');
   const totals=await effectiveTotals(tx,scope,credit,payout);
   const {readProductClaimBalances}=await import('./productTargetClaimRolloverService');
-  const claim=await readProductClaimBalances(tx,scope,credit);
+  const claim=await readProductClaimBalances(tx,scope,credit,includeUnifiedDraft);
   if(amount>payout.AmountMinor-totals.payoutAllocated||amount>credit.EarnedMinor-totals.creditAllocated||amount>(claim.remaining.get(payout.PayrollMonth)??0))
     return reject('Product allocation exceeds unallocated withdrawal or outstanding target');
   const allocation=await insertAllocation(tx,scope,{creditId:credit.PostingID,payoutId:payout.ID,seller:credit.SellerEmpID,
@@ -225,7 +227,7 @@ export type VerifiedProductWithdrawalTotals={
  * can hide already recorded history. The caller supplies signed scope and a
  * short read transaction; use after separate integration review.
  */
-export async function readVerifiedProductAllocatedWithdrawals(tx:Transaction,scope:ProductTargetScope,month:string,employeeId?:number){
+export async function readVerifiedProductAllocatedWithdrawals(tx:Transaction,scope:ProductTargetScope,month:string,employeeId?:number,includeUnifiedDraft=false){
   if(!uuid(scope.tenantId)||!positiveId(scope.branchId)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||(employeeId!==undefined&&!positiveId(employeeId)))return reject('Invalid product allocation report scope');
   const capability=await new sql.Request(tx).query(`
     SELECT CASE WHEN OBJECT_ID(N'dbo.ProductTargetPayoutAllocation',N'U') IS NOT NULL
@@ -264,7 +266,7 @@ export async function readVerifiedProductAllocatedWithdrawals(tx:Transaction,sco
     if(!checked.has(combination)){
       const totals=await effectiveTotals(tx,scope,credit,payout);
       const {readProductClaimBalances}=await import('./productTargetClaimRolloverService');
-      await readProductClaimBalances(tx,scope,credit);
+      await readProductClaimBalances(tx,scope,credit,includeUnifiedDraft);
       if(totals.payoutAllocated>payout.AmountMinor||totals.creditAllocated>credit.EarnedMinor)return reject('Product allocation totals exceed exact source');
       checked.add(combination);
     }

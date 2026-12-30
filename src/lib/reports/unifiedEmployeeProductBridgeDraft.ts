@@ -6,7 +6,7 @@ import { readProductPostingById, type ProductTargetScope, type ProductPosting } 
 import { lockUnifiedExpenseCreditScope } from './unifiedEmployeeExpenseCreditDraft';
 import { readProductClaimBalances, productClaimSchemaAvailable } from '@/lib/services/productTargetClaimRolloverService';
 import { allocateProductTargetPayout } from '@/lib/services/productTargetPayoutAllocationService';
-import type { EmployeeExpenseScope } from './unifiedEmployeeExpenseAllocation';
+import type { EmployeeExpenseScope, ExpenseSourceSlice } from './unifiedEmployeeExpenseAllocation';
 
 const fail=(message:string):never=>{throw new Error(message);};
 const pos=(n:number)=>Number.isSafeInteger(n)&&n>0;
@@ -74,7 +74,7 @@ export async function appendUnifiedProductAllocation(tx:Transaction,scope:Employ
  if(!pos(input.amountMinor)||!pos(input.ledgerDebitId))return fail('Invalid product expense allocation');
  const r=await allocateProductTargetPayout(tx,{tenantId:scope.tenantId,branchId:scope.branchId,actorUserId},{
    creditPostingId:input.postingId,payoutLedgerEntryId:input.ledgerDebitId,amountMinor:input.amountMinor,
-   requestId:unifiedProductAllocationRequestId(input.expenseRequestId,input.postingId),reason:'Unified employee expense exact waterfall allocation'});
+   requestId:unifiedProductAllocationRequestId(input.expenseRequestId,input.postingId),reason:'Unified employee expense exact waterfall allocation'},true);
  if(r.replayed||r.allocation.AmountMinor!==input.amountMinor||r.allocation.PayoutLedgerEntryID!==input.ledgerDebitId)
    return fail('Product allocation must match newly posted expense');
  return r.allocation.AllocationID;
@@ -85,10 +85,10 @@ export async function appendUnifiedProductAllocation(tx:Transaction,scope:Employ
 export async function proveUnifiedProductExpenseReplay(tx:Transaction,scope:EmployeeExpenseScope,input:{expenseRequestId:string;ledgerDebitId:number;eventId:number}){
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId)
    .input('emp',sql.Int,scope.employeeId).input('month',sql.Char(7),scope.payrollMonth).input('event',sql.BigInt,input.eventId).query(`
-   SELECT l.AmountMinor,s.CreditLedgerEntryID FROM dbo.EmployeeExpenseAllocationLine l WITH(UPDLOCK,HOLDLOCK)
+   SELECT SUM(CONVERT(decimal(38,0),l.AmountMinor)) AmountMinor,s.OriginCreditEntryID CreditLedgerEntryID FROM dbo.EmployeeExpenseAllocationLine l WITH(UPDLOCK,HOLDLOCK)
    JOIN dbo.EmployeeExpenseAllocationSource s WITH(UPDLOCK,HOLDLOCK) ON s.SourceSliceID=l.SourceSliceID
    WHERE l.EventID=@event AND l.TenantID=@tenant AND l.BranchID=@branch AND l.EmpID=@emp AND l.PayrollMonth=@month
-     AND l.LineKind=N'consume' AND s.SourceKind=N'product_target';
+     AND l.LineKind=N'consume' AND s.CostCenter=N'retail-product' GROUP BY s.OriginCreditEntryID;
    `);
  for(const row of r.recordset){
    const a=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId)
@@ -97,11 +97,48 @@ export async function proveUnifiedProductExpenseReplay(tx:Transaction,scope:Empl
      SELECT TOP(2) p.PostingID,a.OperationRequestID FROM dbo.ProductTargetLedgerPosting p WITH(UPDLOCK,HOLDLOCK)
      JOIN dbo.ProductTargetPayoutAllocation a WITH(UPDLOCK,HOLDLOCK) ON a.CreditPostingID=p.PostingID
       AND a.TenantID=p.TenantID AND a.BranchID=p.BranchID AND a.SellerEmpID=p.SellerEmpID
-     WHERE p.TenantID=@tenant AND p.BranchID=@branch AND p.SellerEmpID=@emp AND p.PayrollMonth=@month AND p.LedgerEntryID=@ledger AND p.Kind=N'credit'
+     WHERE p.TenantID=@tenant AND p.BranchID=@branch AND p.SellerEmpID=@emp AND p.PayrollMonth<=@month AND p.LedgerEntryID=@ledger AND p.Kind=N'credit'
        AND a.PayrollMonth=@month AND a.PayoutLedgerEntryID=@debit AND a.Kind=N'allocate' AND a.AmountMinor=@amount
        AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetPayoutAllocation z WITH(UPDLOCK,HOLDLOCK) WHERE z.OriginalAllocationID=a.AllocationID AND z.Kind=N'reverse');
      `);
    if(a.recordset.length!==1||!eq(String(a.recordset[0].OperationRequestID),unifiedProductAllocationRequestId(input.expenseRequestId,Number(a.recordset[0].PostingID))))
       return fail('Product expense replay lacks active exact product allocation');
+ }
+}
+
+/** Verify all current direct/carried slices by original product posting. A
+ * single generic destination ledger credit can contain several roots, and a
+ * root can have several slices in one month. The independent claim remaining
+ * must agree with the SUM of exactly proved available slices, not each slice.
+ */
+export async function proveUnifiedProductSourceGroups(tx:Transaction,scope:EmployeeExpenseScope,actorUserId:number,sources:ReadonlyArray<ExpenseSourceSlice>,postingBySourceSlice:Map<number,number>){
+ const groups=new Map<number,ExpenseSourceSlice[]>();
+ for(const s of sources){
+   if(s.costCenter!=='retail-product')continue;
+   if(!s.originCreditEntryId||!s.originScope||s.originScope.branchId!==scope.branchId||s.originScope.employeeId!==scope.employeeId||
+      !eq(s.originScope.tenantId,scope.tenantId)||s.originScope.payrollMonth>scope.payrollMonth||!['product_target','carryover'].includes(s.kind))
+      return fail('Invalid unified product root scope');
+   const g=groups.get(s.originCreditEntryId)??[];g.push(s);groups.set(s.originCreditEntryId,g);
+ }
+ const productScope={tenantId:scope.tenantId,branchId:scope.branchId,actorUserId};
+ for(const [root,group] of groups){
+   const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId).input('ledger',sql.Int,root).query(`
+     SELECT TOP(2) p.PostingID FROM dbo.ProductTargetLedgerPosting p WITH(UPDLOCK,HOLDLOCK)
+     WHERE p.TenantID=@tenant AND p.BranchID=@branch AND p.LedgerEntryID=@ledger AND p.Kind=N'credit'
+       AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetLedgerPosting z WITH(UPDLOCK,HOLDLOCK) WHERE z.OriginalPostingID=p.PostingID AND z.Kind=N'reversal');
+   `);
+   if(r.recordset.length!==1)return fail('Retail root posting not proved or reversed');
+   const posting=await readProductPostingById(tx,productScope,Number(r.recordset[0].PostingID));
+   if(posting.Kind!=='credit'||posting.LedgerEntryID!==root||posting.SellerEmpID!==scope.employeeId||group.some(s=>s.originScope?.payrollMonth!==posting.PayrollMonth))
+     return fail('Unified root posting scope mismatch');
+   if(!await productClaimSchemaAvailable(tx,productScope))return fail('Product claim schema unavailable');
+   const claim=await readProductClaimBalances(tx,productScope,posting,true);
+   if(claim.moves.length||!claim.funded.has(scope.payrollMonth))return fail('Legacy product rollover or missing current claim requires review');
+   const available=group.reduce((n,s)=>n+Math.max(0,s.netCapacityMinor-s.consumedMinor),0);
+   if(!Number.isSafeInteger(available)||available!==claim.remaining.get(scope.payrollMonth))return fail('Product claim and unified source capacities do not reconcile');
+   for(const s of group){
+     if(postingBySourceSlice.has(s.sourceSliceId))return fail('Duplicate product source slice identity');
+     postingBySourceSlice.set(s.sourceSliceId,posting.PostingID);
+   }
  }
 }

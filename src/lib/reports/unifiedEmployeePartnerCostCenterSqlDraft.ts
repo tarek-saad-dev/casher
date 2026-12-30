@@ -19,7 +19,7 @@ export async function readUnifiedEmployeePartnerCostCenterDraft(tx:Transaction,s
  // Existing proof reader takes the shared branch product lock and enforces
  // exact posting, payout and claim scope. Count the same product allocation
  // only once, never add the unified receipt retail slice to that proved amount.
- const proof=await readPartnerProductAllocationEvidenceInTransaction(tx,scope,month);
+ const proof=await readPartnerProductAllocationEvidenceInTransaction(tx,scope,month,true);
  const knownProduct=new Map(proof.cashSlices.filter(r=>r.employeeId===employeeId).map(r=>[r.cashMoveId,r]));
  const req=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId)
   .input('emp',sql.Int,employeeId).input('month',sql.Char(7),month);

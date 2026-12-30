@@ -9,7 +9,7 @@ const same=(a:unknown,b:unknown)=>a===null&&b===null||a!==null&&b!==null&&String
  * immutable parent source slice; incoming credit may be split across origins.
  * No retail claims or cross-branch cash settlement accepted in this increment. */
 export async function proveCarryoverIncomingSource(tx:Transaction,s:EmployeeExpenseScope,input:{
- sourceSliceId:number;sourceLedgerId:number;parentLineId:number;creditMinor:number;sliceMinor:number;center:string;originId:unknown;originBranch:unknown;originMonth:unknown;reducedMinor:number;
+ sourceSliceId:number;sourceLedgerId:number;parentLineId:number;creditMinor:number;sliceMinor:number;center:string;allowRetailDraft?:boolean;originId:unknown;originBranch:unknown;originMonth:unknown;reducedMinor:number;
 }){
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,s.tenantId).input('branch',sql.Int,s.branchId).input('emp',sql.Int,s.employeeId)
    .input('month',sql.Char(7),s.payrollMonth).input('slice',sql.BigInt,input.sourceSliceId).input('parent',sql.BigInt,input.parentLineId).input('incoming',sql.Int,input.sourceLedgerId).query(`
@@ -36,7 +36,7 @@ export async function proveCarryoverIncomingSource(tx:Transaction,s:EmployeeExpe
       AND (SELECT COUNT_BIG(*) FROM dbo.TblEmpLedgerEntry z WITH(HOLDLOCK) WHERE z.RefType=debit.RefType AND z.EmpID=debit.EmpID AND z.BranchID=debit.BranchID)=2
       AND debit.EntryDate=EOMONTH(CONVERT(date,outgoing.PayrollMonth+N'-01')) AND credit.EntryDate=CONVERT(date,incoming.PayrollMonth+N'-01');`);
  const p=r.recordset[0];
- if(r.recordset.length!==1||Number(p.ParentMinor)!==input.sliceMinor||Number(p.CreditMinor)!==input.creditMinor||p.CostCenter!==input.center||input.center==='retail-product'
+ if(r.recordset.length!==1||Number(p.ParentMinor)!==input.sliceMinor||Number(p.CreditMinor)!==input.creditMinor||p.CostCenter!==input.center||(input.center==='retail-product'&&!input.allowRetailDraft)
     ||!same(p.OriginCreditEntryID,input.originId)||!same(p.OriginBranchID,input.originBranch)||!same(p.OriginPayrollMonth,input.originMonth)
     ||p.OutReversed!==p.InReversed||(p.OutReversed&&input.reducedMinor!==input.sliceMinor))
   return fail('Incoming carryover origin or paired reversal proof unavailable');

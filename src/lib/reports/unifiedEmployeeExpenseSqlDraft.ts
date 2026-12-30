@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createUnifiedExpenseDraft, type ImmutableExpenseReceipt } from './unifiedEmployeeExpenseDraftTransaction';
 import { type EmployeeExpenseScope, type ExpenseSourceSlice, type UnifiedExpenseIntent, type UnifiedExpensePlan } from './unifiedEmployeeExpenseAllocation';
 import { proveCarryoverIncomingSource } from './unifiedEmployeeCarryoverEvidenceDraft';
-import { proveDirectProductExpenseSource, appendUnifiedProductAllocation, proveUnifiedProductExpenseReplay } from './unifiedEmployeeProductBridgeDraft';
+import { proveUnifiedProductSourceGroups, appendUnifiedProductAllocation, proveUnifiedProductExpenseReplay } from './unifiedEmployeeProductBridgeDraft';
 import { singleUnifiedExpenseScopeLockSql, lockUnifiedExpenseEmployeeLedgerSql } from './unifiedEmployeeExpenseDraftLockSql';
 
 /** Fixed OFF until all product claim/read/write/transfer/reversal and report
@@ -41,7 +41,7 @@ async function balance(tx:Transaction,s:EmployeeExpenseScope):Promise<number>{
 }
 export { balance as readUnifiedEmployeeExpenseDraftBalance };
 const directReasons:ReadonlySet<string>=new Set(['employee_funding','tip','hourly_wage','monthly_salary','target','commission','bonus']);
-async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:number,productPostingByLedger:Map<number,number>):Promise<ExpenseSourceSlice[]>{
+async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:number,productPostingBySlice:Map<number,number>):Promise<ExpenseSourceSlice[]>{
   const locked=await bind(tx,s).query(lockUnifiedExpenseEmployeeLedgerSql);
   if(locked.recordset.some(row=>!row.IsVoided&&(row.EntryReason==='product_target_reversal'||
       String(row.RefType??'').startsWith('ProductTargetClaimRollover:'))))return fail('Retail claim lifecycle adapter is not ready');
@@ -75,7 +75,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     const kind=String(row.SourceKind),center=String(row.CostCenter);
     // Direct current-month product credits require exact synchronized claim
     // proof; typed transfer and reversal lifecycle remain explicitly blocked.
-    const pairedCarryover=kind==='carryover'&&row.ParentTransferLineID!==null&&center!=='retail-product';
+    const pairedCarryover=kind==='carryover'&&row.ParentTransferLineID!==null;
     if((row.ParentTransferLineID!==null&&!pairedCarryover)||
       ((kind==='settlement'||kind==='carryover')&&center!=='unknown'&&!pairedCarryover))
       return fail('Retail/cross-branch transfer lifecycle adapter is not ready');
@@ -86,14 +86,13 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     if(reduced>originalSliceMinor||consumed>originalSliceMinor)return fail('Expense source consumption exceeds original slice');
     if(pairedCarryover){
       await proveCarryoverIncomingSource(tx,s,{sourceSliceId:id(row.SourceSliceID),sourceLedgerId:id(row.CreditLedgerEntryID),parentLineId:id(row.ParentTransferLineID),creditMinor,
-        sliceMinor:originalSliceMinor,center,originId:row.OriginCreditEntryID,originBranch:row.OriginBranchID,originMonth:row.OriginPayrollMonth,reducedMinor:reduced});
+        sliceMinor:originalSliceMinor,center,originId:row.OriginCreditEntryID,originBranch:row.OriginBranchID,originMonth:row.OriginPayrollMonth,reducedMinor:reduced,allowRetailDraft:center==='retail-product'});
     }
     if(kind==='product_target'){
       if(center!=='retail-product'||row.IsVoided||originalSliceMinor!==creditMinor||id(row.OriginCreditEntryID)!==id(row.CreditLedgerEntryID)
-        ||id(row.OriginBranchID)!==s.branchId||String(row.OriginPayrollMonth)!==s.payrollMonth||productPostingByLedger.has(id(row.CreditLedgerEntryID)))
+        ||id(row.OriginBranchID)!==s.branchId||String(row.OriginPayrollMonth)!==s.payrollMonth)
         return fail('Direct product source identity is incomplete');
-      const posting=await proveDirectProductExpenseSource(tx,s,actorUserId,id(row.CreditLedgerEntryID),originalSliceMinor,reduced,consumed);
-      productPostingByLedger.set(id(row.CreditLedgerEntryID),posting.PostingID);
+
     }
     sources.push({scope:s,sourceSliceId:id(row.SourceSliceID),creditEntryId:id(row.CreditLedgerEntryID),
       creditDirection:'credit',kind:kind as ExpenseSourceSlice['kind'],creditMinor,originalSliceMinor,
@@ -102,8 +101,9 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
       originScope:row.OriginCreditEntryID===null?null:{...s,branchId:id(row.OriginBranchID),payrollMonth:String(row.OriginPayrollMonth)},
     });
   }
-  if(locked.recordset.some(row=>!row.IsVoided&&row.EntryReason==='product_target'&&!productPostingByLedger.has(id(row.ID))))
+  if(locked.recordset.some(row=>!row.IsVoided&&row.EntryReason==='product_target'&&!sources.some(s=>s.kind==='product_target'&&s.creditEntryId===id(row.ID))))
     return fail('Product credit has no new immutable source proof; historical attribution prohibited');
+  await proveUnifiedProductSourceGroups(tx,s,actorUserId,sources,productPostingBySlice);
   return sources;
 }
 export { readSources as readUnifiedEmployeeExpenseDraftSources };
@@ -178,7 +178,7 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
  if(input.signedTenantId.toLowerCase()!==intent.scope.tenantId.toLowerCase()||input.signedActiveBranchId!==intent.scope.branchId
    ||!Number.isSafeInteger(input.actorUserId)||input.actorUserId<=0)return fail('Signed employee expense scope mismatch');
  let canonicalResult:T|undefined,replayInvID:number|undefined;
- const productPostingByLedger=new Map<number,number>();
+ const productPostingBySlice=new Map<number,number>();
  const result=await createUnifiedExpenseDraft({
    async withSerializableTransaction(run){
      const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -211,7 +211,7 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
        },
        async assertNewWriteOperationalContext(){await input.verifyOperationalContext(tx);},
        async readLockedSourceProjection(){
-         return {sources:await readSources(tx,intent.scope,input.actorUserId,productPostingByLedger),balanceBeforeMinor:await balance(tx,intent.scope)};
+         return {sources:await readSources(tx,intent.scope,input.actorUserId,productPostingBySlice),balanceBeforeMinor:await balance(tx,intent.scope)};
        },
        async postOneCanonicalExpense(){
          canonicalResult=await input.postCanonicalExpense(tx);
@@ -223,13 +223,17 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
        },
        async readLockedBalance(){return balance(tx,intent.scope);},
        async appendImmutableReceiptAndSlices(command,fingerprint,posted,plan){
+         const byPosting=new Map<number,number>();
          for(const slice of plan.slices){
-           if(slice.kind!=='product_target')continue;
-           const postingId=productPostingByLedger.get(slice.creditEntryId??-1);
+           if(slice.costCenter!=='retail-product')continue;
+           const postingId=productPostingBySlice.get(slice.sourceSliceId??-1);
            if(postingId===undefined)return fail('Product allocation lacks exact product posting');
-           await appendUnifiedProductAllocation(tx,command.scope,input.actorUserId,{expenseRequestId:command.requestId,
-             postingId,ledgerDebitId:posted.ledgerDebitId,amountMinor:slice.amountMinor});
+           const n=(byPosting.get(postingId)??0)+slice.amountMinor;
+           if(!Number.isSafeInteger(n))return fail('Product allocation amount exceeds exact range');
+           byPosting.set(postingId,n);
          }
+         for(const [postingId,amountMinor] of byPosting)await appendUnifiedProductAllocation(tx,command.scope,input.actorUserId,{expenseRequestId:command.requestId,
+             postingId,ledgerDebitId:posted.ledgerDebitId,amountMinor});
          return append(tx,command,fingerprint,posted,plan,input.actorUserId);
        },
      });await tx.commit();return value;}catch(error){try{await tx.rollback();}catch{/* already rolled back */}throw error;}
