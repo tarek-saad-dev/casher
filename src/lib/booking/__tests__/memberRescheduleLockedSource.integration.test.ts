@@ -1220,4 +1220,29 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }
   },30000);
 
+  it('scoped restore acquires fresh exact claims before restoring a cancelled booking, never overwrites a competing claim',async()=>{
+    const {restoreScopedBookingInTx}=await import('../claims/scopedBookingRestore');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const day=shiftBusinessDate(getCairoBusinessDate(),2),start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0})),end=new Date(start.getTime()+1800000);
+      await putScopedBooking(tx,9042,{...strictInterval,businessDate:day,startAt:start,endAt:end});
+      await tx.request().input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET Status=N'cancelled',BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='15:00',EndTime='15:30',Source=N'website',CancelledAt=SYSUTCDATETIME() WHERE BookingID=9042;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9042,77,9,1,200,30)");
+      const claims=bindBookingSlotClaimTx(tx);
+      await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9043,startAt:start,endAt:end});
+      const args={bookingId:9042,tenantId:tenant,branchId:1};
+      await expect(restoreScopedBookingInTx(tx,args,env)).rejects.toThrow();
+      const before=await tx.request().query("SELECT Status FROM dbo.Bookings WHERE BookingID=9042");expect(before.recordset[0].Status).toBe('cancelled');expect((await claims.listByBookingId(9042)).length).toBe(0);
+      await claims.deleteByBookingId(9043);
+      await expect(restoreScopedBookingInTx(tx,{...args,tenantId:foreign},env)).rejects.toThrow();
+      expect(await restoreScopedBookingInTx(tx,args,env)).toMatchObject({handled:true,restored:true});
+      expect((await claims.listByBookingId(9042)).length).toBe(6);
+      const after=await tx.request().query("SELECT Status,CancelledAt FROM dbo.Bookings WHERE BookingID=9042");expect(after.recordset[0]).toMatchObject({Status:'confirmed',CancelledAt:null});
+      expect(await restoreScopedBookingInTx(tx,args,env)).toMatchObject({handled:true,restored:false});
+      expect((await claims.listByBookingId(9042)).length).toBe(6);
+    });
+  });
+
 });
