@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { beforeAll, afterAll, describe, it, vi } from 'vitest';
 vi.mock('server-only',()=>({}));
 import { executeUnifiedEmployeeExpenseSqlDraft, UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '../unifiedEmployeeExpenseSqlDraft';
+import { readUnifiedEmployeePartnerCostCenterDraft } from '../unifiedEmployeePartnerCostCenterSqlDraft';
 import { captureNewProductExpenseSource } from '../unifiedEmployeeProductBridgeDraft';
 import { reverseProductTargetPayoutAllocation } from '@/lib/services/productTargetPayoutAllocationService';
 import { postProductTargetCredit } from '@/lib/services/productTargetLedgerService';
-import { captureNewCashCreditSource, lockUnifiedExpenseCreditScope } from '../unifiedEmployeeExpenseCreditDraft';
+import { captureNewCashCreditSource, captureNewMonthlySalarySource, lockUnifiedExpenseCreditScope } from '../unifiedEmployeeExpenseCreditDraft';
 import type { UnifiedExpenseIntent } from '../unifiedEmployeeExpenseAllocation';
 
 const enabled=process.env.CASHER_UNIFIED_EXPENSE_DRAFT_FIXTURE==='1';
@@ -68,7 +69,7 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
       Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID bigint NULL,CashMoveID int NULL,IsVoided bit DEFAULT 0,CreatedByUserID int NULL,AttendanceID int NULL,Notes nvarchar(500),CreatedAt datetime2 NULL);
     INSERT dbo.Location VALUES(3,'${tenant}'),(1,'${other}');
     INSERT dbo.TblBranch VALUES(3,1),(1,1);
-    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}');
+    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}');
     INSERT dbo.FixtureDayShift VALUES(81,6,1);
     INSERT dbo.TblExpINCat VALUES(5,'${tenant}',N'مصروفات'),(6,'${tenant}',N'ايرادات');INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
     INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
@@ -202,14 +203,42 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
     assert.deepEqual(r.recordset.map(x=>[Number(x.BalanceAfterMinor),x.SourceKind,Number(x.AmountMinor),Number(x.PaidMinor),x.PayoutLedgerEntryID===x.LedgerEntryID]),[[600,'product_target',400,400,true]]);
     const after=await totals();
     assert.equal(Number(after.cash),Number(before.cash)+1);
+    const reportTx=new sql.Transaction(db);await reportTx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      const report=await readUnifiedEmployeePartnerCostCenterDraft(reportTx,scope,'2026-12',27);
+      if(report.state!=='proof-only')throw Error('Expected current period proof');
+      assert.deepEqual(report.accrual,{state:'proved',ordinaryAccruedMinor:0,productNetMinor:1000});
+      assert.deepEqual(report.expenses,[{cashMoveId:first.cashMoveId,cashMinor:400,retailProductMinor:400,ordinaryPayrollMinor:0,employeeFundingMinor:0,tipsMinor:0,debtMinor:0,unattributedMinor:0}]);
+      assert.deepEqual(await readUnifiedEmployeePartnerCostCenterDraft(reportTx,scope,'2026-11',27),{state:'historical-preserved'});
+      await reportTx.commit();
+    }catch(error){try{await reportTx.rollback()}catch{}throw error;}
     await run(req(12,27,500));
     const allocation=(await query("SELECT TOP(1) AllocationID FROM dbo.ProductTargetPayoutAllocation ORDER BY AllocationID")).recordset[0];
     const correction=new sql.Transaction(db);await correction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     try{await reverseProductTargetPayoutAllocation(correction,scope,{allocationId:allocation.AllocationID,requestId:'11111111-1111-4111-8111-111111111112',reason:'isolated fixture legacy allocation correction'});await correction.commit();}
     catch(error){try{await correction.rollback()}catch{}throw error;}
     const beforeReplay=await totals();await assert.rejects(()=>run(intent));await assert.rejects(()=>run(req(14,27,20)));
+    const staleReport=new sql.Transaction(db);await staleReport.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{await assert.rejects(()=>readUnifiedEmployeePartnerCostCenterDraft(staleReport,scope,'2026-12',27));}finally{await staleReport.rollback();}
     assert.deepEqual(await totals(),beforeReplay);
     await assert.rejects(()=>run(req(13,23,100))); // older unmapped product history remains blocked
    }finally{vi.unstubAllEnvs();}
+ });
+ it('new monthly salary exact noncash source has one salary credit and one later generic expense; no extra cash',async()=>{
+  const intent=req(15,28,700),s=intent.scope,before=await totals();
+  const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    await lockUnifiedExpenseCreditScope(tx,s);
+    await new sql.Request(tx).query(`INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided,CreatedByUserID)
+     VALUES(3,28,'2026-12-30',N'credit',N'monthly_salary',20,'2026-12',N'MonthlySalary:2026-12',28,NULL,0,7)`);
+    await captureNewMonthlySalarySource(tx,s,{amount:20,postingDate:'2026-12-30',actorUserId:7});
+    await tx.commit();
+  }catch(e){try{await tx.rollback()}catch{}throw e;}
+  assert.deepEqual(await totals(),before);
+  await run(intent);
+  const r=await query(`SELECT e.BalanceAfterMinor,s.SourceKind,l.AmountMinor FROM dbo.EmployeeExpenseAllocationEvent e
+    JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID WHERE e.EmpID=28;`);
+  assert.deepEqual(r.recordset.map(x=>[Number(x.BalanceAfterMinor),x.SourceKind,Number(x.AmountMinor)]),[[1300,'monthly_salary',700]]);
+  const after=await totals();assert.equal(Number(after.cash),Number(before.cash)+1);
  });
 });

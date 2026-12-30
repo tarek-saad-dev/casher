@@ -1,4 +1,5 @@
 import 'server-only';
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 
 import { getPool, sql } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -262,6 +263,7 @@ export async function postMonthlySalaryEntitlements(params: {
   empId?: number | null;
   dryRun?: boolean;
   createdByUserId?: number | null;
+  unifiedSourceTenantId?:string;
 }): Promise<MonthlySalaryPostResult> {
   if (!isEmployeeLedgerDualWriteEnabled()) {
     throw new EmployeeLedgerMonthlySalaryError(
@@ -339,7 +341,14 @@ export async function postMonthlySalaryEntitlements(params: {
   const transaction = new sql.Transaction(pool);
   await transaction.begin();
 
+  const captureSources=UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&params.month>='2026-12';
+  const sourceScope=(empId:number)=>({tenantId:params.unifiedSourceTenantId!,branchId,employeeId:empId,payrollMonth:params.month});
   try {
+    if(captureSources){
+      if(!params.unifiedSourceTenantId)throw new EmployeeLedgerMonthlySalaryError('Missing signed tenant for source capture');
+      const {lockUnifiedExpenseCreditScope}=await import('@/lib/reports/unifiedEmployeeExpenseCreditDraft');
+      for(const emp of [...employees].sort((a,b)=>a.empId-b.empId))await lockUnifiedExpenseCreditScope(transaction,sourceScope(emp.empId));
+    }
     for (const emp of [...employees].sort((a,b)=>a.empId-b.empId)) {
       const notes = buildMonthlySalaryNote(params.month);
       try {
@@ -370,6 +379,10 @@ export async function postMonthlySalaryEntitlements(params: {
           transaction,
         );
 
+        if(captureSources&&outcome==='inserted'){
+          const {captureNewMonthlySalarySource}=await import('@/lib/reports/unifiedEmployeeExpenseCreditDraft');
+          await captureNewMonthlySalarySource(transaction,sourceScope(emp.empId),{amount:emp.baseSalary,postingDate,actorUserId:params.createdByUserId});
+        }
         const row = rows.find((r) => r.empId === emp.empId);
         if (row) {
           if (outcome === 'inserted') {
@@ -384,6 +397,7 @@ export async function postMonthlySalaryEntitlements(params: {
           }
         }
       } catch (err: unknown) {
+        if(captureSources)throw err; // Never commit a salary credit without its immutable source.
         counts.errors++;
         const row = rows.find((r) => r.empId === emp.empId);
         if (row) {

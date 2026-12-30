@@ -58,3 +58,36 @@ export async function captureNewCashCreditSource(tx:Transaction,s:EmployeeExpens
    `);
  if(r.recordset.length!==1)return reject('New employee credit lacks exact cash linkage');
 }
+
+/** Called after the canonical monthly salary writer reported a fresh insert
+ * in this same transaction. Exact typed noncash payroll proof; no historical
+ * lookup/backfill or inferred attendance/ordinary purpose. */
+export async function captureNewMonthlySalarySource(tx:Transaction,s:EmployeeExpenseScope,input:{
+ amount:number;postingDate:string;actorUserId?:number|null;
+}){
+ const amountMinor=Math.round(input.amount*100);
+ if(!Number.isSafeInteger(amountMinor)||amountMinor<=0||Math.abs(input.amount*100-amountMinor)>1e-6||
+    !Number.isSafeInteger(input.actorUserId)||!input.actorUserId||input.actorUserId<=0)return reject('Invalid exact salary source');
+ const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,s.tenantId).input('branch',sql.Int,s.branchId)
+  .input('emp',sql.Int,s.employeeId).input('month',sql.Char(7),s.payrollMonth).input('date',sql.Date,input.postingDate)
+  .input('amount',sql.BigInt,amountMinor).input('actor',sql.Int,input.actorUserId).query(`
+  IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51493,'New salary source requires existing transaction',1;
+  DECLARE @entry int;
+  IF (SELECT COUNT_BIG(*) FROM dbo.TblEmpLedgerEntry l WITH(UPDLOCK,HOLDLOCK)
+    JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=l.EmpID AND e.TenantId=@tenant
+    WHERE l.BranchID=@branch AND l.EmpID=@emp AND l.PayrollMonth=@month AND l.EntryReason=N'monthly_salary' AND l.EntryDirection=N'credit'
+      AND l.RefType=N'MonthlySalary:'+@month AND l.RefID=@emp AND l.IsVoided=0)<>1
+    THROW 51494,'Salary credit identity is ambiguous',1;
+  SELECT @entry=l.ID FROM dbo.TblEmpLedgerEntry l WITH(UPDLOCK,HOLDLOCK)
+    JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=l.EmpID AND e.TenantId=@tenant
+    WHERE l.BranchID=@branch AND l.EmpID=@emp AND l.PayrollMonth=@month AND l.EntryReason=N'monthly_salary' AND l.EntryDirection=N'credit'
+     AND l.RefType=N'MonthlySalary:'+@month AND l.RefID=@emp AND l.IsVoided=0 AND l.Amount*100=@amount AND l.EntryDate=@date
+     AND l.CreatedByUserID=@actor AND l.CashMoveID IS NULL AND l.AttendanceID IS NULL;
+  IF @entry IS NULL THROW 51495,'Salary credit lacks exact noncash posting proof',1;
+  INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
+   OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+  OUTPUT INSERTED.SourceSliceID
+  VALUES(@tenant,@branch,@emp,@month,@entry,@amount,1,@amount,N'monthly_salary',N'ordinary-payroll',@entry,@branch,@month,@actor);
+  `);
+ if(r.recordset.length!==1)return reject('Salary source receipt missing');
+}

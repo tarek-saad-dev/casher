@@ -1,3 +1,4 @@
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { requireBranchOperationAccess } from '@/lib/branch/context';
@@ -41,6 +42,7 @@ export async function POST(request: NextRequest) {
       empId,
       dryRun,
       createdByUserId: auth.userId,
+      ...(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE?{unifiedSourceTenantId:auth.tenantId}:{}),
     });
 
     return NextResponse.json({ ...result, branchId: branch.branchId });

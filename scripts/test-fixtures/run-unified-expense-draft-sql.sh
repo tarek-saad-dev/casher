@@ -32,4 +32,4 @@ sqlcmd -d CasherUnifiedExpenseDraftSmoke -Q 'CREATE TABLE dbo.CasherFixtureMarke
 sqlcmd -d CasherUnifiedExpenseDraftSmoke < docs/finance/unified-employee-expense-evidence-draft.sql
 sudo nsenter -t "$pid" -n -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups env -i \
  PATH="$PATH" HOME="$fixture_home" TMPDIR="$fixture_home" CI=true CASHER_UNIFIED_EXPENSE_DRAFT_FIXTURE=1 CASHER_UNIFIED_EXPENSE_NETWORK_NONE=1 CASHER_UNIFIED_EXPENSE_DRAFT_PASSWORD="$sa" \
- node node_modules/vitest/vitest.mjs run src/lib/reports/__tests__/unifiedEmployeeExpenseSqlDraftRealSql.test.ts src/lib/reports/__tests__/unifiedEmployeeProductBridgeDraft.test.ts
+ node node_modules/vitest/vitest.mjs run src/lib/reports/__tests__/unifiedEmployeeExpenseSqlDraftRealSql.test.ts src/lib/reports/__tests__/unifiedEmployeeProductBridgeDraft.test.ts src/lib/reports/__tests__/unifiedEmployeePartnerCostCenterDraft.test.ts
