@@ -6,11 +6,8 @@ import { resetCashMoveReversalColumnsCache, setCashMoveReversalColumnsCacheForTe
 const fixtures = vi.hoisted(() => ({ getPool: vi.fn() }));
 vi.mock('@/lib/db', async () => ({ getPool: fixtures.getPool, sql: (await import('mssql')).default }));
 vi.mock('@/lib/branch', () => ({
-  requireActiveBranchContext: async () => ({ branchId: 1 }),
+  requireActiveBranchContext: async () => ({ branchId: 1, tenantId:'abc00000-0000-4000-8000-000000000001' }),
   isActiveBranchContext: (ctx: { branchId: number }) => ctx.branchId === 1,
-}));
-vi.mock('@/platform/masterData/tenantScope', () => ({
-  tenantIdForBranchContext: async () => 'abc00000-0000-4000-8000-000000000001',
 }));
 import { GET } from '@/app/api/treasury/period-summary/route';
 
@@ -46,6 +43,10 @@ it.skipIf(!password)('executes exact report SQL: preserves old history; excludes
       CREATE TABLE dbo.TblNewDay(NewDay date, Status bit, BranchID int);
       CREATE TABLE dbo.TblUser(UserID int PRIMARY KEY, UserName nvarchar(100));
       CREATE TABLE dbo.TenantMembership(LegacyUserId int, TenantId uniqueidentifier);
+      CREATE TABLE dbo.Tenant(TenantId uniqueidentifier PRIMARY KEY, Status nvarchar(20));
+      CREATE TABLE dbo.Location(LocationId uniqueidentifier, TenantId uniqueidentifier, LegacyBranchId int, BranchCode nvarchar(30), Timezone nvarchar(30), Status nvarchar(20));
+      INSERT dbo.Tenant VALUES('${tenant}',N'active'),('abc00000-0000-4000-8000-000000000002',N'active');
+      INSERT dbo.Location VALUES(NEWID(),'${tenant}',1,N'FixtureOne',N'Africa/Cairo',N'active'),(NEWID(),'abc00000-0000-4000-8000-000000000002',3,N'FixtureOther',N'Africa/Cairo',N'active');
       INSERT dbo.TblShiftMove VALUES(1,1,7),(3,3,7);
       INSERT dbo.TblPaymentMethods VALUES(1,N'Cash'),(2,N'Card');
       INSERT dbo.TblExpINCat VALUES(1,N'Synthetic credit','${tenant}'),(2,N'Synthetic expense','${tenant}'),(3,N'تحويل بين طرق الدفع','${tenant}');
@@ -109,6 +110,13 @@ it.skipIf(!password)('executes exact report SQL: preserves old history; excludes
     expect(historic.summary.transactionsCount).toBe(2);
     const bad=await GET(new NextRequest('https://example.test/api/treasury/period-summary?dateFrom=2026-02-30&dateTo=2026-12-02'));
     expect(bad.status).toBe(400);
+    await pool.request().batch("INSERT dbo.Location VALUES(NEWID(),'abc00000-0000-4000-8000-000000000002',1,N'FixtureDuplicate',N'Africa/Cairo',N'active');");
+    const beforeDuplicate=seen.length;
+    const ambiguous=await GET(new NextRequest('https://example.test/api/treasury/period-summary?dateFrom=2026-12-01&dateTo=2026-12-02'));
+    expect(ambiguous.status).toBe(403);
+    expect(await ambiguous.json()).not.toHaveProperty('summary');
+    expect(seen.slice(beforeDuplicate).some(q=>q.includes('dbo.TblCashMove'))).toBe(false);
+    await pool.request().batch("DELETE dbo.Location WHERE BranchCode=N'FixtureDuplicate';");
     setCashMoveReversalColumnsCacheForTests(false);
     await pool.request().batch('ALTER TABLE dbo.TblCashMove DROP COLUMN IsReversed, ReversalOfCashMoveId;');
     const legacy = await call('2026-12-01','2026-12-02');

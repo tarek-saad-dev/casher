@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { periodTreasuryLivePolicySql, TREASURY_PERIOD_LIVE_FROM } from '@/lib/treasury/periodTreasuryLivePolicySql';
 import { buildTreasuryIncomeBreakdown } from '@/lib/treasury/incomeBreakdown';
-import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
-import { isTenantContextError } from '@/platform/tenant/tenantContext';
+import { resolveLegacyBranchTenantId, tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
+import { isTenantContextError, TenantContextError } from '@/platform/tenant/tenantContext';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 
 /**
@@ -50,6 +50,11 @@ export async function GET(request: NextRequest) {
     }
 
     const tenantId = await tenantIdForBranchContext(branch, db);
+    // Legacy cash rows carry BranchID, not TenantID. Prove this active branch
+    // has exactly one active tenant owner before returning any monetary rows.
+    if (await resolveLegacyBranchTenantId(branch.branchId, db) !== tenantId) {
+      throw new TenantContextError('TENANT_CONTEXT_UNRESOLVED', 'Treasury branch tenant ownership mismatch');
+    }
 
     // ── 1. Load all payment methods ────────────────────────────────────────
     const pmResult = await db.request().query(`
