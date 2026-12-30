@@ -6,6 +6,8 @@ let pool:mssql.ConnectionPool|null=null;let approved=false,poolCalls=0;
 let target:'local'|'cloud'='local',configDb='last132_agent';
 vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getCurrentDbTarget:()=>target,getDbConnectionInfo:()=>({target,local:{database:configDb}}),getPool:async()=>{poolCalls++;if(!approved||!pool||target!=='local')throw Error('ISOLATED_POOL_REQUIRED');return pool;}}));
 import {GET} from '@/app/api/internal/member-booking/readiness/route';
+import {GET as factsGET} from '@/app/api/internal/member-booking/reschedule-schema-facts/route';
+import {MEMBER_MOVE_FACT_KEYS} from '@/lib/booking/memberRescheduleInstalledSchema';
 import {GET as rescheduleGET} from '@/app/api/internal/member-booking/reschedule-readiness/route';
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 const key='fixture-only-member-readiness-bff-01234567890123456789';
@@ -134,6 +136,8 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
    for(const sensitive of [tenant,key,'last132_agent','drvo_agent','CUT_SALON_TEST'])expect(JSON.stringify(b)).not.toContain(sensitive);
    const afterMeta=await pool!.request().query("SELECT COL_LENGTH(N'dbo.BookingServices',N'BookingServiceID') AS missingColumn, OBJECT_ID(N'dbo.TblPublicBookingRescheduleRequest',N'U') AS missingTable, (SELECT COUNT(*) FROM dbo.Bookings) AS bookings, (SELECT COUNT(*) FROM dbo.TblBookingSlotClaim) AS claims");
    expect(afterMeta.recordset).toEqual(beforeMeta.recordset);
+   const facts=await(await factsGET(new NextRequest('https://fixture.example/api/internal/member-booking/reschedule-schema-facts',{headers:{authorization:'Bearer '+key}}))).json();
+   expect(facts).toMatchObject({metadataProbeComplete:true,rescheduleSchemaReady:false,bookingLineColumnsReady:false,slotClaimUniqueIndexReady:false});
  });
 
  it('proves complete installed move metadata with the same real local pool while both reschedule activation flags stay off',async()=>{
@@ -173,6 +177,8 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
    const response=await call();expect(response.status).toBe(200);
    const b=await response.json();expect(poolCalls-before).toBe(1);expect(b).toMatchObject({cutCanonicalPairVerified:true,rescheduleSchemaReady:true,rescheduleActivationReady:false,rescheduleActiveReady:false,rescheduleEnabled:false});
    expect((await read()).rescheduleSchemaReady).toBe(false);
+   const factsCall=()=>factsGET(new NextRequest('https://fixture.example/api/internal/member-booking/reschedule-schema-facts',{headers:{authorization:'Bearer '+key}}));
+   const facts=await(await factsCall()).json();expect(facts.metadataProbeComplete).toBe(true);expect(MEMBER_MOVE_FACT_KEYS.every(k=>facts[k]===true)).toBe(true);
    for(const table of ['Bookings','TblBookingSlotClaim','TblPublicBookingRescheduleRequest']){
      const rows=await pool!.request().query('SELECT COUNT(*) AS n FROM dbo.'+table);expect(rows.recordset[0].n).toBe(0);
    }
@@ -180,5 +186,6 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
    const failed=await(await call()).json();expect(failed).toMatchObject({rescheduleSchemaReady:false,rescheduleActivationReady:false,rescheduleActiveReady:false});
    const index=await pool!.request().query("SELECT COUNT(*) AS n FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.TblBookingSlotClaim') AND name=N'UX_RescheduleFixture_Claim'");
    expect(index.recordset[0].n).toBe(0);
+   const failedFacts=await(await factsCall()).json();expect(failedFacts.metadataProbeComplete).toBe(true);expect(MEMBER_MOVE_FACT_KEYS.filter(k=>failedFacts[k]===false)).toEqual(['slotClaimUniqueIndexReady']);
  });
 });

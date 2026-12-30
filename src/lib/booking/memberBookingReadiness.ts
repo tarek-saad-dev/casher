@@ -4,7 +4,7 @@ import type {ConnectionPool} from 'mssql';
 import {getCurrentDbTarget,getDbConnectionInfo,getPool,sql} from '@/lib/db';
 import {cutClubTenant} from '@/lib/cut-club/memberOtp';
 import {assertInstalledMemberCancellationSchema,memberCancellationCapabilityEnabled} from '@/lib/booking/memberBookingCancellationGuard';
-import {assertMemberMoveInstalledSchema} from '@/lib/booking/memberRescheduleInstalledSchema';
+import {assertMemberMoveInstalledSchema,readMemberMoveSchemaFacts,emptyMemberMoveSchemaFacts,type MemberMoveSchemaFacts} from '@/lib/booking/memberRescheduleInstalledSchema';
 import {resolveBookingSlotClaimsMode} from '@/lib/booking/claims/BookingSlotClaimFlags';
 import {getPlan,getTenantSubscription} from '@/platform/commercial/planRepository';
 import {evaluateSubscription} from '@/platform/commercial/subscriptionLifecycle';
@@ -83,7 +83,7 @@ async function installedMemberSessionSchema(db:ConnectionPool):Promise<boolean>{
   return sqlResult.recordset.length===1&&trueBit(sqlResult.recordset[0].MemberSessionSchemaReady);
 }
 
-async function readMemberBookingReadinessInternal(probeRescheduleSchema:boolean):Promise<MemberBookingReadiness>{
+async function readMemberBookingReadinessInternal(probeRescheduleSchema:boolean,onFacts?:(facts:MemberMoveSchemaFacts)=>void):Promise<MemberBookingReadiness>{
   const r:ReadinessFlags={
     localTarget:false,localSqlServer:false,databaseIdentityMatches:false,principalIdentityMatches:false,metadataVisible:false,
     cutAuthConfigured:false,memberSessionSchemaReady:false,cutTenantMapped:false,cutCanonicalBranches:false,cutGleemMapped:false,cutCampMapped:false,cutCanonicalMappingsUnique:false,cutNoUnexpectedActiveMappings:false,cutCanonicalPairVerified:false,bookingEntitled:false,
@@ -173,6 +173,9 @@ async function readMemberBookingReadinessInternal(probeRescheduleSchema:boolean)
             if(probeRescheduleSchema && r.cutCanonicalPairVerified && r.bookingEntitled &&
               r.memberSessionSchemaReady && r.cutAuthConfigured && getCurrentDbTarget()==='local'){
               try{await assertMemberMoveInstalledSchema(db);r.rescheduleSchemaReady=true;}catch{/* incomplete or hidden installed metadata */}
+              if(onFacts && getCurrentDbTarget()==='local'){
+                try{onFacts(await readMemberMoveSchemaFacts(db));}catch{/* facts unavailable; do not expose partial results */}
+              }
             }
           }
         }
@@ -194,3 +197,15 @@ async function readMemberBookingReadinessInternal(probeRescheduleSchema:boolean)
 export function readMemberBookingReadiness(){return readMemberBookingReadinessInternal(false);}
 /** Explicit fixed BFF-only metadata projection, not an activation gate. */
 export function readMemberRescheduleMetadataReadiness(){return readMemberBookingReadinessInternal(true);}
+
+/** Additional signed fixed guard facts, no operational readiness or schema values. */
+export async function readMemberRescheduleSchemaFacts(){
+  const holder:{value:MemberMoveSchemaFacts|null}={value:null};
+  const r=await readMemberBookingReadinessInternal(true,facts=>{holder.value=facts;});
+  const candidate=holder.value;
+  const scope=r.localTarget&&r.localSqlServer&&r.databaseIdentityMatches&&r.principalIdentityMatches&&r.metadataVisible&&r.cutAuthConfigured&&r.cutCanonicalPairVerified&&r.memberSessionSchemaReady&&r.bookingEntitled;
+  const metadataProbeComplete=scope&&candidate!==null&&Object.values(candidate).every(Boolean)===r.rescheduleSchemaReady;
+  return {ok:true as const,version:1 as const,metadataProbeComplete,cancellationActiveReady:r.cancellationActiveReady,cutCanonicalPairVerified:r.cutCanonicalPairVerified,
+    rescheduleSchemaReady:r.rescheduleSchemaReady,rescheduleActivationReady:false as const,rescheduleEnabled:r.rescheduleEnabled,slotClaimsEnforced:r.slotClaimsEnforced,
+    ...(metadataProbeComplete&&candidate?candidate:emptyMemberMoveSchemaFacts())};
+}
