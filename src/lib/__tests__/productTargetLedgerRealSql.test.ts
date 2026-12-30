@@ -163,15 +163,16 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');
       const {applyEmployeeMonthCarryover,applyEmployeeMonthCarryoverReversal}=await import('@/lib/services/employeeMonthCarryoverService');
       const rollover={tenantId:tenant,userId:1,empId:2,branchId:7,sourceMonth:'2026-12',destinationMonth:'2027-01',amount:10,expectedSourceBalance:93,expectedDestinationBalance:0,requestKey:key(470)};
-      await expect(inTx(tx=>applyEmployeeMonthCarryover(tx,rollover))).rejects.toThrow('تارجت المنتجات');
+      // Owner's unified account allows one generic carryover without an ordinary/product purpose selector.
+      await expect(inTx(async tx=>{const moved=await applyEmployeeMonthCarryover(tx,rollover);expect(moved.projection).toMatchObject({sourceAfter:83,destinationAfter:10,totalBefore:93,totalAfter:93});throw Error('rollback generic rollover fixture');})).rejects.toThrow('rollback generic rollover fixture');
       expect(await totals()).toEqual(afterCredit);expect(await cash()).toEqual(originalCash);
       await expect(inTx(async tx=>{
         await new genuineSql.Request(tx).query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,IsVoided) VALUES(7,2,'2026-11-30',N'credit',N'monthly_salary',20,N'2026-11',0);");
-        return applyEmployeeMonthCarryover(tx,{...rollover,sourceMonth:'2026-11',destinationMonth:'2026-12',expectedSourceBalance:10,expectedDestinationBalance:93,requestKey:key(471)});
-      })).rejects.toThrow('تارجت المنتجات');
+        const moved=await applyEmployeeMonthCarryover(tx,{...rollover,sourceMonth:'2026-11',destinationMonth:'2026-12',expectedSourceBalance:10,expectedDestinationBalance:93,requestKey:key(471)});expect(moved.projection).toMatchObject({sourceAfter:0,destinationAfter:103,totalBefore:103,totalAfter:103});throw Error('rollback historical input fixture');
+      })).rejects.toThrow('rollback historical input fixture');
       expect(await totals()).toEqual(afterCredit);expect(await cash()).toEqual(originalCash);
       await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5300,{kind:'ordinary'}));
-      await expect(inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5301,{kind:'ordinary'}))).rejects.toThrow();
+      await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5301,{kind:'ordinary'})); // no separate ordinary cap
       await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',2000,{kind:'product',creditPostingId:c1,requestId:key(450)}));
       await expect(inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',2001,{kind:'product',creditPostingId:c1,requestId:key(450)}))).rejects.toThrow();
       await expect(inTx(tx=>allocateExistingProductWithdrawal(tx,scope,{employeeId:2,payrollMonth:'2026-12',cashMoveId:501,amountMinor:1000,creditPostingId:c1,requestId:key(451),idempotentReplay:true}))).rejects.toThrow('no original allocation');
