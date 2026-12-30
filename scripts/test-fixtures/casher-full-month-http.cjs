@@ -466,6 +466,24 @@ async function mainUnified(){
       await ledger(who,b,emp,sourceMonth,old+2500);await ledger(who,b,emp,destinationMonth,5000);
       await closeDay(who,b,33500,26000);
     }
+    // Continue the same guard-enabled fixture through every remaining day, across both
+    // actual POS writers; verify and close each shift/day against independent cents.
+    const monthCash={1:33500,2:33500};
+    for(let i=1;i<numberDays;i++){
+      await setupDay(i);
+      if(i===Math.floor(numberDays/2)){await stop();await boot('extracted');}
+      for(const [b,u,emp] of [[1,7,7],[2,8,8]]){
+        const who=cookie(u,b),price=200+(i%7)*3+b;
+        await sale(who,serviceBody(emp,price),'unified month service');
+        const expected=minor(price);monthCash[b]+=expected;
+        await treasury(who,b,today,today,expected);await closeDay(who,b,expected,expected);
+      }
+    }
+    for(const [b,u,emp,old] of [[1,7,7,100000],[2,8,8,50000]]){
+      await treasury(cookie(u,b),b,sourceMonth+'-01',end.toISOString().slice(0,10),monthCash[b]);
+      await ledger(cookie(u,b),b,emp,sourceMonth,old+2500);
+    }
+    console.log('SIGNED_UNIFIED_FULL_MONTH_PASS',JSON.stringify({sourceMonth,days:numberDays,dayBranchAssertions:numberDays*2,monthCash}));
     setClock(destinationMonth+'-01');
     for(const [b,u,emp] of [[1,7,7],[2,8,8]]){
       const who=cookie(u,b);
