@@ -59,8 +59,8 @@ export async function readManagerReconciliationFromProvenPool(db:ConnectionPool,
   else if(Date.now()-started<=MAX_MS){sourceReadStarted=true;output={denied:false,report:fixedAggregate(await readScopedClaimsReconciliationInTx(tx,tenant,started+MAX_MS))};}
  }catch(error){output=unavailable(sourceReadStarted?'SOURCE_EVIDENCE_UNPROVEN':reconciliationFailureReason(error,started+MAX_MS));}
  finally{
-   if(bounded)try{await tx.request().batch('SET LOCK_TIMEOUT -1');const check=await tx.request().query<{LockTimeout:number}>('SELECT @@LOCK_TIMEOUT AS LockTimeout');if(check.recordset.length!==1||check.recordset[0].LockTimeout!==-1)output=unavailable('TRANSACTION_UNPROVEN');}catch{output=unavailable('TRANSACTION_UNPROVEN');}
-   if(begun)try{await tx.rollback();}catch{output=unavailable('TRANSACTION_UNPROVEN');}
+   if(bounded)try{await tx.request().batch('SET LOCK_TIMEOUT -1');const check=await tx.request().query<{LockTimeout:number}>('SELECT @@LOCK_TIMEOUT AS LockTimeout');if(check.recordset.length!==1||check.recordset[0].LockTimeout!==-1)output=unavailable(sourceReadStarted?'SOURCE_EVIDENCE_UNPROVEN':'TRANSACTION_UNPROVEN');}catch{output=unavailable(sourceReadStarted?'SOURCE_EVIDENCE_UNPROVEN':'TRANSACTION_UNPROVEN');}
+   if(begun)try{await tx.rollback();}catch{output=unavailable(sourceReadStarted?'SOURCE_EVIDENCE_UNPROVEN':'TRANSACTION_UNPROVEN');}
  }
  if(getCurrentDbTarget()!=='local')return unavailable('LOCAL_IDENTITY_UNPROVEN');
  return Date.now()-started<=MAX_MS?output:unavailable(sourceReadStarted?'SOURCE_EVIDENCE_UNPROVEN':'BUDGET_EXCEEDED');
