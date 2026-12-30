@@ -42,7 +42,11 @@ async function proveReturn(t:Transaction,s:Source,reverse:number){
  JOIN dbo.TblEmpLedgerEntry l WITH(UPDLOCK,HOLDLOCK) ON l.ID=@ledger AND l.CashMoveID=c.ID
  WHERE c.ID=@original AND u.ID=@undo AND c.BranchID=@branch AND u.BranchID=@branch AND c.EmpID=@emp
   AND c.inOut=N'in' AND u.inOut=N'in' AND c.invType=N'ايرادات' AND u.invType=N'ايرادات'
-  AND c.PaymentMethodID=u.PaymentMethodID AND c.ExpINID=u.ExpINID AND c.GrandTolal*100=@amount AND u.GrandTolal*100=-@amount
+  AND c.PaymentMethodID=u.PaymentMethodID AND c.ExpINID=u.ExpINID
+  AND CONVERT(date,c.invDate)=CONVERT(date,u.invDate)
+  AND(c.BusinessDayID=u.BusinessDayID OR(c.BusinessDayID IS NULL AND u.BusinessDayID IS NULL))
+  AND(c.ShiftMoveID=u.ShiftMoveID OR(c.ShiftMoveID IS NULL AND u.ShiftMoveID IS NULL))
+  AND c.GrandTolal*100=@amount AND u.GrandTolal*100=-@amount
   AND ISNULL(c.IsReversed,0)=1 AND ISNULL(u.IsReversed,0)=0 AND l.IsVoided=1 AND l.EntryDirection=N'credit' AND l.Amount*100=@amount
   AND NOT EXISTS(SELECT 1 FROM dbo.TblCashMove z WITH(HOLDLOCK) WHERE z.ReversalOfCashMoveId=u.ID)
   AND 1=(SELECT COUNT_BIG(*) FROM dbo.TblCashMove z WITH(HOLDLOCK) WHERE z.ReversalOfCashMoveId=c.ID)
@@ -106,7 +110,8 @@ export async function proveUnifiedCashCreditReversalSourceDraft(t:Transaction,s:
  JOIN dbo.EmployeeExpenseAllocationLine l WITH(HOLDLOCK) ON l.EventID=e.EventID AND l.LineKind=N'reduce'
  JOIN dbo.EmployeeExpenseAllocationSource src WITH(HOLDLOCK) ON src.SourceSliceID=l.SourceSliceID AND src.CreditLedgerEntryID=e.LedgerEntryID AND src.SourceKind IN(N'employee_funding',N'tip')
  JOIN dbo.TblEmpLedgerEntry credit WITH(HOLDLOCK) ON credit.ID=e.LedgerEntryID
- WHERE e.TenantID=@tenant AND e.BranchID=@branch AND e.EmpID=@emp AND e.PayrollMonth=@month AND e.LedgerEntryID=@ledger AND e.Kind=N'source-reversal';`);
+ WHERE e.TenantID=@tenant AND e.BranchID=@branch AND e.EmpID=@emp AND e.PayrollMonth=@month AND e.LedgerEntryID=@ledger AND e.Kind=N'source-reversal'
+ AND 1=(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationLine x WITH(HOLDLOCK) WHERE x.EventID=e.EventID);`);
  if(r.recordset.length!==1)return fail('Voided cash credit lacks exact reversal receipt');
  const e=r.recordset[0],amount=pos(e.AmountMinor);
  if(pos(e.LineMinor)!==amount||exact(e.BalanceBeforeMinor,true)-exact(e.BalanceAfterMinor,true)!==amount)return fail('Cash credit reversal receipt mismatch');

@@ -16,6 +16,7 @@ import { executeUnifiedCarryoverDraft, executeUnifiedCarryoverReversalDraft } fr
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
 import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
 import {executeUnifiedCashCreditReversalDraft} from '../unifiedEmployeeCashCreditReversalDraft';
+import {readUnifiedPartnerProjectionProofDraft} from '../unifiedPartnerReportProofDraft';
 import {projectUnifiedPartnerBucketsDraft} from '../unifiedPartnerProjectionMapperDraft';
 import { readUnifiedEmployeePartnerCostCenterDraft } from '../unifiedEmployeePartnerCostCenterSqlDraft';
 import { captureNewProductExpenseSource } from '../unifiedEmployeeProductBridgeDraft';
@@ -800,6 +801,10 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
    if(report.state!=='proof-only')throw Error('Expected live-period report');
    assert.equal(report.retailCashPaidMinor,300);assert.equal(report.retailReversalDeficitMinor,300);assert.equal(report.accrual.state,'proved');if(report.accrual.state!=='proved')throw Error('Expected exact accrual');assert.equal(report.accrual.productNetMinor,0);
    assert.equal(report.attributionReview,false);
+   const proofMap=await inTx(tx=>readUnifiedPartnerProjectionProofDraft(tx,productScope,'2026-12',[45]));
+   assert.deepEqual(proofMap.get(45),{month:'2026-12',ordinaryAccruedMinor:0,productNetMinor:0,cashMinor:300,retailCashPaidMinor:300,retailSettlementCreditsMinor:0,retailSettlementDebitsMinor:0,attributionReview:false});
+   await assert.rejects(()=>inTx(tx=>readUnifiedPartnerProjectionProofDraft(tx,productScope,'2026-12',[22])));
+   assert.equal((await inTx(tx=>readUnifiedPartnerProjectionProofDraft(tx,productScope,'2026-11',[45]))).size,0);
    const projected=projectUnifiedPartnerBucketsDraft({month:'2026-12',salaryMinor:0,combinedTargetMinor:0,advanceMinor:300,payoutMinor:0,
     allocatedRetailAdvanceMinor:300,allocatedRetailPayoutMinor:0,settlementCreditsMinor:0,settlementDebitsMinor:0,legacyRetailSettlementCreditsMinor:0,legacyRetailSettlementDebitsMinor:0},
     {month:'2026-12',ordinaryAccruedMinor:report.accrual.ordinaryAccruedMinor,productNetMinor:report.accrual.productNetMinor,cashMinor:report.cashMinor,

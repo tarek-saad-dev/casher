@@ -64,7 +64,8 @@ export async function readUnifiedProductCreditReversalDraft(tx:Transaction,s:Pro
    JOIN dbo.EmployeeExpenseAllocationLine l WITH(HOLDLOCK) ON l.EventID=e.EventID AND l.LineKind=N'reduce'
    JOIN dbo.EmployeeExpenseAllocationSource s WITH(HOLDLOCK) ON s.SourceSliceID=l.SourceSliceID AND s.CreditLedgerEntryID=@root AND s.SourceKind=N'product_target'
    WHERE e.TenantID=@tenant AND e.BranchID=@branch AND e.EmpID=@emp AND e.PayrollMonth=@month AND e.Kind=N'source-reversal'
-    AND e.LedgerEntryID=@ledger AND e.RequestID=@request AND e.CashMoveID IS NULL;
+    AND e.LedgerEntryID=@ledger AND e.RequestID=@request AND e.CashMoveID IS NULL
+    AND 1=(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationLine x WITH(HOLDLOCK) WHERE x.EventID=e.EventID);
    `);
  const e=r.recordset[0];
  if(r.recordset.length!==1||!Buffer.from(e.IntentHash).equals(hash(p))||exact(e.AmountMinor)!==p.EarnedMinor||exact(e.LineMinor)!==p.EarnedMinor||
