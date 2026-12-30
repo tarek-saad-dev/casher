@@ -154,7 +154,13 @@ export async function createBookingHold(input: {
   sessionKey?: string | null;
   clientRequestId?: string | null;
   ttlMs?: number;
-}): Promise<BookingHoldRecord> {
+ }): Promise<BookingHoldRecord> {
+  const {cutScopedClaimsModeConfigured,resolveCutScopedClaimModeInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(cutScopedClaimsModeConfigured()){
+    const tx=new sql.Transaction(await getPool());await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{if(await resolveCutScopedClaimModeInTx(tx,{tenantId:null,branchId:input.branchId,empId:input.empId})==='cut_enforce')throw Error('HOLD_SCOPE_UNPROVEN');}
+    finally{await tx.rollback();}
+  }
   await ensureBookingHoldTable();
   await expireStaleBookingHolds();
 
@@ -470,6 +476,8 @@ async function createBookingHoldLegacy(input: {
 }
 
 export async function consumeBookingHold(holdKey: string): Promise<boolean> {
+  const {scopedHoldTokenReserved}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(scopedHoldTokenReserved(holdKey))return false;
   await ensureBookingHoldTable();
   const db = await getPool();
   const r = await db
@@ -488,6 +496,8 @@ export async function consumeBookingHold(holdKey: string): Promise<boolean> {
 }
 
 export async function releaseBookingHold(holdKey: string): Promise<boolean> {
+  const {scopedHoldTokenReserved}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(scopedHoldTokenReserved(holdKey))return false;
   await ensureBookingHoldTable();
   const db = await getPool();
   const existing = await db

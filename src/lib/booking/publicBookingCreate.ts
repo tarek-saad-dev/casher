@@ -186,6 +186,8 @@ export type PublicBookingCreateInput = {
   leadSource?: 'phone' | 'whatsapp' | 'website' | 'admin' | 'walk_in' | null;
   /** Optional 5-minute slot hold key to consume on success (Phase G). */
   holdKey?: string | null;
+  /** Internal server-derived digest of the ephemeral scoped hold capability. Never request body. */
+  scopedHoldHolderDigest?: string | null;
   /** DRVO-004 extracted scheduling port hooks (composition root). */
   schedulingPortHooks?: SchedulingPortHooks;
   /** When true, emit PlatformOutbox only — no legacy WhatsApp notify row. */
@@ -950,6 +952,16 @@ export async function createPublicBooking(
       selectedNameAr = chosen.nameAr;
     }
 
+    const {resolveCutScopedClaimModeInTx,scopedHoldTokenShape,scopedHoldTokenReserved}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    const scopedMode=await resolveCutScopedClaimModeInTx(transaction,{
+      tenantId:branchNow.tenantId,branchId:branchNow.branchId,empId:selectedEmpId,
+    });
+    if(scopedMode==='cut_enforce')await bridgeAssertEmployeeFree(input,transaction,{
+      employeeId:selectedEmpId,startMs,endMs,operationalDate:precheck.workDate,branchId:branchNow.branchId,
+      excludeHoldKey:holdKey||null,installedSchemaOnly:true,
+    });
+    if((scopedMode==='cut_enforce'&&holdKey&&(!scopedHoldTokenShape(holdKey)||!input.scopedHoldHolderDigest))||
+       (scopedMode!=='cut_enforce'&&scopedHoldTokenReserved(holdKey)))throw new PublicBookingCreateError('HOLD_CONFLICT');
     const clientId = await bridgeUpsertCustomer(
       input,
       transaction,
@@ -1265,7 +1277,19 @@ export async function createPublicBooking(
         claimTxFromBookingTransaction,
         enforceClaimOrConvertBookingInTx,
       } = await import('@/lib/booking/claims/slotClaimIntegration');
-      await enforceClaimOrConvertBookingInTx(
+      if(scopedMode==='cut_enforce'){
+        const claimTx=claimTxFromBookingTransaction(transaction);
+        if(holdKey){
+          const {consumeStrictScopedClaimHoldInTx}=await import('@/lib/booking/claims/strictScopedClaimHold');
+          await consumeStrictScopedClaimHoldInTx(transaction,{tenantId:branchNow.tenantId,holderDigest:input.scopedHoldHolderDigest!},{
+            holdToken:holdKey,branchId:branchNow.branchId,empId:selectedEmpId,businessDate:precheck.workDate,
+            startAt:new Date(startMs),endAt:new Date(endMs),bookingId,expectedClientId:clientId,
+          });
+        }else{
+          const {txClaimBookingInterval}=await import('@/lib/booking/claims/slotClaimOps');
+          await txClaimBookingInterval(claimTx,{empId:selectedEmpId,branchId:branchNow.branchId,startAt:new Date(startMs),endAt:new Date(endMs),bookingId});
+        }
+      }else await enforceClaimOrConvertBookingInTx(
         claimTxFromBookingTransaction(transaction),
         {
           empId: selectedEmpId,
@@ -1400,7 +1424,7 @@ export async function createPublicBooking(
       });
     }
 
-    if (holdKey) {
+    if (holdKey && scopedMode!=='cut_enforce') {
       try {
         const { consumeBookingHold } = await import('@/lib/booking/bookingHold');
         await consumeBookingHold(holdKey);

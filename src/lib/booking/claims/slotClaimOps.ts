@@ -135,27 +135,35 @@ export async function txAtomicRescheduleClaims(
   });
 
   const own = await tx.listByBookingId(args.bookingId);
-  const ownSlots = new Set(own.map((r) => r.absoluteSlotStartUtcMs));
+  const source = own[0];
+  const fail = () => new SlotClaimConflictError('SLOT_CLAIM_RESCHEDULE_FAILED');
+  if(own.some(r=>!Number.isSafeInteger(r.claimId)||r.claimId<=0||r.bookingId!==args.bookingId||
+      r.claimType!=='BOOKING'||r.holdToken!==null||r.expiresAtUtcMs!==null||
+      r.empId!==source.empId||r.branchId!==source.branchId||r.ownerKey!==source.ownerKey)||
+     new Set(own.map(r=>r.claimId)).size!==own.length||
+     new Set(own.map(r=>r.absoluteSlotStartUtcMs)).size!==own.length)throw fail();
+  if(source && args.ownerKey!==undefined && args.ownerKey!==source.ownerKey)throw fail();
+  const ownerKey=source?source.ownerKey:args.ownerKey??null;
 
-  // 1) Secure new slots not already owned by this booking.
+  // A claim key is (employee, absolute UTC slot), not merely the time.
+  const ownTarget = new Map(own.filter(r=>r.empId===args.empId).map(r=>[r.absoluteSlotStartUtcMs,r]));
   for (const slotMs of newSlots) {
-    if (ownSlots.has(slotMs)) continue;
+    if (ownTarget.has(slotMs)) continue;
     await tx.insert({
-      empId: args.empId,
-      branchId: args.branchId,
-      absoluteSlotStartUtcMs: slotMs,
-      claimType: 'BOOKING',
-      bookingId: args.bookingId,
-      ownerKey: args.ownerKey ?? null,
+      empId: args.empId, branchId: args.branchId,
+      absoluteSlotStartUtcMs: slotMs, claimType: 'BOOKING',
+      bookingId: args.bookingId, ownerKey,
     });
   }
 
-  // 2) Release old-only slots (keep intersection).
-  const oldOnly = own
-    .map((r) => r.absoluteSlotStartUtcMs)
-    .filter((ms) => !newSet.has(ms));
-  if (oldOnly.length) {
-    await tx.deleteByBookingIdAndSlots(args.bookingId, oldOnly);
+  // New claims are secure first. Retained composite keys move their location;
+  // deleted rows are scoped by exact existing identity, never the new row's time.
+  for(const row of own) {
+    if(row.empId===args.empId&&newSet.has(row.absoluteSlotStartUtcMs)){
+      if(row.branchId!==args.branchId){
+        if(!tx.moveExactBookingClaimBranch||await tx.moveExactBookingClaimBranch(row,args.branchId)!==1)throw fail();
+      }
+    }else if(!tx.deleteExactBookingClaim||await tx.deleteExactBookingClaim(row)!==1)throw fail();
   }
 
   return { slots: newSlots.length };

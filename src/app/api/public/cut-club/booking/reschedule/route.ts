@@ -7,6 +7,7 @@ import { mintMemberRescheduleOffer,verifyMemberRescheduleOffer } from '@/lib/boo
 import { buildSchedulingPortHooksForActor } from '@/lib/bookingSchedulingComposition';
 import { isBusinessDateString,isHhmm } from '@/lib/booking/domain/BusinessDate';
 import { isBookingSlotClaimsEnforced } from '@/lib/booking/claims/BookingSlotClaimFlags';
+import {cutScopedClaimsModeConfigured,cutScopedClaimsRequested} from '@/lib/booking/claims/cutScopedClaimsPolicy';
 import { ScheduleConflictError } from '@/lib/scheduleIntegrity';
 import { isSlotClaimConflictError } from '@/lib/booking/claims/BookingSlotClaimTypes';
 
@@ -20,7 +21,7 @@ export async function POST(req:NextRequest){
   if(!secureBffKey(req.headers.get('authorization')))return reply({ok:false,code:'UNAUTHORIZED'},401);
   if(new URL(req.url).search)return invalid();
   // Explicit release gate. Never turn on merely by introducing this route.
-  if(process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED!=='true'||!isBookingSlotClaimsEnforced())return reply({ok:false,code:'RESCHEDULE_UNAVAILABLE'},503);
+  if(process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED!=='true'||(!isBookingSlotClaimsEnforced()&&!cutScopedClaimsModeConfigured()))return reply({ok:false,code:'RESCHEDULE_UNAVAILABLE'},503);
   const token=req.headers.get('x-cut-club-session');
   if(!token)return reply({ok:false,code:'SESSION_REQUIRED'},401);
   const raw=await req.json().catch(()=>null);
@@ -37,6 +38,7 @@ export async function POST(req:NextRequest){
       typeof b.offerToken!=='string'||b.offerToken.length>2048||!uuid(b.requestId))return invalid();
   try{
     const member=await bindMemberCancellation(token);
+    if(!isBookingSlotClaimsEnforced()&&!cutScopedClaimsRequested(member.tenantId))return reply({ok:false,code:'RESCHEDULE_UNAVAILABLE'},503);
     const hooks=await buildSchedulingPortHooksForActor({actorType:'customer',actorId:member.accountId,tenantId:member.tenantId,membershipId:null,viewLocationId:null});
     const verified=preview?null:verifyMemberRescheduleOffer(member,b.offerToken);
     if(verified&&verified.approvedOffer.bookingCode!==code)return invalid();
