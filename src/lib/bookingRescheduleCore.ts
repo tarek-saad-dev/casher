@@ -662,11 +662,11 @@ async function writeCanonicalBookingMoveInTx(
     bookingId: number; effectiveEmpId: number; bookingDateForRow: string;
     startTimeStr: string; endTimeStr: string; mergedNotes: string;
     proposedStart: Date; proposedEnd: Date; operationalDate: string;
-    publicDayOffset: 0 | 1; effectiveBranchId: number | null; isCrossBarber: boolean;
+    publicDayOffset: 0 | 1; effectiveBranchId: number | null; isCrossBarber: boolean; markRescheduled?:boolean;
   },
 ) {
   const { bookingId, effectiveEmpId, bookingDateForRow, startTimeStr, endTimeStr, mergedNotes,
-    proposedStart, proposedEnd, operationalDate, publicDayOffset, effectiveBranchId, isCrossBarber } = input;
+    proposedStart, proposedEnd, operationalDate, publicDayOffset, effectiveBranchId, isCrossBarber,markRescheduled } = input;
   await transaction.request()
     .input('id', sql.Int, bookingId)
     .input('empId', sql.Int, effectiveEmpId)
@@ -691,7 +691,7 @@ async function writeCanonicalBookingMoveInTx(
           PublicWorkDate = @workDate,
           PublicDayOffset = @dayOffset,
           BranchID = COALESCE(@branchId, BranchID),
-          UpdatedAt = GETDATE()
+          UpdatedAt = GETDATE()${markRescheduled?", Status=N'rescheduled'":""}
       WHERE BookingID = @id
     `);
 
@@ -835,21 +835,29 @@ export async function rescheduleBookingMove(args: {
     const scopedMoveMode=sourceMode==='cut_enforce';
     let scopedOwner:string|null|undefined;
     if(scopedMoveMode){
-      if(source==='operations_affected'||source==='operations_affected_bulk'){
+      if(source==='operations_affected'||source==='operations_affected_bulk'||source==='staff_patch_reschedule'){
         if(!scopedAffectedActor||!schedulingPortHooks||schedulingPortHooks.tenantId.toLowerCase()!==scopedAffectedActor.tenantId.toLowerCase()||effectiveBranchId!==scopedAffectedActor.branchId)throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
         const {assertScopedAffectedActorInTx}=await import('@/lib/booking/claims/scopedAffectedActor');
         const actor=await assertScopedAffectedActorInTx(transaction,{bookingId,actor:scopedAffectedActor,userId});
         if(!actor.handled||actor.branchId!==sourceBinding.branchId||actor.empId!==sourceBinding.empId)throw Error('SCOPED_AFFECTED_ACTOR_UNPROVEN');
       }
       const r=await transaction.request().input('id',sql.Int,bookingId).query<{
-        BranchID:number;AssignedEmpID:number;Status:string;AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;
-      }>('SELECT BranchID,AssignedEmpID,Status,AbsoluteStartUtc,AbsoluteEndUtc FROM dbo.Bookings WITH(UPDLOCK,HOLDLOCK) WHERE BookingID=@id');
+        BranchID:number;AssignedEmpID:number;Status:string;AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;BookingDate:Date;StartTime:Date;EndTime:Date;PublicWorkDate:Date;PublicDayOffset:number;QueueTicketID:number|null;ConvertedInvID:number|null;ConvertedInvType:string|null;
+      }>('SELECT BranchID,AssignedEmpID,Status,AbsoluteStartUtc,AbsoluteEndUtc,BookingDate,StartTime,EndTime,PublicWorkDate,PublicDayOffset,QueueTicketID,ConvertedInvID,ConvertedInvType FROM dbo.Bookings WITH(UPDLOCK,HOLDLOCK) WHERE BookingID=@id');
       const locked=r.recordset[0];
       if(r.recordset.length!==1||!locked||locked.BranchID!==sourceBinding.branchId||locked.AssignedEmpID!==sourceBinding.empId||
         String(locked.Status).toLowerCase()!==String(booking.status).toLowerCase()||
         !locked.AbsoluteStartUtc||!locked.AbsoluteEndUtc||
         new Date(locked.AbsoluteStartUtc).getTime()!==booking.startAt.getTime()||
         new Date(locked.AbsoluteEndUtc).getTime()!==booking.endAt.getTime())throw Error('SCOPED_CLAIMS_UNPROVEN');
+      const {readScopedCanonicalBookingInterval}=await import('@/lib/booking/arrivalDuration');
+      const interval=readScopedCanonicalBookingInterval(locked);
+      if(!interval||interval.durationMinutes!==durationMinutes||locked.QueueTicketID!==null||locked.ConvertedInvID!==null||locked.ConvertedInvType!==null)throw Error('SCOPED_CLAIMS_UNPROVEN');
+      const deps=await transaction.request().input('id',sql.Int,bookingId).query<{Blocked:number}>(`SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.QueueTickets WITH(HOLDLOCK) WHERE BookingID=@id AND Status NOT IN(N'cancelled',N'skipped',N'done',N'no_show'))
+       OR EXISTS(SELECT 1 FROM dbo.TblBookingCashierHandoff WITH(HOLDLOCK) WHERE BookingID=@id AND Status IN(N'pending',N'loaded',N'charged'))
+       OR EXISTS(SELECT 1 FROM dbo.TblBookingAddonTransferRequest WITH(HOLDLOCK) WHERE BookingID=@id AND Status IN(N'pending',N'assigned'))
+       OR EXISTS(SELECT 1 FROM dbo.BookingOfferRedemption WITH(HOLDLOCK) WHERE BookingID=@id) THEN 1 ELSE 0 END Blocked`);
+      if(deps.recordset.length!==1||deps.recordset[0]?.Blocked!==0)throw Error('SCOPED_CLAIMS_UNPROVEN');
       scopedOwner=await assertExactScopedBookingClaimsInTx(transaction,{...sourceBinding,bookingId,startAt:booking.startAt,endAt:booking.endAt});
     }
     // Public create takes booking:emp (then the tenant lock) before
@@ -945,12 +953,13 @@ export async function rescheduleBookingMove(args: {
       }
     }
 
-    const settings = await getGlobalTimingDefaults();
+    const settings = scopedMoveMode?await getGlobalTimingDefaults({transaction,installedSchemaOnly:true,strictBranchId:Number(effectiveBranchId)}):await getGlobalTimingDefaults();
+    if(scopedMoveMode&&settings.timezone!==SALON_TZ)throw Error('SCOPED_CLAIMS_UNPROVEN');
     const timezone = settings.timezone || SALON_TZ;
     const startTimeStr = `${msToHhmm(proposedStart.getTime(), timezone)}:00`;
     const endTimeStr = `${msToHhmm(proposedEnd.getTime(), timezone)}:00`;
 
-    const bookingDateForRow = sqlDateToYyyyMmDd(
+    let bookingDateForRow = sqlDateToYyyyMmDd(
       createCairoDateTime(operationalDate, msToHhmm(proposedStart.getTime(), timezone)),
     );
 
@@ -968,7 +977,17 @@ export async function rescheduleBookingMove(args: {
       });
       publicDayOffset = absInterval.legacyDayOffset;
     } catch {
+      if(scopedMoveMode)throw Error('SCOPED_CLAIMS_UNPROVEN');
       /* fallback above */
+    }
+
+    if(scopedMoveMode){
+      const {getCairoCalendarDate}=await import('@/lib/businessDate');
+      const {shiftBusinessDate,businessDateTimeToEpochMs}=await import('@/lib/booking/domain/BusinessDate');
+      bookingDateForRow=getCairoCalendarDate(proposedStart);
+      if(bookingDateForRow!==shiftBusinessDate(operationalDate,publicDayOffset)||
+        businessDateTimeToEpochMs({businessDate:operationalDate,clockTimeHhmm:startTimeStr.slice(0,5),calendarDayOffset:publicDayOffset,timeZone:timezone})!==proposedStart.getTime()||
+        !([publicDayOffset,1] as const).some(offset=>businessDateTimeToEpochMs({businessDate:operationalDate,clockTimeHhmm:endTimeStr.slice(0,5),calendarDayOffset:offset,timeZone:timezone})===proposedEnd.getTime()))throw Error('SCOPED_CLAIMS_UNPROVEN');
     }
 
     const oldStartDisplay = formatTimeArabic(booking.startAt);
@@ -991,7 +1010,7 @@ export async function rescheduleBookingMove(args: {
 
     await writeCanonicalBookingMoveInTx(transaction, {
       bookingId, effectiveEmpId, bookingDateForRow, startTimeStr, endTimeStr, mergedNotes,
-      proposedStart, proposedEnd, operationalDate, publicDayOffset, effectiveBranchId, isCrossBarber,
+      proposedStart, proposedEnd, operationalDate, publicDayOffset, effectiveBranchId, isCrossBarber,markRescheduled:scopedMoveMode&&source==='staff_patch_reschedule',
     });
 
     if(scopedMoveMode)await assertExactScopedBookingClaimsInTx(transaction,{...targetBinding,bookingId,startAt:proposedStart,endAt:proposedEnd});
