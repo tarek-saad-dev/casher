@@ -4,6 +4,7 @@ import { sql } from '@/lib/db';
 import { createHash } from 'node:crypto';
 import { createUnifiedExpenseDraft, type ImmutableExpenseReceipt } from './unifiedEmployeeExpenseDraftTransaction';
 import { type EmployeeExpenseScope, type ExpenseSourceSlice, type UnifiedExpenseIntent, type UnifiedExpensePlan } from './unifiedEmployeeExpenseAllocation';
+import { proveCarryoverIncomingSource } from './unifiedEmployeeCarryoverEvidenceDraft';
 import { proveDirectProductExpenseSource, appendUnifiedProductAllocation, proveUnifiedProductExpenseReplay } from './unifiedEmployeeProductBridgeDraft';
 import { singleUnifiedExpenseScopeLockSql, lockUnifiedExpenseEmployeeLedgerSql } from './unifiedEmployeeExpenseDraftLockSql';
 
@@ -74,14 +75,19 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     const kind=String(row.SourceKind),center=String(row.CostCenter);
     // Direct current-month product credits require exact synchronized claim
     // proof; typed transfer and reversal lifecycle remain explicitly blocked.
-    if(row.ParentTransferLineID!==null||
-      ((kind==='settlement'||kind==='carryover')&&center!=='unknown'))
-      return fail('Retail/typed transfer lifecycle adapter is not ready');
+    const pairedCarryover=kind==='carryover'&&row.ParentTransferLineID!==null&&center!=='retail-product';
+    if((row.ParentTransferLineID!==null&&!pairedCarryover)||
+      ((kind==='settlement'||kind==='carryover')&&center!=='unknown'&&!pairedCarryover))
+      return fail('Retail/cross-branch transfer lifecycle adapter is not ready');
     const legacyUnknown=(kind==='settlement'||kind==='carryover')&&center==='unknown';
-    if(legacyUnknown?row.EntryReason!=='settlement':(!directReasons.has(kind)&&kind!=='product_target')||row.EntryReason!==kind)
+    if((legacyUnknown||pairedCarryover)?row.EntryReason!=='settlement':(!directReasons.has(kind)&&kind!=='product_target')||row.EntryReason!==kind)
       return fail('Expense source ledger reason mismatch');
     const reduced=exactInt(row.Reduced),consumed=exactInt(row.Consumed);
     if(reduced>originalSliceMinor||consumed>originalSliceMinor)return fail('Expense source consumption exceeds original slice');
+    if(pairedCarryover){
+      await proveCarryoverIncomingSource(tx,s,{sourceSliceId:id(row.SourceSliceID),sourceLedgerId:id(row.CreditLedgerEntryID),parentLineId:id(row.ParentTransferLineID),creditMinor,
+        sliceMinor:originalSliceMinor,center,originId:row.OriginCreditEntryID,originBranch:row.OriginBranchID,originMonth:row.OriginPayrollMonth,reducedMinor:reduced});
+    }
     if(kind==='product_target'){
       if(center!=='retail-product'||row.IsVoided||originalSliceMinor!==creditMinor||id(row.OriginCreditEntryID)!==id(row.CreditLedgerEntryID)
         ||id(row.OriginBranchID)!==s.branchId||String(row.OriginPayrollMonth)!==s.payrollMonth||productPostingByLedger.has(id(row.CreditLedgerEntryID)))
@@ -100,6 +106,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     return fail('Product credit has no new immutable source proof; historical attribution prohibited');
   return sources;
 }
+export { readSources as readUnifiedEmployeeExpenseDraftSources };
 async function proveCashLedger(tx:Transaction,intent:UnifiedExpenseIntent,cashMoveId:number){
   const r=await bind(tx,intent.scope).input('cashId',sql.Int,cashMoveId).input('amountMinor',sql.BigInt,intent.amountMinor)
     .input('category',sql.Int,intent.categoryId).input('method',sql.Int,intent.paymentMethodId)

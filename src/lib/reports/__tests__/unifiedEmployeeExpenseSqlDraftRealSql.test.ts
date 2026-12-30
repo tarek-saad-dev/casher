@@ -2,7 +2,9 @@ import sql from 'mssql';
 import assert from 'node:assert/strict';
 import { beforeAll, afterAll, describe, it, vi } from 'vitest';
 vi.mock('server-only',()=>({}));
+vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>db}));
 import { executeUnifiedEmployeeExpenseSqlDraft, UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '../unifiedEmployeeExpenseSqlDraft';
+import { executeUnifiedCarryoverDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
 import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
 import { readUnifiedEmployeePartnerCostCenterDraft } from '../unifiedEmployeePartnerCostCenterSqlDraft';
@@ -23,12 +25,13 @@ const req=(n:number,employeeId=21,amountMinor=1500):UnifiedExpenseIntent=>({
 const query=async(s:string)=>db.request().query(s);
 async function canonicalPost(tx:sql.Transaction,intent:UnifiedExpenseIntent,wrong=false){
  const r=await new sql.Request(tx).input('emp',sql.Int,intent.scope.employeeId).input('amount',sql.Decimal(12,2),intent.amountMinor/100)
-   .input('dayId',sql.Int,intent.businessDayId).input('shift',sql.Int,wrong?99:intent.shiftMoveId).query(`
+   .input('dayId',sql.Int,intent.businessDayId).input('shift',sql.Int,wrong?99:intent.shiftMoveId)
+   .input('date',sql.Date,intent.scope.payrollMonth==='2026-12'?'2026-12-30':intent.scope.payrollMonth+'-02').input('month',sql.Char(7),intent.scope.payrollMonth).query(`
    INSERT dbo.TblCashMove(BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,GrandTolal,invDate,invType,inOut,invID)
-   VALUES(3,5,1,@dayId,@shift,@amount,'2026-12-30',N'مصروفات',N'out',300);
+   VALUES(3,5,1,@dayId,@shift,@amount,@date,N'مصروفات',N'out',300);
    DECLARE @cash int=CONVERT(int,SCOPE_IDENTITY());
    INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided)
-   VALUES(3,@emp,'2026-12-30',N'debit',N'advance',@amount,'2026-12',N'TblCashMove',@cash,@cash,0);
+   VALUES(3,@emp,@date,N'debit',N'advance',@amount,@month,N'TblCashMove',@cash,@cash,0);
    SELECT @cash AS cashMoveId,300 AS invID;
  `);
  return {cashMoveId:Number(r.recordset[0].cashMoveId),invID:Number(r.recordset[0].invID),idempotentReplay:false};
@@ -71,7 +74,7 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
       Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID bigint NULL,CashMoveID int NULL,IsVoided bit DEFAULT 0,CreatedByUserID int NULL,AttendanceID int NULL,Notes nvarchar(500),CreatedAt datetime2 NULL,UpdatedAt datetime2 NULL,VoidReason nvarchar(500) NULL);
     INSERT dbo.Location VALUES(3,'${tenant}'),(1,'${other}');
     INSERT dbo.TblBranch VALUES(3,1),(1,1);
-    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}'),(29,'${tenant}'),(30,'${tenant}');
+    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}'),(28,'${tenant}'),(29,'${tenant}'),(30,'${tenant}'),(31,'${tenant}'),(32,'${tenant}'),(33,'${tenant}'),(34,'${tenant}');
     INSERT dbo.FixtureDayShift VALUES(81,6,1);
     INSERT dbo.TblExpINCat VALUES(5,'${tenant}',N'مصروفات'),(6,'${tenant}',N'ايرادات');INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
     INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
@@ -305,5 +308,83 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
   assert.equal((await deduction(200,30)).state,'legacy-or-nochange');await assert.rejects(()=>deduction(300,30));
   const old=await query('SELECT COUNT(*) n FROM dbo.EmployeeExpensePayrollDeductionRevision WHERE EmpID=30');assert.equal(old.recordset[0].n,0);
   await assert.rejects(()=>query("UPDATE dbo.EmployeeExpensePayrollDeductionRevision SET AfterMinor=AfterMinor"));
+ });
+ it('canonical ordinary carryover pair exactly once, origin slices survive, negative destination absorbs debt and failures roll back',async()=>{
+  await query(`
+   INSERT dbo.FixtureDayShift VALUES(82,6,1);
+   INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
+   VALUES(3,31,'2026-12-01',N'credit',N'employee_funding',4,'2026-12',N'Funding',31),
+     (3,31,'2026-12-01',N'credit',N'monthly_salary',10,'2026-12',N'MonthlySalary:2026-12',31),
+     (3,31,'2027-01-01',N'debit',N'advance',2.50,'2027-01',N'LegacyDebt',31),
+     (3,32,'2026-12-01',N'credit',N'monthly_salary',10,'2026-12',N'MonthlySalary:2026-12',32),
+     (3,33,'2026-12-01',N'debit',N'advance',5,'2026-12',N'LegacyDebt',33);
+   INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
+     OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+   SELECT '${tenant}',3,31,'2026-12',ID,CONVERT(bigint,Amount*100),1,CONVERT(bigint,Amount*100),EntryReason,
+      CASE EntryReason WHEN N'employee_funding' THEN N'employee-funding' ELSE N'ordinary-payroll' END,ID,3,'2026-12',7
+   FROM dbo.TblEmpLedgerEntry WHERE EmpID=31 AND EntryDirection=N'credit';
+  `);
+  vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');
+  const command=(n:number,empId=31,amount=6,expectedSourceBalance=14,expectedDestinationBalance=-2.50)=>({tenantId:tenant,userId:7,empId,branchId:3,
+    sourceMonth:'2026-12',destinationMonth:'2027-01',amount,expectedSourceBalance,expectedDestinationBalance,
+    requestKey:'dddddddd-dddd-4ddd-8ddd-'+String(n).padStart(12,'0')});
+  async function carry(p:ReturnType<typeof command>){
+    const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{const result=await executeUnifiedCarryoverDraft(tx,p,async()=>{});await tx.commit();return result;}
+    catch(e){try{await tx.rollback()}catch{}throw e;}
+  }
+  try{
+   const before=await totals(),p=command(1),first=await carry(p),again=await carry(p);
+   assert.equal(again.idempotentReplay,true);assert.equal(again.destinationEntryId,first.destinationEntryId);
+   let r=await query("SELECT s.CostCenter,s.OriginPayrollMonth,s.OriginalSliceMinor,COALESCE(SUM(CASE WHEN l.LineKind=N'reduce' THEN l.AmountMinor ELSE 0 END),0) Reduced FROM dbo.EmployeeExpenseAllocationSource s LEFT JOIN dbo.EmployeeExpenseAllocationLine l ON l.SourceSliceID=s.SourceSliceID WHERE s.EmpID=31 AND s.PayrollMonth='2027-01' GROUP BY s.SourceSliceID,s.CostCenter,s.OriginPayrollMonth,s.OriginalSliceMinor ORDER BY s.SourceSliceID");
+   assert.deepEqual(r.recordset.map(x=>[x.CostCenter,x.OriginPayrollMonth,Number(x.OriginalSliceMinor),Number(x.Reduced)]),[['employee-funding','2026-12',400,250],['ordinary-payroll','2026-12',200,0]]);
+   await carry(command(2,31,3,8,3.5));
+   const after=await totals();assert.equal(Number(after.cash),Number(before.cash));
+   const pairs=await query("SELECT COUNT(*) n FROM dbo.TblEmpLedgerEntry WHERE EmpID=31 AND RefType LIKE N'MonthCarryover:%'");assert.equal(pairs.recordset[0].n,4);
+   const jan={...req(22,31,200),scope:{...req(22,31,200).scope,payrollMonth:'2027-01'},businessDayId:82};
+   const taken=await run(jan);
+   r=await query(`SELECT s.CostCenter,s.OriginPayrollMonth,l.AmountMinor FROM dbo.EmployeeExpenseAllocationEvent e JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID
+    JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID WHERE e.CashMoveID=${taken.cashMoveId} ORDER BY l.Ordinal;`);
+   assert.deepEqual(r.recordset.map(x=>[x.CostCenter,x.OriginPayrollMonth,Number(x.AmountMinor)]),[['employee-funding','2026-12',150],['ordinary-payroll','2026-12',50]]);
+   await assert.rejects(()=>carry(command(3,32,1,10,0)));await assert.rejects(()=>carry(command(4,33,1,-5,0)));
+   const noChange=await totals();await query("EXEC(N'CREATE TRIGGER dbo.FixtureTransferFail ON dbo.EmployeeExpenseAllocationEvent AFTER INSERT AS THROW 51999, ''fixture transfer rollback'', 1;')");
+   try{await assert.rejects(()=>carry(command(5,31,1,5,4.5)));}finally{await query('DROP TRIGGER dbo.FixtureTransferFail');}
+   assert.deepEqual(await totals(),noChange);
+   const unknown=await carry(command(6,24,1,5,0));const u=await query(`SELECT CostCenter,OriginCreditEntryID FROM dbo.EmployeeExpenseAllocationSource WHERE CreditLedgerEntryID=${unknown.destinationEntryId};`);
+   assert.deepEqual(u.recordset.map(x=>[x.CostCenter,x.OriginCreditEntryID]),[['unknown',null]]);
+  }finally{vi.unstubAllEnvs();}
+ });
+ it('mixed source carryover moves only proved funding before retail; selected retail slice stays gated, no second pair',async()=>{
+  await query(`
+    INSERT dbo.TblEmpBranchAssignment VALUES(34,3,1,'2026-01-01',NULL);
+    INSERT dbo.TblinvServHead VALUES(402,N'مبيعات',3,7,50,'2026-12-30');
+    INSERT dbo.TblinvServDetail VALUES(402,N'مبيعات',N'pro');
+    INSERT dbo.ProductTargetEarning VALUES('${tenant}',3,N'مبيعات',402,34,7,'2026-12-30',5000,1000,'11111111-1111-4111-8111-111111111134');
+    INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
+     VALUES(3,34,'2026-12-30',N'credit',N'employee_funding',4,'2026-12',N'Funding',34);
+    DECLARE @funding int=CONVERT(int,SCOPE_IDENTITY());
+    INSERT dbo.EmployeeExpenseAllocationSource(TenantID,BranchID,EmpID,PayrollMonth,CreditLedgerEntryID,CreditMinor,Ordinal,OriginalSliceMinor,SourceKind,CostCenter,
+      OriginCreditEntryID,OriginBranchID,OriginPayrollMonth,ActorUserID)
+     VALUES('${tenant}',3,34,'2026-12',@funding,400,1,400,N'employee_funding',N'employee-funding',@funding,3,'2026-12',7);
+  `);
+  vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+  const productScope={tenantId:tenant,branchId:3,actorUserId:7};
+  try{
+   let tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+   try{
+    const credit=await postProductTargetCredit(tx,productScope,{invType:'مبيعات',invId:402,sourceRequestId:'11111111-1111-4111-8111-111111111134',sourceVersion:1},34);
+    if(credit.kind!=='credit'||credit.replayed)throw Error('Expected new mixed fixture retail posting');
+    await captureNewProductExpenseSource(tx,productScope,credit.posting);await tx.commit();
+   }catch(e){try{await tx.rollback()}catch{}throw e;}
+   const p={tenantId:tenant,userId:7,empId:34,branchId:3,sourceMonth:'2026-12',destinationMonth:'2027-01',amount:2,expectedSourceBalance:14,expectedDestinationBalance:0,requestKey:'dddddddd-dddd-4ddd-8ddd-000000000034'};
+   tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+   try{const r=await executeUnifiedCarryoverDraft(tx,p,async()=>{});assert.equal(r.idempotentReplay,false);await tx.commit();}catch(e){try{await tx.rollback()}catch{}throw e;}
+   const before=await totals();
+   tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+   try{await assert.rejects(()=>executeUnifiedCarryoverDraft(tx,{...p,requestKey:'dddddddd-dddd-4ddd-8ddd-000000000035',amount:3,expectedSourceBalance:12,expectedDestinationBalance:2},async()=>{}),/Retail carryover/);}finally{await tx.rollback();}
+   assert.deepEqual(await totals(),before);
+   const result=await query("SELECT COUNT(*) n FROM dbo.TblEmpLedgerEntry WHERE EmpID=34 AND RefType LIKE N'MonthCarryover:%'");assert.equal(result.recordset[0].n,2);
+   const source=await query("SELECT CostCenter FROM dbo.EmployeeExpenseAllocationSource WHERE EmpID=34 AND PayrollMonth='2027-01'");assert.deepEqual(source.recordset.map(x=>x.CostCenter),['employee-funding']);
+  }finally{vi.unstubAllEnvs();}
  });
 });

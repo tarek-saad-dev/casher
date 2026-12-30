@@ -97,7 +97,7 @@ CREATE TABLE dbo.EmployeeExpenseAllocationLine (
  CONSTRAINT FK_EmployeeExpenseAllocationLine_Original FOREIGN KEY(OriginalLineID,TenantID,BranchID,EmpID,PayrollMonth) REFERENCES dbo.EmployeeExpenseAllocationLine(AllocationLineID,TenantID,BranchID,EmpID,PayrollMonth),
  CONSTRAINT CK_EmployeeExpenseAllocationLine_Amount CHECK(Ordinal>0 AND AmountMinor BETWEEN 1 AND 9007199254740991),
  CONSTRAINT CK_EmployeeExpenseAllocationLine_Kind CHECK (
-   (LineKind IN(N'consume',N'restore',N'reduce') AND SourceSliceID IS NOT NULL)
+   (LineKind IN(N'consume',N'restore',N'reduce',N'introduce') AND SourceSliceID IS NOT NULL)
    OR (LineKind IN(N'unverified-balance',N'uncovered-debt') AND SourceSliceID IS NULL)
  ),
  CONSTRAINT CK_EmployeeExpenseAllocationLine_Original CHECK ((LineKind=N'restore' AND OriginalLineID IS NOT NULL) OR LineKind<>N'restore')
