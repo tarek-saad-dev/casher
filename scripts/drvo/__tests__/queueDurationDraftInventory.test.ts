@@ -57,10 +57,10 @@ describe('queue duration draft safety and source writer inventory',()=>{
     const arrive=read('src/app/api/operations/bookings/[id]/arrive/route.ts');
     expect(arrive).toContain("insReq.input('durationMinutes',sql.Int,lockedInterval?.durationMinutes??null)");
     expect(arrive).toContain('FROM dbo.Bookings b WITH (UPDLOCK,HOLDLOCK)');
-    const draft=read('docs/casher-queue-duration-draft/add-nullable-duration.sql');
+    const draft=read('db/drvo-migrations/069-queue-ticket-duration/schema.sql');
     expect(draft).toContain('ALTER TABLE dbo.QueueTickets ADD DurationMinutes int NULL');
     expect(draft).not.toMatch(/\b(?:UPDATE|INSERT|DELETE|MERGE)\b/i);
-    expect(draft).toContain('c.default_object_id=0');expect(draft).toContain('@@TRANCOUNT = 0');
+    expect(draft).toContain('c.default_object_id=0');expect(draft).toContain('@@TRANCOUNT=0');expect(draft).toContain('BEGIN TRANSACTION');
   
   });
 });
