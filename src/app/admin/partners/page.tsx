@@ -10,6 +10,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import CampDecemberFeePanel from '@/components/reports/partners/CampDecemberFeePanel';
 
 type BranchOption = {
   branchId: number;
@@ -147,6 +148,8 @@ export default function AdminPartnersPage() {
           {msg.text}
         </div>
       )}
+
+      {branches.some(b=>b.branchId===1&&b.branchCode==='GLEEM') && branches.some(b=>b.branchId===3&&b.branchCode==='CAMP_CAESAR') && <CampDecemberFeePanel/>}
 
       {partners.length === 0 ? (
         <div className="rounded-2xl border border-border bg-card/40 px-5 py-10 text-center text-sm text-muted-foreground">
