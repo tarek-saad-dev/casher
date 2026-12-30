@@ -285,3 +285,14 @@ describe('exact proportional employee service line allocations',()=>{
     expect([...distributeProportionally([{detailId:1,weight:2},{detailId:2,weight:-2}],5).values()]).toEqual([0,0]);
   });
 });
+
+it('preserves November allocation exactly while December uses deterministic nonnegative cents',()=>{
+  const lines=[1,2,3,4].map(detailId=>line({detailId,empId:detailId,lineTotal:1}));
+  const h=header({subTotal:4,grandTotal:0.03,disVal:3.97});
+  const old=allocateEmployeeInvoiceRevenue([{...h,invoiceDate:'2026-11-30'}],lines);
+  const current=allocateEmployeeInvoiceRevenue([{...h,invoiceDate:'2026-12-01'}],lines);
+  expect(old.allocatedLines.map(x=>x.actualInvoiceRevenue)).toEqual([0.01,0.01,0.01,0]);
+  expect(current.allocatedLines.map(x=>x.actualInvoiceRevenue)).toEqual([0,0.01,0.01,0.01]);
+  expect(old.reportTotals.totalActualInvoiceRevenue).toBe(0.03);
+  expect(current.reportTotals.totalActualInvoiceRevenue).toBe(0.03);
+});
