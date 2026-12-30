@@ -835,4 +835,44 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     });
   });
 
+  it('competing strict consume/release serializes one outcome and a rolled-back consume preserves the original live hold',async()=>{
+    const api=await import('../claims/strictScopedClaimHold');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const interval={...strictInterval,startAt:new Date('2027-01-20T18:01:00Z'),endAt:new Date('2027-01-20T18:13:00Z')};
+    const run=async(p:mssql.ConnectionPool,fn:(tx:mssql.Transaction)=>Promise<unknown>)=>{
+      const tx=new mssql.Transaction(p);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{const result=await fn(tx);await tx.commit();return {ok:true,result};}
+      catch(err){try{await tx.rollback();}catch{}return {ok:false,err};}
+    };
+    let token='';
+    try{
+      const setup=await run(pool!,async tx=>{
+        await readyScopedTest(tx);const h=await api.createStrictScopedClaimHoldInTx(tx,strictHolder,interval);
+        await putScopedBooking(tx,9007,interval);return h;
+      });
+      expect(setup.ok).toBe(true);token=(setup.result as {holdToken:string}).holdToken;
+      const req={...interval,holdToken:token,bookingId:9007,expectedClientId:7};
+      expect((await run(pool!,async tx=>{await api.consumeStrictScopedClaimHoldInTx(tx,strictHolder,req);throw Error('fixture injected rollback');})).ok).toBe(false);
+      await inTransaction(async tx=>{
+        const claims=bindBookingSlotClaimTx(tx);
+        expect((await claims.listByHoldToken(token)).length).toBe(3);
+        expect((await claims.listByBookingId(9007)).length).toBe(0);
+      });
+      const both=await Promise.all([
+        run(pool!,tx=>api.consumeStrictScopedClaimHoldInTx(tx,strictHolder,req)),
+        run(competing!,tx=>api.releaseStrictScopedClaimHoldInTx(tx,strictHolder,req)),
+      ]);
+      expect(both.filter(x=>x.ok)).toHaveLength(1);
+      await inTransaction(async tx=>{
+        const claims=bindBookingSlotClaimTx(tx);
+        expect((await claims.listByHoldToken(token)).length).toBe(0);
+        expect((await claims.listByBookingId(9007)).length).toBe(both[0].ok?3:0);
+        const state=await tx.request().input('token',mssql.NVarChar(200),token).query('SELECT Status FROM dbo.TblBookingHold WHERE HoldKey=@token');
+        expect(state.recordset[0].Status).toBe(both[0].ok?'consumed':'released');
+      });
+    }finally{
+      await pool!.request().input('token',mssql.NVarChar(200),token).query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9007 OR HoldToken=@token; DELETE dbo.TblBookingHold WHERE HoldKey=@token; DELETE dbo.Bookings WHERE BookingID=9007; UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3; UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3;");
+    }
+  });
+
 });
