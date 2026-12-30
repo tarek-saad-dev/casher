@@ -1,4 +1,5 @@
 import 'server-only';
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 
 import { getPool, sql, allocateInvID } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -181,6 +182,11 @@ export async function executeEmployeeTip(params: {
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    const expenseScope=()=>({tenantId,branchId:params.branchId,employeeId:params.empId,payrollMonth:payrollMonthFromWorkDate(params.date)});
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+      const {lockUnifiedExpenseCreditScope}=await import('@/lib/reports/unifiedEmployeeExpenseCreditDraft');
+      await lockUnifiedExpenseCreditScope(transaction,expenseScope());
+    }
     const previousBalance = await getEmployeeAllTimeBalance(params.empId, transaction);
     const tipExpINID = await ensureTipIncomeCategory(transaction, tenantId);
     const newInvID = await allocateInvID(transaction, 'TblCashMove', 'ايرادات', 5000);
@@ -228,6 +234,10 @@ export async function executeEmployeeTip(params: {
       createdByUserId: params.createdByUserId,
     });
 
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+      const {captureNewCashCreditSource}=await import('@/lib/reports/unifiedEmployeeExpenseCreditDraft');
+      await captureNewCashCreditSource(transaction,expenseScope(),{ledgerEntryId,cashMoveId,kind:'tip',amount:tipAmount,actorUserId:params.createdByUserId});
+    }
     const newBalance = roundMoney(previousBalance + tipAmount);
 
     await transaction.commit();

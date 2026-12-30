@@ -1,14 +1,16 @@
 import 'server-only';
-import sql, { type ConnectionPool, type Transaction } from 'mssql';
+import type { ConnectionPool, Transaction } from 'mssql';
+import { sql } from '@/lib/db';
 import { createHash } from 'node:crypto';
 import { createUnifiedExpenseDraft, type ImmutableExpenseReceipt } from './unifiedEmployeeExpenseDraftTransaction';
 import { type EmployeeExpenseScope, type ExpenseSourceSlice, type UnifiedExpenseIntent, type UnifiedExpensePlan } from './unifiedEmployeeExpenseAllocation';
+import { proveDirectProductExpenseSource, appendUnifiedProductAllocation, proveUnifiedProductExpenseReplay } from './unifiedEmployeeProductBridgeDraft';
 import { singleUnifiedExpenseScopeLockSql, lockUnifiedExpenseEmployeeLedgerSql } from './unifiedEmployeeExpenseDraftLockSql';
 
 /** Fixed OFF until all product claim/read/write/transfer/reversal and report
  * lifecycle gates, migration, authorization and production readiness pass.
  * No request or environment can enable this partial adapter. */
-export const UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE:boolean=false;
+export { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from './unifiedEmployeeExpenseDraftPolicy';
 const fail=(m:string):never=>{throw Object.assign(new Error(m),{statusCode:409});};
 function exactInt(v:unknown,signed=false):number {
   if((typeof v!=='number'&&!(typeof v==='string'&&/^-?\d+$/.test(v))))return fail('Invalid database integer evidence');
@@ -37,9 +39,9 @@ async function balance(tx:Transaction,s:EmployeeExpenseScope):Promise<number>{
   return exactInt(r.recordset[0].BalanceMinor,true);
 }
 const directReasons:ReadonlySet<string>=new Set(['employee_funding','tip','hourly_wage','monthly_salary','target','commission','bonus']);
-async function readSources(tx:Transaction,s:EmployeeExpenseScope):Promise<ExpenseSourceSlice[]>{
+async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:number,productPostingByLedger:Map<number,number>):Promise<ExpenseSourceSlice[]>{
   const locked=await bind(tx,s).query(lockUnifiedExpenseEmployeeLedgerSql);
-  if(locked.recordset.some(row=>!row.IsVoided&&(row.EntryReason==='product_target'||row.EntryReason==='product_target_reversal'||
+  if(locked.recordset.some(row=>!row.IsVoided&&(row.EntryReason==='product_target_reversal'||
       String(row.RefType??'').startsWith('ProductTargetClaimRollover:'))))return fail('Retail claim lifecycle adapter is not ready');
   const r=await bind(tx,s).query(`
     SELECT TOP(1001) x.SourceSliceID,x.CreditLedgerEntryID,x.CreditMinor,x.OriginalSliceMinor,x.SourceKind,x.CostCenter,
@@ -60,29 +62,39 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope):Promise<Expens
     ORDER BY x.SourceSliceID;
   `);
   if(r.recordset.length>1000)return fail('Expense source proof exceeds bounded draft limit');
-  return r.recordset.map((row)=>{
+  const sources:ExpenseSourceSlice[]=[];
+  for(const row of r.recordset){
     const creditMinor=id(row.CreditMinor),originalSliceMinor=id(row.OriginalSliceMinor);
     if(id(row.LedgerCreditID)!==id(row.CreditLedgerEntryID)||exactInt(row.ActualCreditMinor)!==creditMinor||row.EntryDirection!=='credit')
       return fail('Expense source no longer proves its positive ledger credit');
     const kind=String(row.SourceKind),center=String(row.CostCenter);
-    // Initial real adapter covers direct non-retail sources and unknown
-    // historical transfer credit only. Until product claim readers consume the
-    // same immutable events, a retail slice would permit duplicate payout.
-    if(kind==='product_target'||center==='retail-product'||row.ParentTransferLineID!==null||
+    // Direct current-month product credits require exact synchronized claim
+    // proof; typed transfer and reversal lifecycle remain explicitly blocked.
+    if(row.ParentTransferLineID!==null||
       ((kind==='settlement'||kind==='carryover')&&center!=='unknown'))
       return fail('Retail/typed transfer lifecycle adapter is not ready');
     const legacyUnknown=(kind==='settlement'||kind==='carryover')&&center==='unknown';
-    if(legacyUnknown?row.EntryReason!=='settlement':!directReasons.has(kind)||row.EntryReason!==kind)
+    if(legacyUnknown?row.EntryReason!=='settlement':(!directReasons.has(kind)&&kind!=='product_target')||row.EntryReason!==kind)
       return fail('Expense source ledger reason mismatch');
     const reduced=exactInt(row.Reduced),consumed=exactInt(row.Consumed);
     if(reduced>originalSliceMinor||consumed>originalSliceMinor)return fail('Expense source consumption exceeds original slice');
-    return {scope:s,sourceSliceId:id(row.SourceSliceID),creditEntryId:id(row.CreditLedgerEntryID),
+    if(kind==='product_target'){
+      if(center!=='retail-product'||row.IsVoided||originalSliceMinor!==creditMinor||id(row.OriginCreditEntryID)!==id(row.CreditLedgerEntryID)
+        ||id(row.OriginBranchID)!==s.branchId||String(row.OriginPayrollMonth)!==s.payrollMonth||productPostingByLedger.has(id(row.CreditLedgerEntryID)))
+        return fail('Direct product source identity is incomplete');
+      const posting=await proveDirectProductExpenseSource(tx,s,actorUserId,id(row.CreditLedgerEntryID),originalSliceMinor,reduced,consumed);
+      productPostingByLedger.set(id(row.CreditLedgerEntryID),posting.PostingID);
+    }
+    sources.push({scope:s,sourceSliceId:id(row.SourceSliceID),creditEntryId:id(row.CreditLedgerEntryID),
       creditDirection:'credit',kind:kind as ExpenseSourceSlice['kind'],creditMinor,originalSliceMinor,
       netCapacityMinor:row.IsVoided?0:originalSliceMinor-reduced,consumedMinor:consumed,
       costCenter:center as ExpenseSourceSlice['costCenter'],originCreditEntryId:row.OriginCreditEntryID===null?null:id(row.OriginCreditEntryID),
       originScope:row.OriginCreditEntryID===null?null:{...s,branchId:id(row.OriginBranchID),payrollMonth:String(row.OriginPayrollMonth)},
-    };
-  });
+    });
+  }
+  if(locked.recordset.some(row=>!row.IsVoided&&row.EntryReason==='product_target'&&!productPostingByLedger.has(id(row.ID))))
+    return fail('Product credit has no new immutable source proof; historical attribution prohibited');
+  return sources;
 }
 async function proveCashLedger(tx:Transaction,intent:UnifiedExpenseIntent,cashMoveId:number){
   const r=await bind(tx,intent.scope).input('cashId',sql.Int,cashMoveId).input('amountMinor',sql.BigInt,intent.amountMinor)
@@ -155,6 +167,7 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
  if(input.signedTenantId.toLowerCase()!==intent.scope.tenantId.toLowerCase()||input.signedActiveBranchId!==intent.scope.branchId
    ||!Number.isSafeInteger(input.actorUserId)||input.actorUserId<=0)return fail('Signed employee expense scope mismatch');
  let canonicalResult:T|undefined,replayInvID:number|undefined;
+ const productPostingByLedger=new Map<number,number>();
  const result=await createUnifiedExpenseDraft({
    async withSerializableTransaction(run){
      const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -165,14 +178,14 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
        },
        async findReceipt(tenantId,requestId){
          const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('request',sql.UniqueIdentifier,requestId).query(`
-           SELECT TOP(2) EventID,BranchID,EmpID,PayrollMonth,IntentHash,Kind,LedgerEntryID,CashMoveID,AmountMinor,
+           SELECT TOP(2) EventID,BranchID,EmpID,PayrollMonth,IntentHash,Kind,LedgerEntryID,CashMoveID,AmountMinor,ActorUserID,
              CASE WHEN EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationEvent rev WITH(UPDLOCK,HOLDLOCK) WHERE rev.OriginalEventID=ev.EventID) THEN 1 ELSE 0 END AS Reversed
            FROM dbo.EmployeeExpenseAllocationEvent ev WITH(UPDLOCK,HOLDLOCK) WHERE TenantID=@tenant AND RequestID=@request;
          `);
          if(r.recordset.length===0)return null;
          const row=r.recordset[0];
          if(r.recordset.length!==1||row.Kind!=='expense'||id(row.BranchID)!==intent.scope.branchId||id(row.EmpID)!==intent.scope.employeeId||
-           row.PayrollMonth!==intent.scope.payrollMonth||exactInt(row.AmountMinor)!==intent.amountMinor)return fail('Conflicting expense replay scope');
+           row.PayrollMonth!==intent.scope.payrollMonth||id(row.ActorUserID)!==input.actorUserId||exactInt(row.AmountMinor)!==intent.amountMinor)return fail('Conflicting expense replay scope');
          // Canonical hash verification happens before exposing the original receipt.
          const {canonicalUnifiedExpenseIntent}=await import('./unifiedEmployeeExpenseAllocation');
          const fingerprint=canonicalUnifiedExpenseIntent(intent);
@@ -181,12 +194,13 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
          const proof=await proveCashLedger(tx,intent,id(row.CashMoveID));
          const ledgerDebitId=id(row.LedgerEntryID),eventId=id(row.EventID);
          if(proof.ledgerDebitId!==ledgerDebitId)return fail('Expense replay ledger link mismatch');
-         await proveEventLines(tx,intent.scope,eventId,intent.amountMinor);replayInvID=proof.invID;
+         await proveEventLines(tx,intent.scope,eventId,intent.amountMinor);
+         await proveUnifiedProductExpenseReplay(tx,intent.scope,{expenseRequestId:intent.requestId,ledgerDebitId,eventId});replayInvID=proof.invID;
          return {fingerprint,cashMoveId:proof.cashMoveId,ledgerDebitId,allocationEventId:eventId,reversed:false};
        },
        async assertNewWriteOperationalContext(){await input.verifyOperationalContext(tx);},
        async readLockedSourceProjection(){
-         return {sources:await readSources(tx,intent.scope),balanceBeforeMinor:await balance(tx,intent.scope)};
+         return {sources:await readSources(tx,intent.scope,input.actorUserId,productPostingByLedger),balanceBeforeMinor:await balance(tx,intent.scope)};
        },
        async postOneCanonicalExpense(){
          canonicalResult=await input.postCanonicalExpense(tx);
@@ -197,7 +211,16 @@ export async function executeUnifiedEmployeeExpenseSqlDraft<T extends CanonicalD
            ledgerCashMoveId:proof.cashMoveId,direction:'debit',entryReason:'advance'};
        },
        async readLockedBalance(){return balance(tx,intent.scope);},
-       async appendImmutableReceiptAndSlices(command,fingerprint,posted,plan){return append(tx,command,fingerprint,posted,plan,input.actorUserId);},
+       async appendImmutableReceiptAndSlices(command,fingerprint,posted,plan){
+         for(const slice of plan.slices){
+           if(slice.kind!=='product_target')continue;
+           const postingId=productPostingByLedger.get(slice.creditEntryId??-1);
+           if(postingId===undefined)return fail('Product allocation lacks exact product posting');
+           await appendUnifiedProductAllocation(tx,command.scope,input.actorUserId,{expenseRequestId:command.requestId,
+             postingId,ledgerDebitId:posted.ledgerDebitId,amountMinor:slice.amountMinor});
+         }
+         return append(tx,command,fingerprint,posted,plan,input.actorUserId);
+       },
      });await tx.commit();return value;}catch(error){try{await tx.rollback();}catch{/* already rolled back */}throw error;}
    },
  },intent);

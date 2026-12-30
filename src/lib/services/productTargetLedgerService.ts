@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 
 export const PRODUCT_TARGET_POSTING_REF_TYPE='ProductTargetLedgerPosting';
 export const PRODUCT_TARGET_CREDIT_REASON='product_target';
@@ -179,6 +180,10 @@ export async function postProductTargetCredit(tx:Transaction,scope:ProductTarget
   const prior=await readPostingBySource(tx,scope,key,'credit');
   if(prior){exactPosting(prior,earning);if(prior.ActorUserID!==scope.actorUserId||prior.OperationRequestID!==key.sourceRequestId.toLowerCase()||await readPostingBySource(tx,scope,key,'reversal'))return reject('Product posting replay conflict or earning already reversed');return{kind:'credit' as const,replayed:true,posting:prior};}
   const created=await writePosting(tx,scope,key,earning,{kind:'credit',postingDate:earning.BusinessDate,operationRequestId:key.sourceRequestId,originalId:null,proofId:null});
+  if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+    const {captureNewProductExpenseSource}=await import('@/lib/reports/unifiedEmployeeProductBridgeDraft');
+    await captureNewProductExpenseSource(tx,scope,created);
+  }
   return{kind:'credit' as const,replayed:false,posting:created};
 }
 

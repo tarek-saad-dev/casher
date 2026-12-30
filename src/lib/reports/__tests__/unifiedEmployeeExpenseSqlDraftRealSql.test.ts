@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { beforeAll, afterAll, describe, it, vi } from 'vitest';
 vi.mock('server-only',()=>({}));
 import { executeUnifiedEmployeeExpenseSqlDraft, UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '../unifiedEmployeeExpenseSqlDraft';
+import { captureNewProductExpenseSource } from '../unifiedEmployeeProductBridgeDraft';
+import { reverseProductTargetPayoutAllocation } from '@/lib/services/productTargetPayoutAllocationService';
+import { postProductTargetCredit } from '@/lib/services/productTargetLedgerService';
+import { captureNewCashCreditSource, lockUnifiedExpenseCreditScope } from '../unifiedEmployeeExpenseCreditDraft';
 import type { UnifiedExpenseIntent } from '../unifiedEmployeeExpenseAllocation';
 
 const enabled=process.env.CASHER_UNIFIED_EXPENSE_DRAFT_FIXTURE==='1';
@@ -54,19 +58,19 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
   await query(`
     CREATE TABLE dbo.Location(LegacyBranchId int,TenantId uniqueidentifier);
     CREATE TABLE dbo.TblBranch(BranchID int PRIMARY KEY,IsActive bit);
-    CREATE TABLE dbo.TblEmp(EmpID int PRIMARY KEY,TenantId uniqueidentifier);
+    CREATE TABLE dbo.TblEmp(EmpID int PRIMARY KEY,TenantId uniqueidentifier,isActive bit DEFAULT 1);
     CREATE TABLE dbo.FixtureDayShift(ID int,ShiftID int,IsOpen bit);
     CREATE TABLE dbo.TblExpINCat(ExpINID int PRIMARY KEY,TenantId uniqueidentifier,ExpINType nvarchar(30));
     CREATE TABLE dbo.TblPaymentMethods(PaymentID int PRIMARY KEY,TenantId uniqueidentifier);
-    CREATE TABLE dbo.TblCashMove(ID int IDENTITY PRIMARY KEY,BranchID int,ExpINID int,PaymentMethodID int,BusinessDayID int,ShiftMoveID int,
+    CREATE TABLE dbo.TblCashMove(ID int IDENTITY PRIMARY KEY,BranchID int,ExpINID int,PaymentMethodID int,BusinessDayID int,ShiftMoveID int,EmpID int NULL,
       GrandTolal decimal(12,2),invDate date,invType nvarchar(30),inOut nvarchar(10),invID int,IsReversed bit DEFAULT 0,ReversalOfCashMoveId int NULL);
     CREATE TABLE dbo.TblEmpLedgerEntry(ID int IDENTITY PRIMARY KEY,BranchID int,EmpID int,EntryDate date,EntryDirection nvarchar(10),EntryReason nvarchar(30),
-      Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID bigint NULL,CashMoveID int NULL,IsVoided bit DEFAULT 0);
+      Amount decimal(12,2),PayrollMonth nvarchar(7),RefType nvarchar(80),RefID bigint NULL,CashMoveID int NULL,IsVoided bit DEFAULT 0,CreatedByUserID int NULL,AttendanceID int NULL,Notes nvarchar(500),CreatedAt datetime2 NULL);
     INSERT dbo.Location VALUES(3,'${tenant}'),(1,'${other}');
     INSERT dbo.TblBranch VALUES(3,1),(1,1);
-    INSERT dbo.TblEmp VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}');
+    INSERT dbo.TblEmp(EmpID,TenantId) VALUES(21,'${tenant}'),(22,'${other}'),(23,'${tenant}'),(24,'${tenant}'),(25,'${tenant}'),(26,'${tenant}'),(27,'${tenant}');
     INSERT dbo.FixtureDayShift VALUES(81,6,1);
-    INSERT dbo.TblExpINCat VALUES(5,'${tenant}',N'مصروفات');INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
+    INSERT dbo.TblExpINCat VALUES(5,'${tenant}',N'مصروفات'),(6,'${tenant}',N'ايرادات');INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
     INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID)
      VALUES (3,21,'2026-12-01',N'credit',N'employee_funding',5,'2026-12',N'Funding',1),
        (3,21,'2026-12-02',N'credit',N'tip',5,'2026-12',N'Tip',2),
@@ -129,5 +133,83 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
   await assert.rejects(()=>query("UPDATE dbo.EmployeeExpenseAllocationSource SET CreditMinor=CreditMinor"));
   const r=await query("SELECT COUNT(*) n FROM dbo.EmployeeExpenseAllocationEvent");
   assert.equal(r.recordset[0].n,5);
+ });
+ it('new typed funding captures exact immutable source in same SQL transaction; wrong cash proof rolls back',async()=>{
+  const intent=req(10,26,400),s=intent.scope;
+  const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    await lockUnifiedExpenseCreditScope(tx,s);
+    const q=await new sql.Request(tx).query(`
+      INSERT dbo.TblCashMove(BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,EmpID,GrandTolal,invDate,invType,inOut,invID)
+      VALUES(3,6,1,81,6,26,10,'2026-12-30',N'ايرادات',N'in',301);
+      DECLARE @cash int=CONVERT(int,SCOPE_IDENTITY());
+      INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided,CreatedByUserID)
+      VALUES(3,26,'2026-12-30',N'credit',N'employee_funding',10,'2026-12',N'TblCashMove',@cash,@cash,0,7);
+      SELECT @cash CashMoveID,CONVERT(int,SCOPE_IDENTITY()) LedgerID;
+    `);
+    const e=q.recordset[0];
+    await assert.rejects(()=>captureNewCashCreditSource(tx,s,{ledgerEntryId:e.LedgerID,cashMoveId:e.CashMoveID,kind:'employee_funding',amount:9,actorUserId:7}));
+    await captureNewCashCreditSource(tx,s,{ledgerEntryId:e.LedgerID,cashMoveId:e.CashMoveID,kind:'employee_funding',amount:10,actorUserId:7});
+    await tx.commit();
+  }catch(err){try{await tx.rollback()}catch{}throw err;}
+  await run(intent);
+  const r=await query(`SELECT e.BalanceAfterMinor,s.SourceKind,l.AmountMinor FROM dbo.EmployeeExpenseAllocationEvent e
+   JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID WHERE e.EmpID=26;`);
+  assert.deepEqual(r.recordset.map(x=>[Number(x.BalanceAfterMinor),x.SourceKind,Number(x.AmountMinor)]),[[600,'employee_funding',400]]);
+ });
+ it('direct new retail credit uses existing verified product claim and same generic cash expense; no second cash debit',async()=>{
+  // Only disposable local SQL. Populate minimal tables matching the existing
+  // product services' columns; this is not an installed production schema.
+  await query(`
+   CREATE TABLE dbo.TblEmpBranchAssignment(EmpID int,BranchID int,IsActive bit,EffectiveFrom date,EffectiveTo date NULL);
+   CREATE TABLE dbo.TblinvServHead(invID int,invType nvarchar(20),BranchID int,UserID int,GrandTotal decimal(10,2),invDate date);
+   CREATE TABLE dbo.TblinvServDetail(invID int,invType nvarchar(20),ProType nvarchar(20));
+   CREATE TABLE dbo.TblExpCatEmpMap(ExpINID int,EmpID int,TxnKind nvarchar(20),IsActive bit);
+   CREATE TABLE dbo.ProductTargetEarning(TenantID uniqueidentifier,BranchID int,InvType nvarchar(20),InvID int,SellerEmpID int,OperatorUserID int,BusinessDate date,NetMinor bigint,EarnedMinor bigint,RequestID uniqueidentifier);
+   CREATE SEQUENCE dbo.ProductTargetLedgerPostingSeq AS int START WITH 1 INCREMENT BY 1;
+   CREATE TABLE dbo.ProductTargetLedgerPosting(PostingID int PRIMARY KEY,TenantID uniqueidentifier,BranchID int,InvType nvarchar(20),InvID int,SourceRequestID uniqueidentifier,SourceVersion int,
+    SellerEmpID int,OperatorUserID int,BusinessDate date,PostingDate date,PayrollMonth nvarchar(7),NetMinor bigint,EarnedMinor bigint,Kind nvarchar(10),
+    OriginalPostingID int NULL,ReversalProofID int NULL,LedgerEntryID int,OperationRequestID uniqueidentifier,ActorUserID int);
+   CREATE TABLE dbo.ProductTargetEarningReversalProof(ProofID int,OriginalPostingID int,TenantID uniqueidentifier,BranchID int,InvType nvarchar(20),InvID int,
+    SourceRequestID uniqueidentifier,SourceVersion int,ReversalRequestID uniqueidentifier,ActorUserID int,ReversalBusinessDate date,EarnedMinor bigint);
+   CREATE TABLE dbo.ProductTargetPayoutAllocation(AllocationID int IDENTITY PRIMARY KEY,TenantID uniqueidentifier,BranchID int,SellerEmpID int,PayrollMonth nvarchar(7),
+    CreditPostingID int,PayoutLedgerEntryID int,AmountMinor bigint,Kind nvarchar(10),OriginalAllocationID int NULL,OperationRequestID uniqueidentifier,ActorUserID int,Reason nvarchar(300));
+   CREATE TABLE dbo.ProductTargetClaimRollover(MoveID int,TenantID uniqueidentifier,BranchID int,SellerEmpID int,CreditPostingID int,SourceMonth nvarchar(7),DestinationMonth nvarchar(7),
+    AmountMinor bigint,Kind nvarchar(10),OriginalMoveID int,RequestID uniqueidentifier,ActorUserID int,Reason nvarchar(300),SourceEntryID int,DestinationEntryID int);
+   INSERT dbo.TblEmpBranchAssignment VALUES(27,3,1,'2026-01-01',NULL);
+   INSERT dbo.TblExpCatEmpMap VALUES(5,27,N'advance',1);
+   INSERT dbo.TblinvServHead VALUES(401,N'مبيعات',3,7,50,'2026-12-30');
+   INSERT dbo.TblinvServDetail VALUES(401,N'مبيعات',N'pro');
+   INSERT dbo.ProductTargetEarning VALUES('${tenant}',3,N'مبيعات',401,27,7,'2026-12-30',5000,1000,'11111111-1111-4111-8111-111111111111');
+  `);
+  vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+  try{
+    const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    const scope={tenantId:tenant,branchId:3,actorUserId:7};
+    try{
+      const created=await postProductTargetCredit(tx,scope,{invType:'مبيعات',invId:401,sourceRequestId:'11111111-1111-4111-8111-111111111111',sourceVersion:1},27);
+      if(created.kind!=='credit'||created.replayed)throw Error('Expected new product credit');
+      await captureNewProductExpenseSource(tx,scope,created.posting);
+      await tx.commit();
+    }catch(error){try{await tx.rollback()}catch{}throw error;}
+    const before=await totals();
+    const intent=req(11,27,400);
+    const first=await run(intent);const replay=await run(intent);
+    assert.equal(replay.cashMoveId,first.cashMoveId);
+    const r=await query(`SELECT e.BalanceAfterMinor,s.SourceKind,l.AmountMinor,a.AmountMinor PaidMinor,a.PayoutLedgerEntryID,e.LedgerEntryID
+      FROM dbo.EmployeeExpenseAllocationEvent e JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID
+      JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID JOIN dbo.ProductTargetPayoutAllocation a ON a.PayoutLedgerEntryID=e.LedgerEntryID WHERE e.EmpID=27;`);
+    assert.deepEqual(r.recordset.map(x=>[Number(x.BalanceAfterMinor),x.SourceKind,Number(x.AmountMinor),Number(x.PaidMinor),x.PayoutLedgerEntryID===x.LedgerEntryID]),[[600,'product_target',400,400,true]]);
+    const after=await totals();
+    assert.equal(Number(after.cash),Number(before.cash)+1);
+    await run(req(12,27,500));
+    const allocation=(await query("SELECT TOP(1) AllocationID FROM dbo.ProductTargetPayoutAllocation ORDER BY AllocationID")).recordset[0];
+    const correction=new sql.Transaction(db);await correction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{await reverseProductTargetPayoutAllocation(correction,scope,{allocationId:allocation.AllocationID,requestId:'11111111-1111-4111-8111-111111111112',reason:'isolated fixture legacy allocation correction'});await correction.commit();}
+    catch(error){try{await correction.rollback()}catch{}throw error;}
+    const beforeReplay=await totals();await assert.rejects(()=>run(intent));await assert.rejects(()=>run(req(14,27,20)));
+    assert.deepEqual(await totals(),beforeReplay);
+    await assert.rejects(()=>run(req(13,23,100))); // older unmapped product history remains blocked
+   }finally{vi.unstubAllEnvs();}
  });
 });
