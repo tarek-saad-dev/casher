@@ -15,6 +15,7 @@ import { executeUnifiedExpenseReversalDraft } from '../unifiedEmployeeExpenseRev
 import { executeUnifiedCarryoverDraft, executeUnifiedCarryoverReversalDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
 import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
+import {executeUnifiedCashCreditReversalDraft} from '../unifiedEmployeeCashCreditReversalDraft';
 import {projectUnifiedPartnerBucketsDraft} from '../unifiedPartnerProjectionMapperDraft';
 import { readUnifiedEmployeePartnerCostCenterDraft } from '../unifiedEmployeePartnerCostCenterSqlDraft';
 import { captureNewProductExpenseSource } from '../unifiedEmployeeProductBridgeDraft';
@@ -811,5 +812,34 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
    const extra=await query("SELECT SourceStatus,UnreconciledCreditDebtMinor,BalanceAfterMinor FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=45 AND Kind=N'expense' ORDER BY EventID DESC");
    assert.deepEqual([extra.recordset[0].SourceStatus,Number(extra.recordset[0].UnreconciledCreditDebtMinor),Number(extra.recordset[0].BalanceAfterMinor)],['balance-reconciliation-required',300,-400]);
   }finally{vi.unstubAllEnvs();}
+ });
+
+ it('linked cash credit compensation retires funding and tip exactly once, restores debt, never adds employee debit',async()=>{
+   const linked=await query("SELECT ID,EmpID FROM dbo.TblCashMove WHERE EmpID=44 AND inOut=N'in' UNION ALL SELECT c.ID,c.EmpID FROM dbo.TblCashMove c JOIN dbo.TblEmpLedgerEntry l ON l.CashMoveID=c.ID WHERE c.EmpID=40 AND l.EntryReason=N'tip'");
+   assert.equal(linked.recordset.length,2);
+   async function inTx<T>(fn:(tx:sql.Transaction)=>Promise<T>){const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);try{const r=await fn(tx);await tx.commit();return r;}catch(e){try{await tx.rollback()}catch{}throw e;}}
+   for(const row of linked.recordset){
+    const before=await totals();
+    const input={tenantId:tenant,branchId:3,cashMoveId:Number(row.ID),actorUserId:7,idempotencyKey:'fixture-credit-return:'+row.ID,reason:'fixture exact income reversal',authorize:async()=>{},verifyOperationalContext:async()=>{}};
+    const result=await inTx(tx=>executeUnifiedCashCreditReversalDraft(tx,{...input,postCanonicalReverse:async()=>{
+     const e=await new sql.Request(tx).input('cash',sql.Int,row.ID).query(`
+       INSERT dbo.TblCashMove(BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,GrandTolal,invDate,invType,inOut,invID,ReversalOfCashMoveId)
+       SELECT BranchID,ExpINID,PaymentMethodID,BusinessDayID,ShiftMoveID,-GrandTolal,invDate,invType,inOut,invID+30000,ID FROM dbo.TblCashMove WHERE ID=@cash;
+       DECLARE @undo int=CONVERT(int,SCOPE_IDENTITY());UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=@cash;
+       UPDATE dbo.TblEmpLedgerEntry SET IsVoided=1 WHERE CashMoveID=@cash AND IsVoided=0;SELECT @undo ID,@@ROWCOUNT Voids;`);
+     return{reversalCashMoveId:Number(e.recordset[0].ID),ledgerVoidedCount:Number(e.recordset[0].Voids)};
+    }}));
+    assert.equal(result?.ledgerVoidedCount,1);assert.equal(result?.idempotentReplay,false);
+    const after=await totals();assert.equal(Number(after.cash),Number(before.cash)+1);assert.equal(Number(after.debits),Number(before.debits));
+    const replay=await inTx(tx=>executeUnifiedCashCreditReversalDraft(tx,{...input,postCanonicalReverse:async()=>{throw Error('must not replay cash');}}));
+    assert.deepEqual(replay,{...result,idempotentReplay:true});
+    await assert.rejects(()=>inTx(tx=>executeUnifiedCashCreditReversalDraft(tx,{...input,idempotencyKey:'different',postCanonicalReverse:async()=>{throw Error('must not post');}})));
+    assert.deepEqual(await totals(),after);
+    const current=await query(`SELECT SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END) Balance FROM dbo.TblEmpLedgerEntry WHERE EmpID=${Number(row.EmpID)} AND IsVoided=0`);
+    assert.equal(Number(current.recordset[0].Balance),row.EmpID===44?-10:-7);
+   }
+   await run(req(108,44,100));
+   const p=await query("SELECT TOP(1) BalanceAfterMinor,UnreconciledCreditDebtMinor,SourceStatus FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=44 AND Kind=N'expense' ORDER BY EventID DESC");
+   assert.deepEqual([Number(p.recordset[0].BalanceAfterMinor),Number(p.recordset[0].UnreconciledCreditDebtMinor),p.recordset[0].SourceStatus],[-1100,1000,'balance-reconciliation-required']);
  });
 });

@@ -36,7 +36,8 @@ CREATE TABLE dbo.EmployeeExpenseAllocationEvent (
  ),
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_Cash CHECK (
   (Kind IN(N'expense',N'expense-reversal') AND CashMoveID IS NOT NULL)
-  OR (Kind IN(N'payroll-deduction',N'payroll-deduction-reversal',N'source-reversal') AND CashMoveID IS NULL)
+  OR (Kind IN(N'payroll-deduction',N'payroll-deduction-reversal') AND CashMoveID IS NULL)
+  OR Kind=N'source-reversal'
   OR Kind IN(N'transfer-out',N'transfer-in',N'transfer-out-reversal',N'transfer-in-reversal')
  ),
  CONSTRAINT CK_EmployeeExpenseAllocationEvent_Transfer CHECK (

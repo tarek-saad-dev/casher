@@ -104,7 +104,15 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     const legacyUnknown=(kind==='settlement'||kind==='carryover')&&center==='unknown';
     if(!revision&&((legacyUnknown||pairedCarryover||pairedSettlement)?row.EntryReason!=='settlement':(!directReasons.has(kind)&&kind!=='product_target')||row.EntryReason!==kind))
       return fail('Expense source ledger reason mismatch');
-    const reduced=exactInt(row.Reduced),consumed=exactInt(row.Consumed),initialDebt=verifyInitialCreditDebt({before:row.InitialBalanceBeforeMinor,after:row.InitialBalanceAfterMinor,debt:row.InitialDebtAbsorbedMinor,creditMinor:originalSliceMinor});
+    const reducedRaw=exactInt(row.Reduced),consumed=exactInt(row.Consumed);
+    let reduced=reducedRaw;
+    if(row.IsVoided&&['employee_funding','tip'].includes(kind)){
+      const {proveUnifiedCashCreditReversalSourceDraft}=await import('./unifiedEmployeeCashCreditReversalDraft');
+      const retired=await proveUnifiedCashCreditReversalSourceDraft(tx,s,creditId);
+      if(retired!==originalSliceMinor||reducedRaw<retired)return fail('Cash credit reversal source retirement mismatch');
+      reduced=reducedRaw-retired; // original void already removes credit: never subtract twice.
+    }
+    const initialDebt=verifyInitialCreditDebt({before:row.InitialBalanceBeforeMinor,after:row.InitialBalanceAfterMinor,debt:row.InitialDebtAbsorbedMinor,creditMinor:originalSliceMinor});
     if(reduced>originalSliceMinor||consumed>originalSliceMinor)return fail('Expense source consumption exceeds original slice');
     if(pairedCarryover){
       await proveCarryoverIncomingSource(tx,s,{sourceSliceId:id(row.SourceSliceID),sourceLedgerId:id(row.CreditLedgerEntryID),parentLineId:id(row.ParentTransferLineID),creditMinor,
