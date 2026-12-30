@@ -2,7 +2,7 @@ import 'server-only';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {getCairoBusinessDate} from '@/lib/businessDate';
-import {readStoredArrivalInterval} from '@/lib/booking/arrivalDuration';
+import {readScopedCanonicalBookingInterval} from '@/lib/booking/arrivalDuration';
 import {assertEmployeeIntervalAvailable} from '@/lib/scheduleIntegrity';
 import {normalizeQueueHistoryActorColumn} from '@/lib/queue/queueTicketHistoryActor';
 import {cutScopedClaimsModeConfigured,resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx} from './cutScopedClaimsPolicy';
@@ -26,7 +26,7 @@ export async function arriveScopedBookingInTx(tx:Transaction,input:{bookingId:nu
  if(await resolveCutScopedClaimModeInTx(tx,binding,env)!=='cut_enforce')return {handled:false};
  if(row.BranchID!==input.branchId||String(row.TenantId).toLowerCase()!==input.tenantId.toLowerCase()||
   row.ConvertedInvID!==null||row.ConvertedInvType!==null||!Number.isSafeInteger(input.userId)||input.userId<=0||input.priority!==1)throw deny();
- const canonical=readStoredArrivalInterval(row),now=new Date(row.Now),businessDate=row.BusinessDate;
+ const canonical=readScopedCanonicalBookingInterval(row),now=new Date(row.Now),businessDate=row.BusinessDate;
  if(!canonical||canonical.durationMinutes>1440||businessDate!==getCairoBusinessDate(now))throw deny();
  const startAt=new Date(canonical.startMs),endAt=new Date(canonical.endMs),claimBinding={...binding,bookingId:input.bookingId,startAt,endAt};
  await assertExactScopedBookingClaimsInTx(tx,claimBinding);
