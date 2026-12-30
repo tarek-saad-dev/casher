@@ -141,6 +141,24 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ ok: true });
     }
 
+    // Hard-OFF is source-latched. Scoped cases never fall through to independent pool writes.
+    const {cutScopedClaimsModeConfigured,cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    if(cutScopedClaimsModeConfigured()){
+      if(action==='cancelled'&&cutLegacyWriterFenced(branch.tenantId,branch.branchId)){
+        const {cancelQueueTicketCore}=await import('@/lib/queueCancelCore');
+        try{await cancelQueueTicketCore({ticketId,sessionBranchId:branch.branchId,userId:userID,cancelBooking:true,reason:typeof notes==='string'?notes:undefined});return NextResponse.json({ok:true,newStatus:'cancelled'});}
+        catch{return NextResponse.json({ok:false,error:'SCOPED_QUEUE_UNPROVEN'},{status:409});}
+      }
+      const {mutateScopedQueueInTx}=await import('@/lib/booking/claims/scopedQueueLifecycle');
+      const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        const result=await mutateScopedQueueInTx(tx,{ticketId,branchId:branch.branchId,tenantId:branch.tenantId,userId:userID,action,
+          transferEmpId:transferEmpId!=null?Number(transferEmpId):undefined,notes:typeof notes==='string'?notes:null});
+        if(result.handled){await tx.commit();return NextResponse.json({ok:true,newStatus:result.newStatus});}
+        await tx.rollback();
+      }catch{try{await tx.rollback();}catch{}return NextResponse.json({ok:false,error:'SCOPED_QUEUE_UNPROVEN'},{status:409});}
+    }
+
     // Load current ticket
     const cur = await db.request()
       .input("id", sql.Int, ticketId)

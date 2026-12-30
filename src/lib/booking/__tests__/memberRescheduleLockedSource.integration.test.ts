@@ -550,7 +550,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     await inTransaction(async tx=>{
       await tx.request().query(`
         ALTER TABLE dbo.QueueTickets ADD ExpectedStartAt DATETIME2 NULL,ExpectedEndAt DATETIME2 NULL,
-          LastStatusChangedAt DATETIME2 NULL,ServiceEndedAt DATETIME2 NULL,ArrivedAt DATETIME2 NULL,CalledAt DATETIME2 NULL;
+          LastStatusChangedAt DATETIME2 NULL;
         INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes)
           VALUES(701,N'FIX-UNKNOWN',1,N'completed',9,'2026-12-28T10:00:00','2026-12-28','2026-12-28T09:30:00',NULL),
                 (702,N'FIX-KNOWN',2,N'completed',9,'2026-12-28T11:00:00','2026-12-28','2026-12-28T10:30:00',40);
