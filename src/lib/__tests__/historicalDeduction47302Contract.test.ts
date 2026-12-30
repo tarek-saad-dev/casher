@@ -20,6 +20,10 @@ describe('exact historical deduction correction',()=>{
     expect(source).toContain('HISTORICAL_DEDUCTION_47302_APPROVAL_EXPIRES_AT');
     expect(source).not.toMatch(/(?:INSERT(?:\s+INTO)?|UPDATE|DELETE(?:\s+FROM)?)\s+(?:\[?dbo\]?\.)?\[?TblCashMove\]?/i);
   });
+  it('does not depend on SQL JSON table functions unavailable on legacy compatibility levels',()=>{
+    const source=readFileSync('src/lib/services/historicalDeduction47302Correction.ts','utf8');
+    expect(source).not.toMatch(/\bOPENJSON\s*\(/i);
+  });
   it('prevents advance sync from resurrecting a verified typed deduction or guessing an ambiguous one',()=>{
     const sync=readFileSync('src/lib/services/employeeLedgerSyncService.ts','utf8');
     expect(sync).toContain('TypedDeductionCount');

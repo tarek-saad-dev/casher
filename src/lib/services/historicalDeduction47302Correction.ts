@@ -49,6 +49,26 @@ type CashRow={
   MappedEmployeeId:number|null; EditOldAmount:number|null; EditNewAmount:number|null; EditOldCategory:number|null; EditNewCategory:number|null;
   EditOldPayment:number|null; EditNewPayment:number|null; EditActor:number|null; EditAt:string|null; EditHistoryDigest:string|null;
 };
+type EditEvidence=Pick<CashRow,'EditOldAmount'|'EditNewAmount'|'EditOldCategory'|'EditNewCategory'|'EditOldPayment'|'EditNewPayment'|'EditActor'|'EditAt'>;
+type CashSourceRow=Omit<CashRow,keyof EditEvidence>&{SourceEditHistory:string|null};
+const emptyEdit:EditEvidence={EditOldAmount:null,EditNewAmount:null,EditOldCategory:null,EditNewCategory:null,
+  EditOldPayment:null,EditNewPayment:null,EditActor:null,EditAt:null};
+function latestEditEvidence(history:string|null):EditEvidence{
+  if(typeof history!=='string'||history.length>65536)throw conflict();
+  let value:unknown;
+  try{value=JSON.parse(history);}catch{throw conflict();}
+  if(!Array.isArray(value)||value.length===0)throw conflict();
+  const edit=value[value.length-1];
+  if(!edit||typeof edit!=='object'||Array.isArray(edit))throw conflict();
+  const changes=edit.changes;
+  const pairs=[changes?.grandTotal,changes?.expINID,changes?.paymentMethodId];
+  if(pairs.some(pair=>!pair||typeof pair!=='object'||Array.isArray(pair)||
+    typeof pair.old!=='number'||typeof pair.new!=='number'||
+    !Number.isFinite(pair.old)||!Number.isFinite(pair.new))||
+    !id(edit.userId)||typeof edit.editedAt!=='string')throw conflict();
+  return{EditOldAmount:pairs[0].old,EditNewAmount:pairs[0].new,EditOldCategory:pairs[1].old,EditNewCategory:pairs[1].new,
+    EditOldPayment:pairs[2].old,EditNewPayment:pairs[2].new,EditActor:edit.userId,EditAt:edit.editedAt};
+}
 type LedgerRow={
   ID:number;BranchID:number;EmpID:number;EntryDate:string;EntryDirection:string;EntryReason:string;Amount:number;
   PayrollMonth:string;RefType:string;RefID:number;CashMoveID:number;IsVoided:boolean;VoidReason:string|null;CreatedByUserID:number|null;
@@ -66,12 +86,12 @@ function scoped(tx:Transaction,scope:CorrectionScope){
 
 async function readCash(tx:Transaction,scope:CorrectionScope,apply:boolean){
   const lock=apply?'WITH (UPDLOCK,HOLDLOCK)':'WITH (HOLDLOCK)';
-  const result=await scoped(tx,scope).query<CashRow>(`
+  const result=await scoped(tx,scope).query<CashSourceRow>(`
     SELECT cm.ID,cm.invID,CONVERT(nvarchar(10),cm.invDate,23) AS EntryDate,cm.invTime,cm.BranchID,
       cm.BusinessDayID,cm.ShiftMoveID,cm.PaymentMethodID,cm.ExpINID,cm.GrandTolal,cm.invType,cm.inOut,
       CASE WHEN cat.ExpINType=N'ايرادات' AND LTRIM(RTRIM(cat.CatName)) COLLATE Latin1_General_100_BIN2=N'معادلة' THEN 1 ELSE 0 END AS IsOffset,
-      mapping.MappedEmployeeId,edit.EditOldAmount,edit.EditNewAmount,edit.EditOldCategory,edit.EditNewCategory,
-      edit.EditOldPayment,edit.EditNewPayment,edit.EditActor,edit.EditAt,
+      mapping.MappedEmployeeId,
+      CASE WHEN cm.ID=@source THEN CONVERT(nvarchar(max),cm.EditHistory) ELSE NULL END AS SourceEditHistory,
       CASE WHEN cm.ID=@source THEN CONVERT(varchar(64),HASHBYTES('SHA2_256',CONVERT(varbinary(max),cm.EditHistory)),2) ELSE NULL END AS EditHistoryDigest
     FROM dbo.TblCashMove cm ${lock}
     JOIN dbo.TblExpINCat cat ${lock} ON cat.ExpINID=cm.ExpINID AND cat.TenantId=@tenant AND cat.ExpINType=cm.invType
@@ -79,25 +99,19 @@ async function readCash(tx:Transaction,scope:CorrectionScope,apply:boolean){
     OUTER APPLY(SELECT CASE WHEN COUNT(DISTINCT m.EmpID)=1 THEN MIN(m.EmpID) ELSE NULL END AS MappedEmployeeId
       FROM dbo.TblExpCatEmpMap m ${lock} JOIN dbo.TblEmp e ${lock} ON e.EmpID=m.EmpID AND e.TenantId=@tenant
       WHERE m.ExpINID=cm.ExpINID AND m.TxnKind=N'advance' AND m.IsActive=1) mapping
-    OUTER APPLY(SELECT TOP(1)
-      TRY_CONVERT(decimal(19,8),JSON_VALUE(j.value,'$.changes.grandTotal.old')) AS EditOldAmount,
-      TRY_CONVERT(decimal(19,8),JSON_VALUE(j.value,'$.changes.grandTotal.new')) AS EditNewAmount,
-      TRY_CONVERT(int,JSON_VALUE(j.value,'$.changes.expINID.old')) AS EditOldCategory,
-      TRY_CONVERT(int,JSON_VALUE(j.value,'$.changes.expINID.new')) AS EditNewCategory,
-      TRY_CONVERT(int,JSON_VALUE(j.value,'$.changes.paymentMethodId.old')) AS EditOldPayment,
-      TRY_CONVERT(int,JSON_VALUE(j.value,'$.changes.paymentMethodId.new')) AS EditNewPayment,
-      TRY_CONVERT(int,JSON_VALUE(j.value,'$.userId')) AS EditActor,
-      JSON_VALUE(j.value,'$.editedAt') AS EditAt
-      FROM OPENJSON(CASE WHEN cm.ID=@source AND ISJSON(cm.EditHistory)=1 AND LEFT(LTRIM(cm.EditHistory),1)=N'[' THEN cm.EditHistory ELSE N'[]' END) j
-      WHERE TRY_CONVERT(int,j.[key]) IS NOT NULL ORDER BY TRY_CONVERT(int,j.[key]) DESC) edit
     WHERE cm.ID IN (@source,@offset) AND cm.BranchID=@branch AND ISNULL(cm.IsReversed,0)=0 AND cm.ReversalOfCashMoveId IS NULL
       AND NOT EXISTS(SELECT 1 FROM dbo.TblCashMove r ${lock} WHERE r.ReversalOfCashMoveId=cm.ID)
       AND EXISTS(SELECT 1 FROM dbo.Location loc ${lock} WHERE loc.LegacyBranchId=cm.BranchID AND loc.TenantId=@tenant)
       AND EXISTS(SELECT 1 FROM dbo.TblBranch b ${lock} WHERE b.BranchID=cm.BranchID AND UPPER(b.BranchCode)=N'GLEEM')
     ORDER BY cm.ID;
   `);
-  const [out,income]=result.recordset;
-  if(result.recordset.length!==2||out.ID!==SOURCE_ID||out.invID!==SOURCE_DOC||income.ID!==OFFSET_ID||income.invID!==OFFSET_DOC||
+  // Legacy last132 copies have compatibility levels below 130. Parse the
+  // single locked source history in process; never emit raw notes or history.
+  const rows:CashRow[]=result.recordset.map(({SourceEditHistory,EditHistoryDigest,...row})=>({
+    ...row,...(row.ID===SOURCE_ID?latestEditEvidence(SourceEditHistory):emptyEdit),EditHistoryDigest,
+  }));
+  const [out,income]=rows;
+  if(rows.length!==2||out.ID!==SOURCE_ID||out.invID!==SOURCE_DOC||income.ID!==OFFSET_ID||income.invID!==OFFSET_DOC||
     out.invType!=='مصروفات'||out.inOut!=='out'||income.invType!=='ايرادات'||income.inOut!=='in'||Number(income.IsOffset)!==1||
     out.EntryDate!==ENTRY_DATE||income.EntryDate!==ENTRY_DATE||Number(out.GrandTolal)!==15||Number(income.GrandTolal)!==15||
     !id(out.BusinessDayID)||!id(out.ShiftMoveID)||!id(out.PaymentMethodID)||!out.invTime?.trim()||
@@ -106,7 +120,7 @@ async function readCash(tx:Transaction,scope:CorrectionScope,apply:boolean){
     out.EditOldCategory!==out.ExpINID||out.EditNewCategory!==out.ExpINID||out.EditOldPayment!==out.PaymentMethodID||out.EditNewPayment!==out.PaymentMethodID||
     !id(out.EditActor)||!out.EditAt||!Number.isFinite(Date.parse(out.EditAt))||!out.EditHistoryDigest)throw conflict();
   // All fields are allowlisted (no raw names, notes, or edit-history JSON).
-  return {out,income,fingerprint:hash(result.recordset)};
+  return {out,income,fingerprint:hash(rows)};
 }
 
 async function readLedger(tx:Transaction,scope:CorrectionScope,apply:boolean){
