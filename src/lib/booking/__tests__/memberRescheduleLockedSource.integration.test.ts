@@ -86,8 +86,8 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE INDEX IX_MemberMoveFixture_BookingServices ON dbo.BookingServices(BookingID);
       ALTER TABLE dbo.Bookings ADD BookingDate DATE NULL, StartTime TIME NULL, EndTime TIME NULL,
         Source NVARCHAR(30) NULL, Notes NVARCHAR(500) NULL, PublicCancelledAtUtc DATETIME2 NULL;
-      CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20),invID INT NULL);
-      CREATE TABLE dbo.TblBookingCashierHandoff(HandoffID INT IDENTITY PRIMARY KEY,BookingID INT,Status NVARCHAR(20) NULL);
+      CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20),invID INT NULL,GrandTotal DECIMAL(10,2) NULL,PayDue DECIMAL(10,2) NULL,Notes2 NVARCHAR(500) NULL); CREATE TABLE dbo.TblinvServPayment(invID INT,invType NVARCHAR(20),PayValue DECIMAL(10,2)); CREATE TABLE dbo.TblinvServDetail(invID INT,invType NVARCHAR(20),ProID INT,EmpID INT,Qty DECIMAL(10,2));
+      CREATE TABLE dbo.TblBookingCashierHandoff(HandoffID INT IDENTITY PRIMARY KEY,BookingID INT,Status NVARCHAR(20) NULL,BranchID INT,EmpID INT,TenantId NVARCHAR(100),PayloadJson NVARCHAR(MAX),ChargedInvID INT NULL,ChargedAt DATETIME2 NULL,LockedByUserID INT NULL,LockedAt DATETIME2 NULL,UpdatedAt DATETIME2 NULL);
       CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
       CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20),TenantId NVARCHAR(100),BranchID INT,OriginalEmpID INT,ProID INT,OperationalDate DATE,BookingServiceID INT,UpdatedAt DATETIME2);
       ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL, CancelledAt DATETIME2 NULL, CancelReason NVARCHAR(500) NULL;
@@ -1273,5 +1273,35 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'waiting',DurationMinutes:30,BookingID:9044,BranchID:1,EmpID:9});expect(new Date(String(sets[0][0].EstimatedStartTime)).getTime()).toBe(start.getTime());expect(sets[1][0]).toMatchObject({Status:'queued',QueueTicketID:first.queueTicketId});expect(sets[2][0].n).toBe(1);expect(sets[3][0].n).toBe(1);expect(sets[4][0].n).toBe(1);expect((await claims.listByBookingId(9044)).length).toBe(6);
     });
   });
+
+  it('scoped paid handoff closes exact original booking claims only after valid invoice, refuses mismatched invoice replay',async()=>{
+    const {markHandoffCharged}=await import('@/lib/booking/cashierHandoff');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let hid:number;
+    try{
+      await readyScopedTest(seed);await putScopedBooking(seed,9045,strictInterval);
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9045,startAt:strictInterval.startAt,endAt:strictInterval.endAt});
+      await seed.request().query("INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9045,77,9,1,200,12)");
+      const h=await seed.request().input('tenant',mssql.NVarChar(100),tenant).input('payload',mssql.NVarChar(mssql.MAX),JSON.stringify({services:[{proId:77,qty:1,source:'booked'}]})).query("INSERT dbo.TblBookingCashierHandoff(BookingID,BranchID,EmpID,TenantId,Status,PayloadJson) OUTPUT INSERTED.HandoffID VALUES(9045,1,9,@tenant,N'pending',@payload)");
+      hid=h.recordset[0].HandoffID;
+      await seed.request().input('marker',mssql.NVarChar(500),'CUT_HANDOFF:'+hid+'|').query("INSERT dbo.TblinvServHead(BranchID,ClientID,invDate,invType,invID,GrandTotal,PayDue,Notes2) VALUES(1,7,'2027-01-20',N'service',9045,200,0,@marker);INSERT dbo.TblinvServPayment VALUES(9045,N'service',200);INSERT dbo.TblinvServDetail VALUES(9045,N'service',77,9,1)");
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      const args={handoffId:hid,branchId:1,tenantId:tenant,invId:9045,invType:'service'};
+      expect(await markHandoffCharged({...args,invType:'wrong'})).toBe(false);
+      const before=await pool!.request().query("SELECT Status FROM dbo.Bookings WHERE BookingID=9045;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9045");let sets=before.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('confirmed');expect(sets[1][0].n).toBe(3);
+      expect(await markHandoffCharged(args)).toBe(true);
+      const after=await pool!.request().query("SELECT Status,ConvertedInvID,ConvertedInvType FROM dbo.Bookings WHERE BookingID=9045;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9045;SELECT Status,ChargedInvID FROM dbo.TblBookingCashierHandoff WHERE BookingID=9045");sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'completed',ConvertedInvID:9045,ConvertedInvType:'service'});expect(sets[1][0].n).toBe(0);expect(sets[2][0]).toMatchObject({Status:'charged',ChargedInvID:9045});
+      expect(await markHandoffCharged(args)).toBe(true);expect(await markHandoffCharged({...args,invType:'wrong'})).toBe(false);
+    }finally{
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9045;DELETE dbo.TblBookingCashierHandoff WHERE BookingID=9045;DELETE dbo.BookingServices WHERE BookingID=9045;DELETE dbo.Bookings WHERE BookingID=9045;DELETE dbo.TblinvServDetail WHERE invID=9045;DELETE dbo.TblinvServPayment WHERE invID=9045;DELETE dbo.TblinvServHead WHERE invID=9045;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+    }
+  },30000);
 
 });
