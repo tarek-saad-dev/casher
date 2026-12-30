@@ -423,13 +423,21 @@ async function mainUnified(){
   try {
     pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
     await seed();await require('./seed-normal-target-queue-schema.cjs')({batch,migrate});await monthSeed(false);
+    await boot('legacy');
+    const readiness=(u,b,month=sourceMonth,expected=b)=>call('/api/admin/hr/employee-ledger/source-readiness?month='+month+'&expectedBranchId='+expected,cookie(u,b));
+    const pre=await readiness(7,1);status(pre,200,'signed pre-070 aggregate screening');assert.equal(pre.json.schemaState,'absent');assert.equal(pre.json.exactEvidence,null);assert.equal(pre.json.screening.AccountCount,1);assert.equal(pre.json.screening.PositiveAccounts,1);assert.equal(pre.json.automaticAttributionReady,false);
+    status(await readiness(7,1,sourceMonth,2),409,'no raw peer branch override');
+    status(await readiness(9,1),403,'report-only partner cannot read manager readiness');
     await migrate('docs/finance/unified-employee-expense-evidence-draft.sql');
+    // Fixture-only registered-schema marker permits actual source proof reads.
+    // It is NOT an approval or real 070 migration proof.
+    await migrate('db/drvo-migrations/000-registry/schema.sql');
+    await batch("INSERT dbo.DrvoSchemaMigration(MigrationId,MigrationKey,Name,Checksum) VALUES(70,N'unified-employee-expense-evidence',N'Synthetic fixture marker only',REPLICATE(N'a',64))");
     await batch("IF COL_LENGTH('dbo.TblEmp','EmploymentType') IS NULL ALTER TABLE dbo.TblEmp ADD EmploymentType nvarchar(20); IF COL_LENGTH('dbo.TblEmp','IsPayrollEnabled') IS NULL ALTER TABLE dbo.TblEmp ADD IsPayrollEnabled bit;");
     await batch("CREATE TABLE dbo.TblEmpBranchPayrollPlan(PlanID int IDENTITY PRIMARY KEY,EmpID int,BranchID int,PayType nvarchar(20),MonthlySalary decimal(12,2),HourlyRate decimal(12,4),DailyRate decimal(12,2),EffectiveFrom date,EffectiveTo date,IsActive bit);");
     await batch("INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES(7,1,N'monthly',50,'"+sourceMonth+"-01',1),(8,2,N'monthly',50,'"+sourceMonth+"-01',1)");
     await batch("INSERT dbo.TblPaymentMethods VALUES(2,'"+tenant+"',N'QA Card')");
     await batch("CREATE TABLE dbo.TblTreasuryCloseRecon(ID int IDENTITY PRIMARY KEY,NewDay int,ShiftMoveID int NULL,PaymentMethodID int NULL,SystemAmount decimal(18,2),CountedAmount decimal(18,2),Notes nvarchar(400),ClosedByUserID int,BranchID int,IsActive bit default 1,ClosedAt datetime2 default SYSUTCDATETIME(),VarianceAmount AS CountedAmount-SystemAmount)");
-    await boot('legacy');
     const allocation=async(b,emp,cashId)=>{
       const a=await query("SELECT s.SourceKind,l.AmountMinor FROM dbo.EmployeeExpenseAllocationEvent e JOIN dbo.EmployeeExpenseAllocationLine l ON l.EventID=e.EventID LEFT JOIN dbo.EmployeeExpenseAllocationSource s ON s.SourceSliceID=l.SourceSliceID WHERE e.Kind=N'expense' AND e.BranchID="+b+" AND e.EmpID="+emp+" AND e.CashMoveID="+cashId+" ORDER BY l.Ordinal");
       return a.map(x=>[x.SourceKind,Number(x.AmountMinor)]);
@@ -491,6 +499,15 @@ async function mainUnified(){
         const review=await query("SELECT SourceStatus FROM dbo.EmployeeExpenseAllocationEvent WHERE CashMoveID="+ambiguousCash);
         assert.equal(review[0].SourceStatus,'balance-reconciliation-required');
       }
+      const readinessBefore=await query("SELECT (SELECT COUNT_BIG(*) FROM dbo.TblCashMove) cash,(SELECT COUNT_BIG(*) FROM dbo.TblEmpLedgerEntry) ledger,(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationEvent) events,(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationSource) sources,(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationLine) slices");
+      const proof=await readiness(u,b);status(proof,200,'actual signed aggregate exact readiness');
+      assert.equal(proof.json.schemaState,'registered');assert.equal(proof.json.automaticAttributionReady,false);
+      assert.equal(proof.json.exactEvidence.reconciledPositive,1);
+      assert.equal(proof.json.exactEvidence.balanceReview,b===1?1:0);
+      assert.equal(proof.json.exactEvidence.accounts,b===1?2:1);
+      assert.ok(!Object.hasOwn(proof.json,'employeeId')&&!Object.hasOwn(proof.json.exactEvidence,'employeeIds'));
+      assert.deepEqual(await query("SELECT (SELECT COUNT_BIG(*) FROM dbo.TblCashMove) cash,(SELECT COUNT_BIG(*) FROM dbo.TblEmpLedgerEntry) ledger,(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationEvent) events,(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationSource) sources,(SELECT COUNT_BIG(*) FROM dbo.EmployeeExpenseAllocationLine) slices"),readinessBefore);
+      console.log('SIGNED_AGGREGATE_READINESS_PASS',b,JSON.stringify(proof.json.exactEvidence));
       await closeDay(who,b,b===1?33400:33500,b===1?25900:26000);
     }
     // Continue the same guard-enabled fixture through every remaining day, across both
