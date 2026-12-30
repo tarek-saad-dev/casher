@@ -52,7 +52,7 @@ const CRITICAL_TYPES: readonly (readonly [string,string,string,number|null])[]=[
   ['dbo.PlatformOutbox','Payload','nvarchar',-1],['dbo.PlatformOutbox','IdempotencyKey','nvarchar',512],
   ['dbo.PlatformOutbox','OccurredAt','datetime2',null],
 ];
-export async function assertMemberMoveInstalledSchema(tx:Transaction){
+export async function assertMemberMoveInstalledSchema(tx:Pick<Transaction,'request'>){
   const cols=Object.entries(REQUIRED_COLUMNS).flatMap(([table,fields])=>fields.map(field=>"(N'"+table+"',N'"+field+"')")).join(',');
   const types=CRITICAL_TYPES.map(([table,field,type,width])=>"(N'"+table+"',N'"+field+"',N'"+type+"',"+(width??'NULL')+")").join(',');
   const proof=await tx.request().query<{Ready:number}>(`
