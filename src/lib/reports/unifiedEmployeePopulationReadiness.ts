@@ -61,8 +61,10 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
   budget();if(screen.recordset.length!==1)throw unavailable();
   const screening=Object.fromEntries(Object.entries(screen.recordset[0] as Record<string,unknown>).map(([k,v])=>[k,exact(v)]));
   const names=EVIDENCE_TABLES.map(n=>"N'"+n+"'").join(',');
-  const metadata=await bind(tx,scope).query(`SELECT COUNT_BIG(*) AS TableCount,CASE WHEN USER_NAME()=N'dbo' OR IS_SRVROLEMEMBER(N'sysadmin')=1 OR HAS_PERMS_BY_NAME(DB_NAME(),N'DATABASE',N'VIEW DEFINITION')=1 THEN 1 ELSE 0 END AS MetadataVisible FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=N'dbo' AND t.name IN(${names});`);
+  const metadata=await bind(tx,scope).query(`SELECT COUNT_BIG(*) AS TableCount,CASE WHEN USER_NAME()=N'dbo' OR IS_SRVROLEMEMBER(N'sysadmin')=1 THEN 1 ELSE 0 END AS MetadataVisible FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=N'dbo' AND t.name IN(${names});`);
   const tableCount=exact(metadata.recordset[0]?.TableCount);
+  // DATABASE VIEW DEFINITION can coexist with object/schema DENY. Only
+  // trusted dbo/sysadmin context warrants claiming absence from metadata.
   const metadataVisible=exact(metadata.recordset[0]?.MetadataVisible)===1;
   let schemaState:'unknown'|'absent'|'partial'|'present-unregistered'|'registered' = tableCount===9?'present-unregistered':!metadataVisible?'unknown':tableCount===0?'absent':'partial';
   let exactEvidence:null|{accounts:number;reconciledPositive:number;reconciledZeroOrDebt:number;unknownCostCenter:number;balanceReview:number;evidenceUnavailable:number}=null;
@@ -93,7 +95,7 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
      const balance=await readUnifiedEmployeeExpenseDraftBalance(tx,scoped);
      const sources=await readUnifiedEmployeeExpenseDraftSources(tx,scoped,scope.actorUserId,new Map());
      const plan=planUnifiedEmployeeExpense({scope:scoped,amountMinor:1,balanceBeforeMinor:balance,sources});
-     // Equal zero/negative net alone is not proof of a fully attributed account.
+     // Equal residual net at any balance is not proof of a fully attributed account.
      // An unlinked legacy row can cancel another unlinked row. Do not call it reconciled.
      const coverage=await bind(tx,scope).input('emp',sql.Int,employeeId).query(`
        SELECT COUNT_BIG(*) AS Unlinked FROM dbo.TblEmpLedgerEntry l
@@ -102,7 +104,7 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
         AND NOT EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationSource x WHERE x.TenantID=@tenant AND x.BranchID=@branch AND x.EmpID=@emp AND x.PayrollMonth=@month AND x.CreditLedgerEntryID=l.ID)
         AND NOT EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationEvent x WHERE x.TenantID=@tenant AND x.BranchID=@branch AND x.EmpID=@emp AND x.PayrollMonth=@month AND x.LedgerEntryID=l.ID)
         AND NOT EXISTS(SELECT 1 FROM dbo.EmployeeExpensePayrollDeductionRevision x WHERE x.TenantID=@tenant AND x.BranchID=@branch AND x.EmpID=@emp AND x.PayrollMonth=@month AND x.LedgerEntryID=l.ID);`);
-     if(plan.status==='balance-reconciliation-required'||(balance<=0&&exact(coverage.recordset[0]?.Unlinked)>0))exactEvidence.balanceReview++;
+     if(plan.status==='balance-reconciliation-required'||exact(coverage.recordset[0]?.Unlinked)>0)exactEvidence.balanceReview++;
      else if(sources.some(x=>x.costCenter==='unknown'&&(balance<=0||x.netCapacityMinor>x.consumedMinor))||plan.status==='cost-center-review')exactEvidence.unknownCostCenter++;
      else if(balance>0)exactEvidence.reconciledPositive++;
      else exactEvidence.reconciledZeroOrDebt++;
