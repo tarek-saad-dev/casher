@@ -292,3 +292,18 @@ export async function verifyDrvowaCutClubOtp(input: {
     path: '/api/external/v1/otp/verify', method: 'POST', body: input, timeoutMs: 15000,
   });
 }
+
+
+/** Optional CUT CLUB message proof uses the same server-only paired integration, never delivery status. */
+export type CutClubMessageStarted = {
+  challengeId:string;expiresAtUtc:string;destinationPhone:string;message:string;
+};
+export type CutClubMessageConsumed =
+  | {status:'PENDING';verified:false}
+  | {status:'VERIFIED';verified:true;phoneNormalized:string;purpose:CutClubOtpPurpose};
+export async function startDrvowaCutClubMessage(input:{phone:string;purpose:CutClubOtpPurpose;requestId:string}):Promise<CutClubMessageStarted>{
+  return drvowaRequest<CutClubMessageStarted>({path:'/api/external/v1/otp/message-confirmation/start',method:'POST',body:input,timeoutMs:10000});
+}
+export async function consumeDrvowaCutClubMessage(input:{phone:string;purpose:CutClubOtpPurpose;challengeId:string}):Promise<CutClubMessageConsumed>{
+  return drvowaRequest<CutClubMessageConsumed>({path:'/api/external/v1/otp/message-confirmation/consume',method:'POST',body:input,timeoutMs:8000});
+}

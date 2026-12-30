@@ -3,7 +3,7 @@ import type {Transaction,Request} from 'mssql';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getPool, sql } from '@/lib/db';
 import { autoLinkWaitingMembers } from '@/lib/cut-club/memberAutoLink';
-import { sendDrvowaCutClubOtp, verifyDrvowaCutClubOtp, type CutClubOtpPurpose } from '@/lib/integrations/drvowaClient';
+import { sendDrvowaCutClubOtp, verifyDrvowaCutClubOtp, startDrvowaCutClubMessage, consumeDrvowaCutClubMessage, type CutClubOtpPurpose } from '@/lib/integrations/drvowaClient';
 
 /** The POS staff session is NEVER accepted as a customer identity. */
 /**
@@ -310,6 +310,93 @@ async function createCutClubSession(tenantId:string,accountId:string):Promise<st
   return sessionToken;
 }
 
+/** Message login is opt-in only and never grants the recent OTP required before spending. */
+function messageConfirmationDestination():string{
+  const phone=process.env.CUT_CLUB_MESSAGE_CONFIRMATION_DESTINATION_PHONE?.trim();
+  if(process.env.CUT_CLUB_MESSAGE_CONFIRMATION_ENABLED!=='true'||!phone||!/^[1-9]\d{7,14}$/.test(phone))
+    throw new ClubAuthError('MESSAGE_CONFIRMATION_UNAVAILABLE',503);
+  return phone;
+}
+export async function startCutClubMessageConfirmation(raw:unknown,purpose:unknown){
+  const destination=messageConfirmationDestination();
+  const tenantId=cutClubTenant(),phone=normalizeCutClubPhone(raw);
+  if(!phone||!validPurpose(purpose))throw new ClubAuthError('INVALID_REQUEST',400);
+  const db=await getPool();
+  const ready=await db.request().input('tenant',sql.UniqueIdentifier,tenantId)
+    .input('tenantCode',sql.NVarChar(64),process.env.CUT_CLUB_AUTH_TENANT_CODE).query<{Ready:number}>(`
+    SELECT CASE WHEN OBJECT_ID(N'dbo.CutClubMessagePending',N'U') IS NOT NULL
+      AND COL_LENGTH(N'dbo.CutClubCustomerSession',N'AuthMethod') IS NOT NULL
+      AND OBJECT_ID(N'dbo.CutClubMemberAccount',N'U') IS NOT NULL
+      AND COL_LENGTH(N'dbo.CutClubMemberAccount',N'AccessStatus') IS NOT NULL
+      AND OBJECT_ID(N'dbo.CutClubMemberAccessAudit',N'U') IS NOT NULL
+      AND COL_LENGTH(N'dbo.TblClient',N'TenantId') IS NOT NULL
+      AND EXISTS(SELECT 1 FROM dbo.Tenant WHERE TenantId=@tenant AND Code=@tenantCode AND Status=N'active')
+      THEN 1 ELSE 0 END AS Ready`);
+  if(ready.recordset[0]?.Ready!==1)throw new ClubAuthError('CUT_CLUB_SCHEMA_NOT_READY',503);
+  const requestId=randomUUID();
+  const started=await startDrvowaCutClubMessage({phone,purpose,requestId});
+  const expiry=Date.parse(started?.expiresAtUtc??'');
+  if(!started||!uuid.test(started.challengeId)||!Number.isFinite(expiry)||expiry<=Date.now()||expiry>Date.now()+120000||
+     started.destinationPhone!==destination||typeof started.message!=='string'||
+     !/^CUT CLUB: أؤكد تسجيل الدخول\. طلب: [A-Za-z0-9_-]{32}$/.test(started.message))
+    throw new ClubAuthError('OTP_PROVIDER_INVALID_RESPONSE',503);
+  const pendingToken=newOpaque();
+  const inserted=await db.request().input('digest',sql.Char(64),digestToken(pendingToken))
+    .input('tenant',sql.UniqueIdentifier,tenantId).input('phone',sql.NVarChar(20),phone)
+    .input('purpose',sql.VarChar(24),purpose).input('requestId',sql.UniqueIdentifier,requestId)
+    .input('challenge',sql.UniqueIdentifier,started.challengeId).input('expires',sql.DateTime2,new Date(expiry))
+    .query(`INSERT dbo.CutClubMessagePending(TokenDigest,TenantId,PhoneNormalized,Purpose,RequestID,ChallengeID,Status,ExpiresAtUtc)
+      VALUES(@digest,@tenant,@phone,@purpose,@requestId,@challenge,'READY',@expires)`);
+  if(inserted.rowsAffected[0]!==1)throw new ClubAuthError('CUT_CLUB_UNAVAILABLE',503);
+  return {pendingToken,expiresAtUtc:new Date(expiry).toISOString(),destinationPhone:destination,message:started.message};
+}
+export async function pollCutClubMessageConfirmation(pendingToken:unknown){
+  messageConfirmationDestination();
+  const tenantId=cutClubTenant();
+  if(!goodToken(pendingToken))throw new ClubAuthError('MESSAGE_CONFIRMATION_EXPIRED_OR_USED',410);
+  const db=await getPool(),digest=digestToken(pendingToken),lease=randomUUID();
+  const claimed=await db.request().input('digest',sql.Char(64),digest).input('tenant',sql.UniqueIdentifier,tenantId)
+    .input('lease',sql.UniqueIdentifier,lease).query<{PhoneNormalized:string;Purpose:CutClubOtpPurpose;ChallengeID:string}>(`
+      UPDATE dbo.CutClubMessagePending
+      SET Status='VERIFYING',VerifyLease=@lease
+      OUTPUT INSERTED.PhoneNormalized,INSERTED.Purpose,INSERTED.ChallengeID
+      WHERE TokenDigest=@digest AND TenantId=@tenant AND Status='READY' AND ExpiresAtUtc>SYSUTCDATETIME() AND ConsumedAtUtc IS NULL`);
+  const pending=claimed.recordset[0];
+  if(!pending)throw new ClubAuthError('MESSAGE_CONFIRMATION_EXPIRED_OR_USED',410);
+  const release=()=>db.request().input('digest',sql.Char(64),digest).input('tenant',sql.UniqueIdentifier,tenantId)
+    .input('lease',sql.UniqueIdentifier,lease).query(`UPDATE dbo.CutClubMessagePending SET Status='READY',VerifyLease=NULL
+      WHERE TokenDigest=@digest AND TenantId=@tenant AND VerifyLease=@lease AND Status='VERIFYING' AND ExpiresAtUtc>SYSUTCDATETIME()`);
+  let result;
+  try{
+    result=await consumeDrvowaCutClubMessage({challengeId:pending.ChallengeID.toLowerCase(),phone:pending.PhoneNormalized,purpose:pending.Purpose});
+  }catch(error){await release();throw error;}
+  if(result?.status==='PENDING'&&result.verified===false){await release();return {status:'PENDING' as const};}
+  if(result?.status!=='VERIFIED'||result.verified!==true||result.phoneNormalized!==pending.PhoneNormalized||result.purpose!==pending.Purpose)
+    throw new ClubAuthError('OTP_PROVIDER_INVALID_RESPONSE',503);
+  const consumed=await db.request().input('digest',sql.Char(64),digest).input('tenant',sql.UniqueIdentifier,tenantId)
+    .input('lease',sql.UniqueIdentifier,lease).query(`UPDATE dbo.CutClubMessagePending SET Status='CONSUMED',ConsumedAtUtc=SYSUTCDATETIME(),VerifyLease=NULL
+      WHERE TokenDigest=@digest AND TenantId=@tenant AND VerifyLease=@lease AND Status='VERIFYING' AND ExpiresAtUtc>SYSUTCDATETIME()`);
+  if(consumed.rowsAffected[0]!==1)throw new ClubAuthError('MESSAGE_CONFIRMATION_EXPIRED_OR_USED',410);
+  const identity=await bindVerifiedPhone(tenantId,pending.PhoneNormalized),sessionToken=newOpaque();
+  const issued=await db.request().input('digest',sql.Char(64),digestToken(sessionToken)).input('tenant',sql.UniqueIdentifier,tenantId)
+    .input('account',sql.UniqueIdentifier,identity.accountId).input('seconds',sql.Int,CLUB_SESSION_SECONDS)
+    .query(`INSERT dbo.CutClubCustomerSession(TokenDigest,TenantId,AccountID,ExpiresAtUtc,AuthMethod)
+      VALUES(@digest,@tenant,@account,DATEADD(SECOND,@seconds,SYSUTCDATETIME()),'WHATSAPP_MESSAGE')`);
+  if(issued.rowsAffected[0]!==1)throw new ClubAuthError('CUT_CLUB_UNAVAILABLE',503);
+  return {status:identity.linkStatus,sessionToken,expiresInSec:CLUB_SESSION_SECONDS};
+}
+
+/** Invalidate this exact pending browser proof before switching methods or phones. */
+export async function cancelCutClubMessageConfirmation(pendingToken:unknown){
+  if(!goodToken(pendingToken))return;
+  messageConfirmationDestination();
+  const tenantId=cutClubTenant();
+  const db=await getPool();
+  await db.request().input('digest',sql.Char(64),digestToken(pendingToken)).input('tenant',sql.UniqueIdentifier,tenantId)
+    .query(`UPDATE dbo.CutClubMessagePending SET Status='CANCELLED',VerifyLease=NULL
+      WHERE TokenDigest=@digest AND TenantId=@tenant AND Status IN ('READY','VERIFYING') AND ConsumedAtUtc IS NULL`);
+}
+
 export async function getCutClubSession(token: unknown, transaction?:Transaction): Promise<VerifiedMemberIdentity | null> {
   if (!goodToken(token)) return null;
   const tenantId = cutClubTenant();
@@ -382,11 +469,22 @@ export async function readCutClubSessionDevice(token:unknown):Promise<{
 }|null>{
   if(!goodToken(token))return null;
   const tenantId=cutClubTenant();
-  const r=await (await getPool()).request().input('digest',sql.Char(64),digestToken(token))
+  const db=await getPool();
+  // Older deployments have only OTP sessions. Once message schema is present,
+  // never fall back to treating their creation timestamp as fresh OTP proof.
+  const schema=await db.request().query<{HasMethod:number;HasMessagePending:number}>(`
+    SELECT CASE WHEN COL_LENGTH(N'dbo.CutClubCustomerSession',N'AuthMethod') IS NOT NULL THEN 1 ELSE 0 END AS HasMethod,
+    CASE WHEN OBJECT_ID(N'dbo.CutClubMessagePending',N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasMessagePending`);
+  const state=schema.recordset[0];
+  if(!state||(!state.HasMethod&&(state.HasMessagePending||process.env.CUT_CLUB_MESSAGE_CONFIRMATION_ENABLED==='true')))return null;
+  const age=state.HasMethod
+    ? "CASE WHEN s.AuthMethod='OTP' THEN DATEDIFF(SECOND,s.CreatedAtUtc,SYSUTCDATETIME()) ELSE 2147483647 END"
+    : "DATEDIFF(SECOND,s.CreatedAtUtc,SYSUTCDATETIME())";
+  const r=await db.request().input('digest',sql.Char(64),digestToken(token))
     .input('tenant',sql.UniqueIdentifier,tenantId)
     .query<{AccountID:string;PhoneNormalized:string;OtpAgeSeconds:number}>(`
       SELECT a.AccountID,a.PhoneNormalized,
-        DATEDIFF(SECOND,s.CreatedAtUtc,SYSUTCDATETIME()) AS OtpAgeSeconds
+        ${age} AS OtpAgeSeconds
       FROM dbo.CutClubCustomerSession s
       JOIN dbo.CutClubMemberAccount a ON a.AccountID=s.AccountID AND a.TenantId=s.TenantId
       WHERE s.TokenDigest=@digest AND s.TenantId=@tenant
