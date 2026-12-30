@@ -1,0 +1,81 @@
+name: Camp management fee — disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/camp-management-fee-disposable.yml'
+      - 'db/drvo-migrations/068-partner-management-fee/**'
+      - 'src/lib/branch/campDecemberFee*.ts'
+permissions:
+  contents: read
+jobs:
+  disposable:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/camp-management-fee-december'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact schema and fixed branch-local SQL against disposable SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="camp-fee-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch=$(mktemp -d)
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          sql() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          sql -d master -Q 'CREATE DATABASE CasherCampFeeSmoke'
+          sql -d CasherCampFeeSmoke < db/drvo-migrations/068-partner-management-fee/schema.sql
+          sql -d CasherCampFeeSmoke < db/drvo-migrations/068-partner-management-fee/schema.sql
+          node --input-type=module > "$scratch/accept.sql" <<'JS'
+          import fs from 'node:fs';
+          const all=fs.readFileSync('src/lib/branch/campDecemberFee.ts','utf8');
+          const code=name=>{const marker='export const '+name+'=\x60';const start=all.indexOf(marker);if(start<0)throw Error(name);return all.slice(start+marker.length,all.indexOf('\x60;',start));};
+          const verifyFile=fs.readFileSync('scripts/drvo/migrations/068-partner-management-fee.ts','utf8');
+          const verify=verifyFile.slice(verifyFile.indexOf('query(\x60')+7,verifyFile.indexOf('\x60);'));
+          console.log(`
+          CREATE TABLE #verify (Ready int);
+          ${verify.replace('SELECT CASE WHEN','INSERT #verify SELECT CASE WHEN')}
+          IF NOT EXISTS (SELECT 1 FROM #verify WHERE Ready=1) THROW 51000,'Migration verification did not pass',1;
+          IF EXISTS (SELECT 1 FROM dbo.TblBranchPartnerManagementFee) THROW 51000,'Schema seeded data',1;
+          CREATE TABLE dbo.Tenant(TenantId uniqueidentifier NOT NULL PRIMARY KEY,Status nvarchar(20));
+          CREATE TABLE dbo.Location(LegacyBranchId int,TenantId uniqueidentifier,Status nvarchar(20));
+          CREATE TABLE dbo.TblBranch(BranchID int PRIMARY KEY,BranchCode nvarchar(30),IsActive bit);
+          DECLARE @tenant uniqueidentifier='11111111-1111-4111-8111-111111111111';
+          INSERT dbo.Tenant VALUES (@tenant,N'active');
+          INSERT dbo.Location VALUES (1,@tenant,N'active'),(3,@tenant,N'active');
+          INSERT dbo.TblBranch VALUES (1,N'GLEEM',1),(3,N'CAMP_CAESAR',1);
+          BEGIN TRANSACTION;
+          CREATE TABLE #scope(BranchID int,TenantId uniqueidentifier,BranchCode nvarchar(30));
+          INSERT #scope ${code('campFeeScopeSql')}
+          IF (SELECT COUNT(*) FROM #scope)<>2 OR EXISTS(SELECT 1 FROM #scope WHERE TenantId<>@tenant) THROW 51000,'Scope mismatch',1;
+          CREATE TABLE #period(ManagementFeeID int,BranchID int,FeePercent decimal(9,6),EffectiveFrom date,EffectiveTo date,Notes nvarchar(250));
+          INSERT #period ${code('campFeePeriodsSql')}
+          IF EXISTS(SELECT 1 FROM #period) THROW 51000,'Unexpected baseline',1;
+          DECLARE @effectiveFrom date='20261201',@note nvarchar(250)=N'Owner-approved: Camp Caesar management fee 0% from December 2026',@actor int=77;
+          ${code('campFeeInsertSql')}
+          COMMIT TRANSACTION;
+          IF (SELECT COUNT(*) FROM dbo.TblBranchPartnerManagementFee)<>1 THROW 51000,'Not one row',1;
+          IF NOT EXISTS (SELECT 1 FROM dbo.TblBranchPartnerManagementFee WHERE BranchID=3 AND FeePercent=0 AND EffectiveFrom='20261201' AND EffectiveTo IS NULL AND CreatedByUserID=77) THROW 51000,'Exact row mismatch',1;
+          IF EXISTS (SELECT 1 FROM dbo.TblBranchPartnerManagementFee WHERE BranchID<>3 OR BranchID IS NULL OR EffectiveFrom<'20261201') THROW 51000,'Historical or cross-branch effect',1;
+          PRINT 'Empty schema reapply + exact CUT scope + one dated branch-local 0% row PASS';
+          `);
+          JS
+          sql -d CasherCampFeeSmoke < "$scratch/accept.sql"

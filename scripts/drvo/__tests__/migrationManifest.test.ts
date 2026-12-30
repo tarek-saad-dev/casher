@@ -200,6 +200,11 @@ describe('DRVO migration manifest', () => {
     expect(historicalCorrection.dependencies).toEqual(['casher-accounting-additive-v1']);
     expect(historicalCorrection.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
     expect(historicalCorrection.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/067-historical-deduction-47302-event/schema.sql')));
+    const managementFee=DRVO_MIGRATIONS.find(m=>m.migrationKey==='partner-management-fee')!;
+    expect(managementFee.migrationId).toBe(68);
+    expect(managementFee.dependencies).toEqual(['master-data-tenancy']);
+    expect(managementFee.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
+    expect(managementFee.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/068-partner-management-fee/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),
