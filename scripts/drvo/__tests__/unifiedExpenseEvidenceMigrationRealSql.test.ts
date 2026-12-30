@@ -78,5 +78,6 @@ describe.skipIf(!enabled)('070 exact registered immutable additive migration / i
     expect((await migration.verify(ctx)).ok).toBe(false);
     await expect(migration.apply(ctx)).rejects.toThrow('exact catalog contract');
     expect(await snapshot()).toEqual(before);
+    console.log('UNIFIED_070_REGISTERED_PASS',JSON.stringify({checksum:migration.checksum,catalogDigest:pinned,tables:tables.length,legacyUnchanged:true,backup:false}));
   },60000);
 });

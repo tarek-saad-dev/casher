@@ -12,7 +12,7 @@ const ID=70;
 const CHECKSUM=checksumFile(SCHEMA);
 // Must be pinned from the exact disposable SQL fixture before review/apply.
 // An absent pin blocks the migration rather than accepting a merely similar schema.
-export const UNIFIED_EVIDENCE_CATALOG_SHA256='PENDING_DISPOSABLE_CATALOG_PIN';
+export const UNIFIED_EVIDENCE_CATALOG_SHA256='eac61e2626ad6bb946e449bba2fc53b2617348a3950d52f627b0b1e5be8d94d7';
 const quoted=UNIFIED_EXPENSE_EVIDENCE_TABLES.map(n=>"N'"+n+"'").join(',');
 const tableScope="s.name=N'dbo' AND t.name IN("+quoted+")";
 type Exec=ConnectionPool|Transaction;
