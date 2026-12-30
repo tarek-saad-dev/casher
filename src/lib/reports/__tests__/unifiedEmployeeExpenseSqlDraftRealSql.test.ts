@@ -19,7 +19,8 @@ import { readUnifiedEmployeePartnerCostCenterDraft } from '../unifiedEmployeePar
 import { captureNewProductExpenseSource } from '../unifiedEmployeeProductBridgeDraft';
 import { reverseProductTargetPayoutAllocation } from '@/lib/services/productTargetPayoutAllocationService';
 import { readProductClaimBalances } from '@/lib/services/productTargetClaimRolloverService';
-import { postProductTargetCredit } from '@/lib/services/productTargetLedgerService';
+import { prepareUnifiedProductCreditReversalDraft,captureUnifiedProductCreditReversalDraft } from '../unifiedEmployeeProductCreditReversalDraft';
+import { postProductTargetCredit,postProductTargetReversal } from '@/lib/services/productTargetLedgerService';
 import { captureNewCashCreditSource, captureNewMonthlySalarySource, lockUnifiedExpenseCreditScope } from '../unifiedEmployeeExpenseCreditDraft';
 import type { UnifiedExpenseIntent } from '../unifiedEmployeeExpenseAllocation';
 
@@ -754,5 +755,54 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
   await run(req(101,44,700));
   const out=await query("SELECT BalanceAfterMinor,SourceStatus FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=44");
   assert.deepEqual(out.recordset.map(r=>[Number(r.BalanceAfterMinor),r.SourceStatus]),[[0,'allocated']]);
+ });
+
+ it('canonical product credit reversal retires claim without erasing exact paid withdrawal or adding another ledger debit',async()=>{
+  await query(`
+   ALTER TABLE dbo.ProductTargetEarningReversalProof ADD ReversalKind nvarchar(30) NULL,MutationFingerprint varchar(64) NULL;
+  `);
+  await query(`
+   INSERT dbo.TblEmp(EmpID,TenantId,EmpName) VALUES(45,'${tenant}',N'Fixture return');
+   INSERT dbo.TblEmpBranchAssignment VALUES(45,3,1,'2026-01-01',NULL);
+   INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(105,'${tenant}',N'مصروفات',N'fixture expense');
+   INSERT dbo.TblExpCatEmpMap(ExpINID,EmpID,TxnKind,IsActive) VALUES(105,45,N'advance',1);
+   INSERT dbo.TblinvServHead VALUES(406,N'مبيعات',3,7,50,'2026-12-30');
+   INSERT dbo.TblinvServDetail VALUES(406,N'مبيعات',N'pro');
+   INSERT dbo.ProductTargetEarning VALUES('${tenant}',3,N'مبيعات',406,45,7,'2026-12-30',5000,1000,'11111111-1111-4111-8111-111111111145');
+  `);
+  vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+  const productScope={tenantId:tenant,branchId:3,actorUserId:7};
+  const key={invType:'مبيعات',invId:406,sourceRequestId:'11111111-1111-4111-8111-111111111145',sourceVersion:1 as const} as const;
+  const op={requestId:'11111111-1111-4111-8111-222222222245',mutationFingerprint:'a'.repeat(64)};
+  async function inTx<T>(fn:(tx:sql.Transaction)=>Promise<T>){const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);try{const r=await fn(tx);await tx.commit();return r;}catch(e){try{await tx.rollback()}catch{}throw e;}}
+  try{
+   const root=await inTx(async tx=>{
+     const created=await postProductTargetCredit(tx,productScope,key,45);
+     if(created.kind!=='credit'||created.replayed)throw Error('Expected product root');
+     await captureNewProductExpenseSource(tx,productScope,created.posting);return created.posting;
+   });
+   await run({...req(106,45,300),categoryId:105});
+   const before=await totals();
+   await inTx(async tx=>{
+    await new sql.Request(tx).input('root',sql.Int,root.PostingID).input('request',sql.UniqueIdentifier,op.requestId).input('fp',sql.VarChar(64),op.mutationFingerprint).query(`
+     INSERT dbo.ProductTargetEarningReversalProof(ProofID,OriginalPostingID,TenantID,BranchID,InvType,InvID,SourceRequestID,SourceVersion,ReversalRequestID,ActorUserID,ReversalBusinessDate,EarnedMinor,ReversalKind,MutationFingerprint)
+     VALUES(900,@root,'${tenant}',3,N'مبيعات',406,'11111111-1111-4111-8111-111111111145',1,@request,7,'2026-12-30',1000,N'full_void',@fp);`);
+    const plan=await prepareUnifiedProductCreditReversalDraft(tx,productScope,root);
+    assert.equal(plan.deficitMinor,300);
+    const reversal=await postProductTargetReversal(tx,productScope,key,op);assert.equal(reversal.replayed,false);
+    await captureUnifiedProductCreditReversalDraft(tx,productScope,root,reversal.posting,plan);
+   });
+   const claim=await inTx(tx=>readProductClaimBalances(tx,productScope,root,true));
+   assert.equal(claim.remaining.get('2026-12'),0);assert.equal(claim.paid.get('2026-12'),300);assert.equal(claim.reversalDeficitMinor,300);
+   const report=await inTx(tx=>readUnifiedEmployeePartnerCostCenterDraft(tx,productScope,'2026-12',45));
+   if(report.state!=='proof-only')throw Error('Expected live-period report');
+   assert.equal(report.retailCashPaidMinor,300);assert.equal(report.retailReversalDeficitMinor,300);assert.equal(report.accrual.state,'proved');if(report.accrual.state!=='proved')throw Error('Expected exact accrual');assert.equal(report.accrual.productNetMinor,0);
+   const after=await totals();assert.equal(Number(after.cash),Number(before.cash));assert.equal(Number(after.debits),Number(before.debits)+1);
+   const replay=await inTx(tx=>postProductTargetReversal(tx,productScope,key,op));assert.equal(replay.replayed,true);
+   assert.deepEqual(await totals(),after);
+   await run({...req(107,45,100),categoryId:105});
+   const extra=await query("SELECT SourceStatus,UnreconciledCreditDebtMinor,BalanceAfterMinor FROM dbo.EmployeeExpenseAllocationEvent WHERE EmpID=45 AND Kind=N'expense' ORDER BY EventID DESC");
+   assert.deepEqual([extra.recordset[0].SourceStatus,Number(extra.recordset[0].UnreconciledCreditDebtMinor),Number(extra.recordset[0].BalanceAfterMinor)],['balance-reconciliation-required',300,-400]);
+  }finally{vi.unstubAllEnvs();}
  });
 });

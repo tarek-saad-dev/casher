@@ -88,13 +88,13 @@ export async function readUnifiedEmployeePartnerCostCenterDraft(tx:Transaction,s
    SELECT DISTINCT TOP(1001) OriginCreditEntryID FROM dbo.EmployeeExpenseAllocationSource WITH(HOLDLOCK)
    WHERE TenantID=@tenant AND EmpID=@emp AND BranchID=@branch AND PayrollMonth=@month AND CostCenter=N'retail-product' AND OriginBranchID=@branch;`);
  if(origins.recordset.length>1000)return reject('Retail debt offset proof exceeds bound');
- let retailNoncashDebtOffsetMinor=0;
+ let retailNoncashDebtOffsetMinor=0,retailReversalDeficitMinor=0;
  for(const root of origins.recordset){
    const ids=await req().input('root',sql.Int,id(root.OriginCreditEntryID)).query("SELECT TOP(2) PostingID FROM dbo.ProductTargetLedgerPosting WITH(HOLDLOCK) WHERE TenantID=@tenant AND BranchID=@branch AND SellerEmpID=@emp AND LedgerEntryID=@root AND Kind=N'credit';");
    if(ids.recordset.length!==1)return reject('Retail debt offset root is ambiguous');
    const posting=await readProductPostingById(tx,scope,id(ids.recordset[0].PostingID));
    const claim=await readProductClaimBalances(tx,scope,posting,true);
-   retailNoncashDebtOffsetMinor=sum(retailNoncashDebtOffsetMinor,claim.noncashDebtOffsets.get(month)??0);
+   retailNoncashDebtOffsetMinor=sum(retailNoncashDebtOffsetMinor,claim.noncashDebtOffsets.get(month)??0);if(posting.PayrollMonth===month)retailReversalDeficitMinor=sum(retailReversalDeficitMinor,claim.reversalDeficitMinor);
  }
  const foreign=await req().query(`
    SELECT s.SourceSliceID,s.CreditLedgerEntryID,s.ParentTransferLineID,s.CreditMinor,s.OriginalSliceMinor,s.CostCenter,s.OriginCreditEntryID,s.OriginBranchID,s.OriginPayrollMonth,
@@ -112,7 +112,7 @@ export async function readUnifiedEmployeePartnerCostCenterDraft(tx:Transaction,s
    if(!x.Reversed)incomingRetailCrossBranchDebtMinor=sum(incomingRetailCrossBranchDebtMinor,minor(x.OriginalSliceMinor));
  }
  const accrual=provePartnerAccrualOnce({month,salaryMinor,ordinaryTargetMinor,combinedTargetMinor:combinedTarget,provenProductNetMinor:productNet});
- return{state:'proof-only' as const,accrual,expenses,retailCashPaidMinor:expenses.reduce((n,e)=>sum(n,e.retailProductMinor),0),retailNoncashDebtOffsetMinor,incomingRetailCrossBranchDebtMinor,unattributedExpenseMinor:expenses.reduce((n,e)=>sum(n,e.unattributedMinor),0),
+ return{state:'proof-only' as const,accrual,expenses,retailCashPaidMinor:expenses.reduce((n,e)=>sum(n,e.retailProductMinor),0),retailNoncashDebtOffsetMinor,retailReversalDeficitMinor,incomingRetailCrossBranchDebtMinor,unattributedExpenseMinor:expenses.reduce((n,e)=>sum(n,e.unattributedMinor),0),
    // Settlement proof needs full typed transfer/carryover lifecycle before
    // this projection can feed partner P&L; remain explicit.
    settlementAttribution:'pending-lifecycle-proof' as const};

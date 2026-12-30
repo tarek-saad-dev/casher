@@ -215,9 +215,16 @@ export async function postProductTargetReversal(tx:Transaction,scope:ProductTarg
   const prior=await readPostingBySource(tx,scope,key,'reversal');
   if(prior){exactPosting(prior,earning);if(prior.OriginalPostingID!==original.PostingID||prior.ReversalProofID!==proof.ProofID||
     prior.OperationRequestID!==operation.requestId.toLowerCase()||prior.ActorUserID!==scope.actorUserId||prior.PostingDate!==date)return reject('Product reversal replay conflict');
+    if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+      const {readUnifiedProductCreditReversalDraft}=await import('@/lib/reports/unifiedEmployeeProductCreditReversalDraft');
+      if(!await readUnifiedProductCreditReversalDraft(tx,scope,original))return reject('Product reversal replay lacks immutable expense source receipt');
+    }
     return{kind:'reversal' as const,replayed:true,posting:prior};}
   const {assertProductCreditCanReverseAfterRollover}=await import('./productTargetClaimRolloverService');
   await assertProductCreditCanReverseAfterRollover(tx,scope,original.PostingID);
+  const draft=UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE?await import('@/lib/reports/unifiedEmployeeProductCreditReversalDraft'):null;
+  const plan=draft?await draft.prepareUnifiedProductCreditReversalDraft(tx,scope,original):null;
   const created=await writePosting(tx,scope,key,earning,{kind:'reversal',postingDate:date,operationRequestId:operation.requestId,originalId:original.PostingID,proofId:proof.ProofID});
+  if(draft&&plan)await draft.captureUnifiedProductCreditReversalDraft(tx,scope,original,created,plan);
   return{kind:'reversal' as const,replayed:false,posting:created};
 }

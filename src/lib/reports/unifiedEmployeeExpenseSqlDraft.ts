@@ -46,8 +46,20 @@ export { balance as readUnifiedEmployeeExpenseDraftBalance };
 const directReasons:ReadonlySet<string>=new Set(['employee_funding','tip','hourly_wage','monthly_salary','target','commission','bonus']);
 async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:number,productPostingBySlice:Map<number,number>):Promise<ExpenseSourceSlice[]>{
   const locked=await bind(tx,s).query(lockUnifiedExpenseEmployeeLedgerSql);
-  if(locked.recordset.some(row=>!row.IsVoided&&(row.EntryReason==='product_target_reversal'||
-      String(row.RefType??'').startsWith('ProductTargetClaimRollover:'))))return fail('Retail claim lifecycle adapter is not ready');
+  if(locked.recordset.some(row=>!row.IsVoided&&String(row.RefType??'').startsWith('ProductTargetClaimRollover:')))return fail('Legacy retail claim lifecycle adapter is not ready');
+  const reversedRoots=new Set<number>();
+  for(const row of locked.recordset){
+    if(row.IsVoided||row.EntryReason!=='product_target_reversal')continue;
+    const productScope={tenantId:s.tenantId,branchId:s.branchId,actorUserId};
+    const {readProductPostingById}=await import('@/lib/services/productTargetLedgerService');
+    const reversal=await readProductPostingById(tx,productScope,id(row.RefID));
+    if(reversal.Kind!=='reversal'||reversal.OriginalPostingID===null||reversal.LedgerEntryID!==id(row.ID)||reversal.SellerEmpID!==s.employeeId||reversal.PayrollMonth!==s.payrollMonth)return fail('Retail reversal ledger identity mismatch');
+    const original=await readProductPostingById(tx,productScope,reversal.OriginalPostingID);
+    const {readUnifiedProductCreditReversalDraft}=await import('./unifiedEmployeeProductCreditReversalDraft');
+    const proof=await readUnifiedProductCreditReversalDraft(tx,productScope,original);
+    if(!proof||proof.ledgerEntryId!==reversal.LedgerEntryID||reversedRoots.has(original.LedgerEntryID))return fail('Retail reversal lacks exact immutable source reduction');
+    reversedRoots.add(original.LedgerEntryID);
+  }
   const r=await bind(tx,s).query(`
     SELECT TOP(1001) x.SourceSliceID,x.CreditLedgerEntryID,x.CreditMinor,x.OriginalSliceMinor,x.SourceKind,x.CostCenter,
       x.OriginCreditEntryID,x.OriginBranchID,x.OriginPayrollMonth,x.ParentTransferLineID,x.InitialBalanceBeforeMinor,x.InitialBalanceAfterMinor,x.InitialDebtAbsorbedMinor,
@@ -101,6 +113,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     if(pairedSettlement)await proveCrossBranchSettlementIncomingSource(tx,s,{sourceSliceId:id(row.SourceSliceID),sourceLedgerId:id(row.CreditLedgerEntryID),parentLineId:id(row.ParentTransferLineID),
       creditMinor,sliceMinor:originalSliceMinor,center,originId:row.OriginCreditEntryID,originBranch:row.OriginBranchID,originMonth:row.OriginPayrollMonth,reducedMinor:reduced,allowRetailDraft:center==='retail-product'});
     if(kind==='product_target'){
+      if(reversedRoots.has(creditId)&&reduced!==originalSliceMinor)return fail('Retail reversal does not retire entire original source capacity');
       if(center!=='retail-product'||row.IsVoided||originalSliceMinor!==creditMinor||id(row.OriginCreditEntryID)!==id(row.CreditLedgerEntryID)
         ||id(row.OriginBranchID)!==s.branchId||String(row.OriginPayrollMonth)!==s.payrollMonth)
         return fail('Direct product source identity is incomplete');
@@ -109,7 +122,7 @@ async function readSources(tx:Transaction,s:EmployeeExpenseScope,actorUserId:num
     sources.push({scope:s,sourceSliceId:id(row.SourceSliceID),creditEntryId:id(row.CreditLedgerEntryID),
       creditDirection:'credit',kind:kind as ExpenseSourceSlice['kind'],creditMinor,originalSliceMinor,
       netCapacityMinor:revision?Math.max(0,originalSliceMinor-creditReduced-reduced-initialDebt):row.IsVoided?0:Math.max(0,originalSliceMinor-reduced-initialDebt),consumedMinor:consumed,
-      ...((revision&&creditReduced>0)||row.IsVoided?{creditAdjustmentDeficitMinor:Math.max(0,consumed+reduced+initialDebt-(row.IsVoided&&!revision?0:originalSliceMinor-creditReduced))}:{}),
+      ...((revision&&creditReduced>0)||row.IsVoided||reversedRoots.has(creditId)?{creditAdjustmentDeficitMinor:Math.max(0,consumed+reduced+initialDebt-(row.IsVoided&&!revision?0:originalSliceMinor-creditReduced))}:{}),
       costCenter:center as ExpenseSourceSlice['costCenter'],originCreditEntryId:row.OriginCreditEntryID===null?null:id(row.OriginCreditEntryID),
       originScope:row.OriginCreditEntryID===null?null:{...s,branchId:id(row.OriginBranchID),payrollMonth:String(row.OriginPayrollMonth)},
     });

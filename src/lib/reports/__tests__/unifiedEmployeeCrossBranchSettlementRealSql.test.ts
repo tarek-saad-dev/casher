@@ -8,6 +8,7 @@ vi.mock('@/lib/db',async()=>{const m=(await import('mssql')).default;return {sql
 vi.mock('@/lib/branch/repository',()=>({listActiveBranches:async()=>[{branchId:1,branchCode:'CAMP_CAESAR',branchName:'Camp',lifecycleStatus:'LIVE'},{branchId:2,branchCode:'GLEEM',branchName:'Gleem',lifecycleStatus:'LIVE'}]}));
 import {postProductTargetCredit,readProductPostingById} from '@/lib/services/productTargetLedgerService';
 import {readProductClaimBalances} from '@/lib/services/productTargetClaimRolloverService';
+import {prepareUnifiedProductCreditReversalDraft} from '../unifiedEmployeeProductCreditReversalDraft';
 import {captureNewProductExpenseSource} from '../unifiedEmployeeProductBridgeDraft';
 import {readUnifiedEmployeeExpenseDraftSources} from '../unifiedEmployeeExpenseSqlDraft';
 import {readUnifiedEmployeePartnerCostCenterDraft} from '../unifiedEmployeePartnerCostCenterSqlDraft';
@@ -135,6 +136,7 @@ describe.skipIf(!enabled)('actual cross-branch four legs and unified immutable s
    const noPayout=await q("SELECT (SELECT COUNT(*) FROM dbo.ProductTargetPayoutAllocation) n,(SELECT COUNT(*) FROM dbo.ProductTargetClaimRollover) moves");
    expect(noPayout.recordset[0]).toEqual({n:0,moves:0});
    await expect(inTx(tx=>executeUnifiedCrossBranchSettlementDraft(tx,p(13,1),async()=>{}))).rejects.toThrow();
+   await expect(inTx(tx=>prepareUnifiedProductCreditReversalDraft(tx,productScope,root))).rejects.toThrow(/transfer lineage/);
    const reversal={tenantId:tenant,empId:13,sourceBranchId:1,destBranchId:2,payrollMonth:'2026-12',groupId:command.idempotencyKey,requestId:randomUUID(),settlementId:created.settlementId,userId:12,
     settlementDate:'2026-12-20',sourceBusinessDayId:101,destBusinessDayId:202,voidReason:'fixture retail debt return',authorizedBranchIds:[1,2],cashConfirmed:true as const};
    const undone=await inTx(tx=>executeUnifiedCrossBranchSettlementReversalDraft(tx,reversal,async()=>{}));

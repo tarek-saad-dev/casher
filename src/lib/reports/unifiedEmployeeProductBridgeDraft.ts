@@ -135,10 +135,9 @@ export async function proveUnifiedProductSourceGroups(tx:Transaction,scope:Emplo
  for(const [root,group] of groups){
    const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId).input('ledger',sql.Int,root).query(`
      SELECT TOP(2) p.PostingID FROM dbo.ProductTargetLedgerPosting p WITH(UPDLOCK,HOLDLOCK)
-     WHERE p.TenantID=@tenant AND p.BranchID=@branch AND p.LedgerEntryID=@ledger AND p.Kind=N'credit'
-       AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetLedgerPosting z WITH(UPDLOCK,HOLDLOCK) WHERE z.OriginalPostingID=p.PostingID AND z.Kind=N'reversal');
+     WHERE p.TenantID=@tenant AND p.BranchID=@branch AND p.LedgerEntryID=@ledger AND p.Kind=N'credit';
    `);
-   if(r.recordset.length!==1)return fail('Retail root posting not proved or reversed');
+   if(r.recordset.length!==1)return fail('Retail root posting not proved');
    const posting=await readProductPostingById(tx,productScope,Number(r.recordset[0].PostingID));
    if(posting.Kind!=='credit'||posting.LedgerEntryID!==root||posting.SellerEmpID!==scope.employeeId||group.some(s=>s.originScope?.payrollMonth!==posting.PayrollMonth))
      return fail('Unified root posting scope mismatch');

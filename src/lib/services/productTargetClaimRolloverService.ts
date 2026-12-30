@@ -90,7 +90,15 @@ export async function readProductClaimBalances(tx:Transaction,scope:ProductTarge
  const remaining=new Map(funded);
  for(const [month,amount] of noncashDebtOffsets){const n=(remaining.get(month)??0)-amount;if(n<0||!Number.isSafeInteger(n))return reject('Unified noncash debt offset exceeds funded month');remaining.set(month,n);}
  for(const [month,amount] of paid){const n=(remaining.get(month)??0)-amount;if(n<0||!Number.isSafeInteger(n))return reject('Product claim allocation exceeds funded month');remaining.set(month,n);}
- return{moves,unifiedMoves,noncashDebtOffsets,funded,paid,remaining,activeMoves:moves.filter(m=>m.Kind==='move'&&!reversed.has(m.MoveID))};
+ const reversal=includeUnifiedDraft||UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE
+   ? await (await import('@/lib/reports/unifiedEmployeeProductCreditReversalDraft')).readUnifiedProductCreditReversalDraft(tx,scope,credit):null;
+ let reversalDeficitMinor=0;
+ if(reversal){
+   if(moves.length||unifiedMoves.some(m=>!m.reversed))return reject('Reversed product source retains active transfer evidence');
+   reversalDeficitMinor=credit.EarnedMinor-(remaining.get(credit.PayrollMonth)??0);
+   for(const month of remaining.keys())remaining.set(month,0);
+ }
+ return{moves,unifiedMoves,noncashDebtOffsets,funded,paid,remaining,reversal,reversalDeficitMinor,activeMoves:moves.filter(m=>m.Kind==='move'&&!reversed.has(m.MoveID))};
 }
 export async function assertProductCreditCanReverseAfterRollover(tx:Transaction,scope:ProductTargetScope,creditPostingId:number){
  if(!await productClaimSchemaAvailable(tx,scope))return;
