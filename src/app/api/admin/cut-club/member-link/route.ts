@@ -3,7 +3,7 @@ import { requireAdmin, isAuthResult } from '@/lib/api-auth';
 import { getPool, sql } from '@/lib/db';
 import { cutClubTenant, normalizeCutClubPhone } from '@/lib/cut-club/memberOtp';
 import { autoLinkWaitingMembers, readWaitingMemberMatches } from '@/lib/cut-club/memberAutoLink';
-import { CLIENT_PHONE_SQL, EARNED_IN_WINDOW_SQL, POINTS_EXPIRY_DAYS, splitPointsByAge } from '@/lib/cut-club/memberReviewPoints';
+import { CLIENT_PHONE_SQL, EARNED_IN_WINDOW_SQL, POINTS_EXPIRY_DAYS, splitPointsByAge, visitedInWindowSql } from '@/lib/cut-club/memberReviewPoints';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -63,7 +63,7 @@ export async function GET(req:NextRequest){
     const pendingRows=await db.request().input('tenant',sql.UniqueIdentifier,tenant)
       .input('phone',sql.NVarChar(20),phone)
       .query<{AccountID:string;Mobile:string|null;PhoneNormalized:string;Name:string|null;TotalVisits:number|null;
-        PointsBalance:number|null;EarnedInWindow:number|null;LastVisitDate:Date|null;HasLoyalty:number}>(`
+        PointsBalance:number|null;EarnedInWindow:number|null;VisitedInWindow:number|null;LastVisitDate:Date|null;HasLoyalty:number}>(`
         WITH listed AS (
           SELECT TOP(200) a.AccountID,a.PhoneNormalized,a.LinkStatus,a.AccessStatus
           FROM dbo.CutClubMemberAccount a
@@ -74,7 +74,7 @@ export async function GET(req:NextRequest){
           WHERE AccessStatus='ENABLED' AND LinkStatus<>'ACTIVE'
         )
         SELECT p.AccountID,p.PhoneNormalized,c.Mobile,c.Name,cl.TotalVisits,cl.PointsBalance,cl.LastVisitDate,
-          pts.EarnedInWindow,CASE WHEN cl.ClientLoyaltyID IS NULL THEN 0 ELSE 1 END AS HasLoyalty
+          pts.EarnedInWindow,${visitedInWindowSql()} AS VisitedInWindow,CASE WHEN cl.ClientLoyaltyID IS NULL THEN 0 ELSE 1 END AS HasLoyalty
         FROM dbo.TblClient AS c
         ${CLIENT_PHONE_SQL}
         INNER JOIN pending p ON p.PhoneNormalized=normalized.Phone
@@ -88,7 +88,7 @@ export async function GET(req:NextRequest){
       if(normalizeCutClubPhone(r.Mobile)!==r.PhoneNormalized)continue;
       const key=String(r.AccountID).toLowerCase();
       const p=previews.get(key)||{records:0,name:null,visits:0,points:0,valid:0,expiring:0,lastVisit:null};
-      const split=r.HasLoyalty===1?splitPointsByAge(r.PointsBalance,r.EarnedInWindow):{balance:0,valid:0,expiring:0};
+      const split=r.HasLoyalty===1?splitPointsByAge(r.PointsBalance,r.EarnedInWindow,r.VisitedInWindow):{balance:0,valid:0,expiring:0};
       p.records+=1;
       p.name=p.name||r.Name?.trim()||null;
       p.visits+=r.TotalVisits??0;

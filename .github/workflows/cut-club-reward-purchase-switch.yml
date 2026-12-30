@@ -23,6 +23,9 @@ name: CUT CLUB Reward Purchase Switch
 #   catalog-setup     : owner request 2026-12-24 15:46Z: creates (or updates) the approved reward catalog through the
 #                       admin API as the given admin user (fade_service_id is the haircut). Numbers are fixed in
 #                       scripts/cut-club/reward-catalog-setup-admin.ts. Idempotent; fails unless every reward can be sold.
+#   reward-prices-plan/-apply : owner 2026-12-30 05:07Z ("أطبّق الاتنين"): steeper coin prices for the nine catalog rewards
+#                       through the admin API as the given admin user. Prices only; stock stays. The box price is set elsewhere.
+#                       Numbers are fixed in scripts/cut-club/reward-prices-admin.ts. plan is read only.
 # Needs DRVO migration 049 (cut-club-reward-command) applied first; without it purchase stays refused.
 
 on:
@@ -45,6 +48,8 @@ on:
           - mystery-box-setup
           - mystery-box-price
           - catalog-setup
+          - reward-prices-plan
+          - reward-prices-apply
       run_as_user_id:
         description: 'Admin user id for mystery-box-setup'
         required: false
@@ -141,6 +146,34 @@ jobs:
           else
             npx tsx scripts/cut-club/mystery-box-setup-admin.ts --mode=apply --run-as="$RUN_AS" --fade="$FADE" --hair-beard="$HAIR_BEARD" --protein="$PROTEIN"
           fi
+          REMOTE
+
+      - name: Reward prices plan or apply
+        if: inputs.action == 'reward-prices-plan' || inputs.action == 'reward-prices-apply'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          ACTION: ${{ inputs.action }}
+          RUN_AS: ${{ inputs.run_as_user_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_AS" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "run_as_user_id must be an id" >&2; exit 1; }
+          case "$ACTION" in reward-prices-plan) mode=plan ;; reward-prices-apply) mode=apply ;; *) exit 1 ;; esac
+          remote_dir="/home/casher/migration-runs/reward-prices-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "MODE='$mode' RUN_AS='$RUN_AS' REMOTE_DIR='$remote_dir' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .prices-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          npx tsx scripts/cut-club/reward-prices-admin.ts --mode="$MODE" --run-as="$RUN_AS"
           REMOTE
 
       - name: Stock report or retire old rewards

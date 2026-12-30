@@ -7,8 +7,9 @@
  * coins the cashier earns per visit and the CUT CLUB wallet shows. Gems (referral
  * achievements) and lifetime totals that tiers read are NOT touched.
  *
- * Rule used: spending takes the oldest points first, so the points that stay are the
- * points earned in the last N days (refunds of earned points subtract), capped at the balance.
+ * Rule used (Tarek 2026-12-30: the days count from the last visit): a customer who visited in the last
+ * N days keeps the whole balance. Otherwise spending takes the oldest points first, so the points that
+ * stay are the points earned in the last N days (refunds of earned points subtract), capped at the balance.
  * Everything above that expires.
  *
  * Prints counts and amounts only: no names, phones or client ids (Actions logs are public).
@@ -31,7 +32,7 @@ const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 async function main() {
   const { getPool, closePool } = await import('../../src/lib/db');
-  const { POINTS_EXPIRY_DAYS, splitPointsByAge } = await import('../../src/lib/cut-club/memberReviewPoints');
+  const { POINTS_EXPIRY_DAYS, splitPointsByAge, visitedInWindowSql } = await import('../../src/lib/cut-club/memberReviewPoints');
   const days = Number(process.env.EXPIRY_DAYS || POINTS_EXPIRY_DAYS);
   if (!Number.isInteger(days) || days < 30 || days > 3650) throw new Error('EXPIRY_DAYS must be a whole number of days between 30 and 3650');
   try {
@@ -40,13 +41,14 @@ async function main() {
       `SELECT DB_NAME() AS Db, GETDATE() AS Now, DATEADD(DAY,-${days},GETDATE()) AS Cutoff`);
     const meta = id.recordset[0];
     console.log(`Database: ${meta?.Db}`);
-    console.log(`Window: points earned in the last ${days} days stay. Cutoff (server time): ${new Date(meta.Cutoff).toISOString()}`);
+    console.log(`Window: a visit in the last ${days} days keeps the whole balance; otherwise points earned in the last ${days} days stay. Cutoff (server time): ${new Date(meta.Cutoff).toISOString()}`);
 
     const rows = (await pool.request().query(`
       SELECT cl.ClientID, cl.PointsBalance,
         ISNULL(cl.LifetimeEarnedPoints,0) AS LifetimeEarned,
         cl.LastVisitDate,
         ISNULL(w.EarnedInWindow,0) AS EarnedInWindow,
+        ${visitedInWindowSql(days, 'cl')} AS Visited,
         ISNULL(a.LedgerNet,0) AS LedgerNet,
         a.FirstMove
       FROM dbo.TblClientLoyalty cl
@@ -64,7 +66,7 @@ async function main() {
       ) a
       WHERE cl.IsActive=1 AND cl.PointsBalance>0`)).recordset as Array<{
         ClientID: number; PointsBalance: number; LifetimeEarned: number; LastVisitDate: Date | null;
-        EarnedInWindow: number; LedgerNet: number; FirstMove: Date | null;
+        EarnedInWindow: number; Visited: number; LedgerNet: number; FirstMove: Date | null;
       }>;
 
     let balanceTotal = 0, expiringTotal = 0, affected = 0, allExpire = 0, noLedger = 0, recentVisitAffected = 0;
@@ -72,7 +74,7 @@ async function main() {
     const buckets = new Map<string, number>([['1-49', 0], ['50-199', 0], ['200-499', 0], ['500-999', 0], ['1000+', 0]]);
     const now = Date.now();
     for (const r of rows) {
-      const s = splitPointsByAge(Number(r.PointsBalance), Number(r.EarnedInWindow));
+      const s = splitPointsByAge(Number(r.PointsBalance), Number(r.EarnedInWindow), Number(r.Visited) === 1);
       balanceTotal += s.balance;
       if (Math.abs(Number(r.LedgerNet) - s.balance) > 0.01 && Number(r.LedgerNet) < s.balance) noLedger += 1;
       if (s.expiring <= 0) continue;

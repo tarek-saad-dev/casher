@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { POINTS_EXPIRY_DAYS, splitPointsByAge } from '@/lib/cut-club/memberReviewPoints';
+import { POINTS_EXPIRY_DAYS, splitPointsByAge, visitedInWindowSql } from '@/lib/cut-club/memberReviewPoints';
 import { CUT_CLUB_AREAS, isAreaActive } from '@/components/cut-club/CutClubSubNav';
 
 const root = process.cwd();
@@ -15,6 +15,18 @@ describe('CUT CLUB member review points split', () => {
   });
   it('never marks more valid points than the balance', () => {
     expect(splitPointsByAge(30, 200)).toEqual({ balance: 30, valid: 30, expiring: 0 });
+  });
+  it('keeps the whole balance when the customer visited inside the window (Tarek 2026-12-30)', () => {
+    expect(splitPointsByAge(500, 40, true)).toEqual({ balance: 500, valid: 500, expiring: 0 });
+    expect(splitPointsByAge(500, 40, 1)).toEqual({ balance: 500, valid: 500, expiring: 0 });
+    expect(splitPointsByAge(500, 40, 0)).toEqual({ balance: 500, valid: 40, expiring: 460 });
+  });
+  it('builds the visit check from the wallet alias and window', () => {
+    const q = visitedInWindowSql(90, 'cl');
+    expect(q).toContain('cl.LastVisitDate>=DATEADD(DAY,-90,GETDATE())');
+    expect(q).toContain("lv.MovementType=N'EARN_SALE'");
+    expect(() => visitedInWindowSql(90, 'cl;drop')).toThrow();
+    expect(() => visitedInWindowSql(0, 'cl')).toThrow();
   });
   it('treats missing or negative numbers as zero', () => {
     expect(splitPointsByAge(null, null)).toEqual({ balance: 0, valid: 0, expiring: 0 });
