@@ -50,11 +50,12 @@ async function issueSession(tx:Transaction,resolve:AccountResolver,tenantId:stri
  const inserted=await target(req(tx),tenantId,digest(token)).input('account',sql.UniqueIdentifier,account)
   .input('challenge',sql.UniqueIdentifier,challenge).input('method',sql.VarChar(24),method)
   .input('at',sql.DateTime2(3),verifiedAt).input('created',sql.DateTime2(3),createdAt)
-  .query(`INSERT dbo.CutClubCustomerSession(TokenDigest,TenantId,AccountID,CreatedAtUtc,ExpiresAtUtc,
+  .query<{TokenDigest:string;TenantId:string}>(`INSERT dbo.CutClubCustomerSession(TokenDigest,TenantId,AccountID,CreatedAtUtc,ExpiresAtUtc,
       AuthProofMethod,AuthVerifiedAtUtc,OtpVerifiedAtUtc,AuthProofChallengeID)
+    OUTPUT INSERTED.TokenDigest,INSERTED.TenantId
     VALUES(@digest,@tenant,@account,@created,DATEADD(DAY,180,@created),@method,@at,
       CASE WHEN @method='OTP' THEN @at ELSE NULL END,@challenge)`);
- if(inserted.rowsAffected[0]!==1)throw Error('SESSION_ISSUE_FAILED');
+ if(inserted.recordset.length!==1||inserted.recordset[0].TokenDigest!==digest(token)||lower(inserted.recordset[0].TenantId)!==tenantId)throw Error('SESSION_ISSUE_FAILED');
  return token;
 }
 
@@ -87,12 +88,13 @@ export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
       .input('business',sql.UniqueIdentifier,p.scope.businessId).input('integration',sql.UniqueIdentifier,p.scope.integrationId)
       .input('channel',sql.UniqueIdentifier,p.scope.channelId).input('accountKey',sql.NVarChar(256),p.scope.accountKey)
       .input('destination',sql.NVarChar(20),p.scope.destinationPhone).input('created',sql.DateTime2(3),new Date(p.createdAtMs))
-      .input('expires',sql.DateTime2(3),new Date(p.expiresAtMs)).query(`
+      .input('expires',sql.DateTime2(3),new Date(p.expiresAtMs)).query<{TokenDigest:string;TenantId:string}>(`
       INSERT dbo.CutClubMessagePending(TokenDigest,TenantId,RequestID,ChallengeID,PhoneNormalized,Purpose,
         ProviderBusinessID,ProviderIntegrationID,ProviderChannelID,ProviderAccountKey,DestinationPhone,Status,CreatedAtUtc,ExpiresAtUtc)
+      OUTPUT INSERTED.TokenDigest,INSERTED.TenantId
       SELECT @digest,@tenant,@requestId,@challenge,@phone,@purpose,@business,@integration,@channel,@accountKey,@destination,
         'READY',@created,@expires FROM dbo.Tenant WITH(HOLDLOCK) WHERE TenantId=@tenant AND Status=N'active'`);
-    if(r.rowsAffected[0]!==1)throw Error('TENANT_SCOPE_DENIED');
+    if(r.recordset.length!==1||r.recordset[0].TokenDigest!==p.browserTokenDigest||lower(r.recordset[0].TenantId)!==p.tenantId)throw Error('TENANT_SCOPE_DENIED');
    });
   },
   /** CAS READY -> VERIFYING; the database, not process clock, owns expiry. */
@@ -101,21 +103,23 @@ export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
     .query<PendingRow>(`UPDATE dbo.CutClubMessagePending SET Status='VERIFYING',VerifyLease=@lease
       OUTPUT ${output} WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='READY' AND VerifyLease IS NULL
       AND ExpiresAtUtc>SYSUTCDATETIME() AND CreatedAtUtc<=SYSUTCDATETIME()`);
-   return r.recordset[0]?fromRow(r.recordset[0]):null;
+   if(r.recordset.length!==1)return null;
+   const claimed=fromRow(r.recordset[0]);
+   return claimed.tenantId===tenant&&claimed.browserTokenDigest===browserDigest&&claimed.lease===lease&&claimed.status==='VERIFYING'?claimed:null;
   },
   /** Release a lease only for a trusted pending/outage result; a consumed
    * provider result with lost receipt must never become a session on retry. */
   async releasePending(tenant:string,browserDigest:string,lease:string){
    const r=await target(db.request(),tenant,browserDigest).input('lease',sql.UniqueIdentifier,lease)
-    .query(`UPDATE dbo.CutClubMessagePending SET Status='READY',VerifyLease=NULL
-      WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='VERIFYING' AND VerifyLease=@lease
+    .query<{TokenDigest:string;TenantId:string}>(`UPDATE dbo.CutClubMessagePending SET Status='READY',VerifyLease=NULL
+      OUTPUT INSERTED.TokenDigest,INSERTED.TenantId WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='VERIFYING' AND VerifyLease=@lease
       AND ExpiresAtUtc>SYSUTCDATETIME()`);
-   return r.rowsAffected[0]===1;
+   return r.recordset.length===1&&r.recordset[0].TokenDigest===browserDigest&&lower(r.recordset[0].TenantId)===tenant;
   },
   async cancel(tenant:string,browserDigest:string){
-   const r=await target(db.request(),tenant,browserDigest).query(`UPDATE dbo.CutClubMessagePending SET Status='CANCELLED',VerifyLease=NULL
-      WHERE TenantId=@tenant AND TokenDigest=@digest AND Status IN('READY','VERIFYING')`);
-   return r.rowsAffected[0]===1;
+   const r=await target(db.request(),tenant,browserDigest).query<{TokenDigest:string;TenantId:string}>(`UPDATE dbo.CutClubMessagePending SET Status='CANCELLED',VerifyLease=NULL
+      OUTPUT INSERTED.TokenDigest,INSERTED.TenantId WHERE TenantId=@tenant AND TokenDigest=@digest AND Status IN('READY','VERIFYING')`);
+   return r.recordset.length===1&&r.recordset[0].TokenDigest===browserDigest&&lower(r.recordset[0].TenantId)===tenant;
   },
   /** Only a typed authenticated provider receipt can enter this transaction.
    * Wrong lease/tenant/token/phone/purpose/scope/receipt/expiry is rejected.
@@ -129,11 +133,11 @@ export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
     if(!row||!canConsumeMessage(fromRow(row),receipt,scope,tenant,browserDigest,lease,at.getTime()))throw Error('MESSAGE_PROOF_DENIED');
     const updated=await target(req(tx),tenant,browserDigest).input('lease',sql.UniqueIdentifier,lease)
      .input('inbound',sql.DateTime2(3),new Date(receipt.inboundAtMs)).input('providerConsumed',sql.DateTime2(3),new Date(receipt.consumedAtMs))
-     .input('at',sql.DateTime2(3),at).query(`UPDATE dbo.CutClubMessagePending SET Status='CONSUMED',VerifyLease=NULL,
+     .input('at',sql.DateTime2(3),at).query<{TokenDigest:string;TenantId:string;Status:string}>(`UPDATE dbo.CutClubMessagePending SET Status='CONSUMED',VerifyLease=NULL,
       InboundAtUtc=@inbound,ProviderConsumedAtUtc=@providerConsumed,ConsumedAtUtc=@at
-      WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='VERIFYING' AND VerifyLease=@lease AND ExpiresAtUtc>@at
+      OUTPUT INSERTED.TokenDigest,INSERTED.TenantId,INSERTED.Status WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='VERIFYING' AND VerifyLease=@lease AND ExpiresAtUtc>@at
        AND ExpiresAtUtc>SYSUTCDATETIME()`);
-    if(updated.rowsAffected[0]!==1)throw Error('MESSAGE_PROOF_DENIED');
+    if(updated.recordset.length!==1||updated.recordset[0].TokenDigest!==browserDigest||lower(updated.recordset[0].TenantId)!==tenant||updated.recordset[0].Status!=='CONSUMED')throw Error('MESSAGE_PROOF_DENIED');
     return issueSession(tx,resolve,tenant,row.PhoneNormalized,lower(row.ChallengeID),'WHATSAPP_MESSAGE',new Date(receipt.consumedAtMs),at);
    });
   },
@@ -151,10 +155,10 @@ export async function createIsolatedMessageDraftWriter(db:ConnectionPool){
        receipt.purpose!==p.Purpose||receipt.challengeId!==lower(p.ChallengeID))throw Error('OTP_PROOF_DENIED');
     const at=await now(tx);
     const updated=await target(req(tx),tenant,browserDigest).input('lease',sql.UniqueIdentifier,lease).input('at',sql.DateTime2(3),at)
-      .query(`UPDATE dbo.CutClubOtpPending SET Status='CONSUMED',VerifyLease=NULL,ConsumedAtUtc=@at
-       WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='VERIFYING' AND VerifyLease=@lease
+      .query<{TokenDigest:string;TenantId:string;Status:string}>(`UPDATE dbo.CutClubOtpPending SET Status='CONSUMED',VerifyLease=NULL,ConsumedAtUtc=@at
+       OUTPUT INSERTED.TokenDigest,INSERTED.TenantId,INSERTED.Status WHERE TenantId=@tenant AND TokenDigest=@digest AND Status='VERIFYING' AND VerifyLease=@lease
         AND ConsumedAtUtc IS NULL AND ExpiresAtUtc>@at AND ExpiresAtUtc>SYSUTCDATETIME()`);
-    if(updated.rowsAffected[0]!==1)throw Error('OTP_PROOF_DENIED');
+    if(updated.recordset.length!==1||updated.recordset[0].TokenDigest!==browserDigest||lower(updated.recordset[0].TenantId)!==tenant||updated.recordset[0].Status!=='CONSUMED')throw Error('OTP_PROOF_DENIED');
     return issueSession(tx,resolve,tenant,p.PhoneNormalized,lower(p.ChallengeID),'OTP',at,at);
    });
   },

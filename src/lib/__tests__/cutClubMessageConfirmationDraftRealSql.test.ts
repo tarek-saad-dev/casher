@@ -130,6 +130,35 @@ describe.skipIf(!enabled)('OFF-only CUT CLUB verification writer, real disposabl
   await expect(writer.consume(tenant,p.browserTokenDigest,lease,r,scope,resolve)).rejects.toThrow('MESSAGE_PROOF_DENIED');
   expect(await state(p)).toMatchObject({Status:'VERIFYING'});
  });
+ it.each(['ON','OFF'] as const)('uses exact SQL OUTPUT evidence with NOCOUNT %s, never driver rowsAffected',async setting=>{
+  const password=process.env.CUT_CLUB_EPHEMERAL_AGENT_PASSWORD;
+  if(!password)throw Error('ISOLATED_PASSWORD_MISSING');
+  // One connection keeps the session option for all actual transaction writes.
+  const dedicated=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,
+     options:{encrypt:false,trustServerCertificate:true},pool:{max:1,min:1,idleTimeoutMillis:30000}}).connect();
+  try{
+   await dedicated.request().query(setting==='ON'?'SET NOCOUNT ON':'SET NOCOUNT OFF');
+   const check=async()=>{const result=await dedicated.request().query<{NoCount:number}>('SELECT @@OPTIONS & 512 AS NoCount');
+     expect(result.recordset[0].NoCount).toBe(setting==='ON'?512:0);};
+   await check();
+   const isolated=await createIsolatedMessageDraftWriter(dedicated);
+   const start=await sqlNow(),p:MessagePending={tenantId:tenant,requestId:randomUUID(),challengeId:randomUUID(),phone,purpose:'LOGIN',
+    browserTokenDigest:dig(randomUUID()),scope,createdAtMs:start,expiresAtMs:start+120000,status:'READY',lease:null};
+   const issued={...p,message:'CUT CLUB: أؤكد تسجيل الدخول. طلب: '+'A'.repeat(32)};
+   await isolated.prepare(issued,p);
+   const lease=randomUUID();expect(await isolated.claim(tenant,p.browserTokenDigest,lease)).not.toBeNull();
+   expect(await isolated.releasePending(tenant,p.browserTokenDigest,lease)).toBe(true);
+   const nextLease=randomUUID();expect(await isolated.claim(tenant,p.browserTokenDigest,nextLease)).not.toBeNull();
+   const token=await isolated.consume(tenant,p.browserTokenDigest,nextLease,await receiptFor(p),scope,resolve);
+   expect(await isolated.maySpend(tenant,token,60_000)).toBe(false);
+   const cancel={...p,requestId:randomUUID(),challengeId:randomUUID(),browserTokenDigest:dig(randomUUID())};
+   await isolated.prepare({...cancel,message:issued.message},cancel);
+   expect(await isolated.cancel(tenant,cancel.browserTokenDigest)).toBe(true);
+   const otp=await makeOtp(),otpToken=await isolated.consumeOtp(tenant,otp.pendingDigest,otp.lease,otp.receipt,resolve);
+   expect(await isolated.maySpend(tenant,otpToken,60_000)).toBe(true);
+   await check();
+  }finally{await dedicated.close();}
+ });
  it('explicit verified ordinary OTP is fresh, atomically consumed, scoped, and replay-safe while global pause gives no bypass',async()=>{
   const o=await makeOtp(),token=await writer.consumeOtp(tenant,o.pendingDigest,o.lease,o.receipt,resolve);
   const old=process.env.CUT_CLUB_OTP_DISABLED;
