@@ -87,7 +87,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       ALTER TABLE dbo.Bookings ADD BookingDate DATE NULL, StartTime TIME NULL, EndTime TIME NULL,
         Source NVARCHAR(30) NULL, Notes NVARCHAR(500) NULL, PublicCancelledAtUtc DATETIME2 NULL;
       CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20),invID INT NULL);
-      CREATE TABLE dbo.TblBookingCashierHandoff(BookingID INT,Status NVARCHAR(20) NULL);
+      CREATE TABLE dbo.TblBookingCashierHandoff(HandoffID INT IDENTITY PRIMARY KEY,BookingID INT,Status NVARCHAR(20) NULL);
       CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
       CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20));
       ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL;
