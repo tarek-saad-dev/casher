@@ -96,7 +96,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       INSERT dbo.QueueBookingSettings VALUES(1,N'CUT Fixture',N'Africa/Cairo',N'EGP',1,1,1,N'specific',15,14,30,30,30),(0,N'Other fixture',N'Asia/Tokyo',N'JPY',0,0,0,N'nearest',30,1,120,90,90);
       CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER,EmpName NVARCHAR(80),Job NVARCHAR(50),isActive BIT,EmploymentType NVARCHAR(40),IsAttendanceExempt BIT,DefaultCheckInTime TIME,DefaultCheckOutTime TIME);
       INSERT dbo.TblEmp VALUES(9,'413d433e-f36b-1410-8820-009ec495c7e1',N'Kareem',N'Barber',1,N'full_time',0,'09:00','23:00');
-      CREATE TABLE dbo.TblEmpBranchAssignment(EmpID INT,BranchID INT,IsActive BIT,CanReceiveBookings BIT,EffectiveFrom DATE,EffectiveTo DATE NULL);
+      CREATE TABLE dbo.TblEmpServiceSettings(EmpID INT,ProID INT,IsActive BIT,DurationMinutes INT); CREATE TABLE dbo.TblEmpBranchAssignment(EmpID INT,BranchID INT,IsActive BIT,CanReceiveBookings BIT,EffectiveFrom DATE,EffectiveTo DATE NULL);
       INSERT dbo.TblEmpBranchAssignment VALUES(9,1,1,1,'2020-01-01',NULL);
       CREATE TABLE dbo.TblPro(ProID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER,ProName NVARCHAR(80),ProNameAr NVARCHAR(80),SPrice1 DECIMAL(12,2),DurationMinutes INT,isDeleted BIT,ProType NVARCHAR(20),CatID INT);
       CREATE TABLE dbo.TblCat(CatID INT,TenantId UNIQUEIDENTIFIER,CatName NVARCHAR(80),CatType NVARCHAR(20));
@@ -1192,9 +1192,14 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
     let start:Date;
     try{
-      await readyScopedTest(seed);await prepareCanonicalMove(seed);
-      const row=await seed.request().query('SELECT AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=100');start=new Date(row.recordset[0].AbsoluteEndUtc);
-      await seed.request().query("INSERT dbo.TblEmp VALUES(29,'"+tenant+"',N'Fixture',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.TblEmpBranchAssignment VALUES(29,1,1,1,'2020-01-01',NULL);INSERT dbo.TblEmpBranchWorkSchedule(EmpID,BranchID,DayOfWeek,IsWorking,StartTime,EndTime,IsActive,EffectiveFrom) SELECT 29,1,d,1,'09:00','23:00',1,'2020-01-01' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d);INSERT dbo.TblBookingAddonTransferRequest(BookingID,RequestID,TenantId,BranchID,OriginalEmpID,ProID,Status) VALUES(100,9040,'"+tenant+"',1,9,77,N'pending');");
+      await readyScopedTest(seed);
+      const day=shiftBusinessDate(getCairoBusinessDate(),1);
+      start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'14:30',calendarDayOffset:0}));
+      const begin=new Date(start.getTime()-1800000);
+      await putScopedBooking(seed,9040,{...strictInterval,businessDate:day,startAt:begin,endAt:start});
+      await seed.request().input('day',mssql.Date,day).query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='14:00',EndTime='14:30',Source=N'website' WHERE BookingID=9040;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9040,77,9,1,200,30)");
+      await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:9,branchId:1,bookingId:9040,startAt:begin,endAt:start});
+      await seed.request().query("INSERT dbo.TblEmp VALUES(29,'"+tenant+"',N'Fixture',N'Barber',1,N'full_time',0,'09:00','23:00');INSERT dbo.TblEmpBranchAssignment VALUES(29,1,1,1,'2020-01-01',NULL);INSERT dbo.TblEmpBranchWorkSchedule(EmpID,BranchID,DayOfWeek,IsWorking,StartTime,EndTime,IsActive,EffectiveFrom) SELECT 29,1,d,1,'09:00','23:00',1,'2020-01-01' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d);INSERT dbo.TblBookingAddonTransferRequest(BookingID,RequestID,TenantId,BranchID,OriginalEmpID,ProID,Status) VALUES(9040,9040,'"+tenant+"',1,9,77,N'pending');");
       await txClaimBookingInterval(bindBookingSlotClaimTx(seed),{empId:29,branchId:1,bookingId:9041,startAt:start,endAt:new Date(start.getTime()+1800000)});
       await seed.commit();
     }catch(err){await seed.rollback();throw err;}
@@ -1203,14 +1208,14 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       // Actual service entry point; an orphan BOOKING claim has no legacy booking row.
       const args={requestId:9040,assignedEmpId:29,proposedStartAt:start.toISOString(),tenantId:tenant,branchId:1};
       await expect(assignAddonTransfer(args)).rejects.toThrow('SCOPED_ADDON_TRANSFER_UNPROVEN');
-      const before=await pool!.request().query('SELECT Status FROM dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100');
+      const before=await pool!.request().query('SELECT Status FROM dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=9040;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9040');
       let sets=before.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('pending');expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(6);
       await pool!.request().query('DELETE dbo.TblBookingSlotClaim WHERE BookingID=9041');
       const success=await assignAddonTransfer(args);expect(success.assignedEmpId).toBe(29);
-      const after=await pool!.request().query('SELECT Status,AssignedEmpID,StartAtUtc,EndAtUtc FROM dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100');
+      const after=await pool!.request().query('SELECT Status,AssignedEmpID,StartAtUtc,EndAtUtc FROM dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;SELECT COUNT(*) n FROM dbo.BookingServices WHERE BookingID=9040;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9040');
       sets=after.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'assigned',AssignedEmpID:29});expect(new Date(String(sets[0][0].StartAtUtc)).getTime()).toBe(start.getTime());expect(new Date(String(sets[0][0].EndAtUtc)).getTime()).toBe(start.getTime()+1800000);expect(sets[1][0].n).toBe(2);expect(sets[2][0].n).toBe(6);
     }finally{
-      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9041;DELETE dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;DELETE dbo.BookingServices WHERE BookingID=100 AND EmpID=29;DELETE dbo.TblEmpBranchWorkSchedule WHERE EmpID=29;DELETE dbo.TblEmpBranchAssignment WHERE EmpID=29;DELETE dbo.TblEmp WHERE EmpID=29;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      allowFixturePool=false;await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID=9041;DELETE dbo.TblBookingAddonTransferRequest WHERE RequestID=9040;DELETE dbo.BookingServices WHERE BookingID=9040;DELETE dbo.TblBookingSlotClaim WHERE BookingID=9040;DELETE dbo.Bookings WHERE BookingID=9040;DELETE dbo.TblEmpBranchWorkSchedule WHERE EmpID=29;DELETE dbo.TblEmpBranchAssignment WHERE EmpID=29;DELETE dbo.TblEmp WHERE EmpID=29;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
       if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
     }
   },30000);
