@@ -103,13 +103,15 @@ function rowToHold(r: Record<string, unknown>): BookingHoldRecord {
 export async function expireStaleBookingHolds(): Promise<number> {
   await ensureBookingHoldTable();
   const db = await getPool();
+  const {cutScopedClaimsRuntimeAvailable}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  const scopedReserved=cutScopedClaimsRuntimeAvailable()?" AND HoldKey NOT LIKE N't:%:sc1[_]%'":"";
   const r = await db.request().query(`
     UPDATE dbo.TblBookingHold
     SET Status = N'expired'
     OUTPUT INSERTED.EmpID,
            CONVERT(VARCHAR(10), INSERTED.BusinessDate, 120) AS BusinessDate,
            INSERTED.BranchID
-    WHERE Status = N'active' AND ExpiresAt <= SYSUTCDATETIME()
+    WHERE Status = N'active' AND ExpiresAt <= SYSUTCDATETIME()${scopedReserved}
   `);
   const rows = (r.recordset ?? []) as Array<{
     EmpID: number;

@@ -111,6 +111,15 @@ async function mark(tx:Transaction,i:ScopedHoldRequest,l:Locked,status:'released
 }
 export async function createStrictScopedClaimHoldInTx(tx:Transaction,holder:VerifiedScopedHolder,interval:ScopedHoldInterval):Promise<{holdToken:string;expiresAt:Date}>{
   const p=await proveScope(tx,holder,interval);
+  // bounded cleanup under the same cross-branch employee lock; never touch unrelated holders.
+  const expired=await tx.request().input('emp',sql.Int,interval.empId)
+    .input('prefix',sql.NVarChar(200),'t:'+p.tenantId+':sc1[_]%').query<{HoldKey:string}>(`
+      SELECT TOP(21) HoldKey FROM dbo.TblBookingHold WITH(UPDLOCK,HOLDLOCK)
+      WHERE EmpID=@emp AND Status=N'active' AND ExpiresAt<=SYSUTCDATETIME() AND HoldKey LIKE @prefix
+      ORDER BY HoldID
+    `);
+  if(expired.recordset.length>20)throw deny();
+  for(const row of expired.recordset)await expireStrictScopedClaimHoldInTx(tx,row.HoldKey);
   // Same strict transaction-bound occupancy proof as scoped queue/member writers.
   const {assertEmployeeIntervalAvailable}=await import('@/lib/scheduleIntegrity');
   await assertEmployeeIntervalAvailable({empId:interval.empId,branchId:interval.branchId,operationalDate:interval.businessDate,
