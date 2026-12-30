@@ -15,6 +15,7 @@ import { executeUnifiedExpenseReversalDraft } from '../unifiedEmployeeExpenseRev
 import { executeUnifiedCarryoverDraft, executeUnifiedCarryoverReversalDraft } from '../unifiedEmployeeCarryoverSqlDraft';
 import { executeTypedAttendanceDeductionDraft } from '../unifiedEmployeePayrollDeductionSqlDraft';
 import {upsertLateDeductionLedgerEntry,voidLateDeductionLedgerEntry} from '@/lib/hr/late-deduction/ledger';
+import {projectUnifiedPartnerBucketsDraft} from '../unifiedPartnerProjectionMapperDraft';
 import { readUnifiedEmployeePartnerCostCenterDraft } from '../unifiedEmployeePartnerCostCenterSqlDraft';
 import { captureNewProductExpenseSource } from '../unifiedEmployeeProductBridgeDraft';
 import { reverseProductTargetPayoutAllocation } from '@/lib/services/productTargetPayoutAllocationService';
@@ -797,6 +798,12 @@ describe.skipIf(!enabled)('unified employee expense SQL draft, disposable fixtur
    const report=await inTx(tx=>readUnifiedEmployeePartnerCostCenterDraft(tx,productScope,'2026-12',45));
    if(report.state!=='proof-only')throw Error('Expected live-period report');
    assert.equal(report.retailCashPaidMinor,300);assert.equal(report.retailReversalDeficitMinor,300);assert.equal(report.accrual.state,'proved');if(report.accrual.state!=='proved')throw Error('Expected exact accrual');assert.equal(report.accrual.productNetMinor,0);
+   assert.equal(report.attributionReview,false);
+   const projected=projectUnifiedPartnerBucketsDraft({month:'2026-12',salaryMinor:0,combinedTargetMinor:0,advanceMinor:300,payoutMinor:0,
+    allocatedRetailAdvanceMinor:300,allocatedRetailPayoutMinor:0,settlementCreditsMinor:0,settlementDebitsMinor:0,legacyRetailSettlementCreditsMinor:0,legacyRetailSettlementDebitsMinor:0},
+    {month:'2026-12',ordinaryAccruedMinor:report.accrual.ordinaryAccruedMinor,productNetMinor:report.accrual.productNetMinor,cashMinor:report.cashMinor,
+     retailCashPaidMinor:report.retailCashPaidMinor,retailSettlementCreditsMinor:report.retailSettlementCreditsMinor,retailSettlementDebitsMinor:report.retailSettlementDebitsMinor,attributionReview:report.attributionReview});
+   assert.deepEqual(projected,{ordinaryAccruedMinor:0,ordinaryTargetMinor:0,advanceMinor:0,payoutMinor:0,settlementCreditsMinor:0,settlementDebitsMinor:0});
    const after=await totals();assert.equal(Number(after.cash),Number(before.cash));assert.equal(Number(after.debits),Number(before.debits)+1);
    const replay=await inTx(tx=>postProductTargetReversal(tx,productScope,key,op));assert.equal(replay.replayed,true);
    assert.deepEqual(await totals(),after);

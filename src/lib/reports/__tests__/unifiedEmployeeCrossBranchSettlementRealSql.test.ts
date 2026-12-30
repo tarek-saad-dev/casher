@@ -132,7 +132,7 @@ describe.skipIf(!enabled)('actual cross-branch four legs and unified immutable s
    const report=await inTx(tx=>readUnifiedEmployeePartnerCostCenterDraft(tx,productScope,'2026-12',13));
    if(report.state!=='proof-only')throw Error('Expected original branch report proof');
    expect(report.accrual).toEqual({state:'proved',ordinaryAccruedMinor:0,productNetMinor:1000});
-   expect(report.retailCashPaidMinor).toBe(0);expect(report.retailNoncashDebtOffsetMinor).toBe(400);expect(report.expenses).toEqual([]);
+   expect(report.retailCashPaidMinor).toBe(0);expect(report.retailNoncashDebtOffsetMinor).toBe(400);expect(report.retailSettlementDebitsMinor).toBe(400);expect(report.retailSettlementCreditsMinor).toBe(0);expect(report.attributionReview).toBe(false);expect(report.expenses).toEqual([]);
    const noPayout=await q("SELECT (SELECT COUNT(*) FROM dbo.ProductTargetPayoutAllocation) n,(SELECT COUNT(*) FROM dbo.ProductTargetClaimRollover) moves");
    expect(noPayout.recordset[0]).toEqual({n:0,moves:0});
    await expect(inTx(tx=>executeUnifiedCrossBranchSettlementDraft(tx,p(13,1),async()=>{}))).rejects.toThrow();

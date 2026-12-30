@@ -39,7 +39,7 @@ export async function readUnifiedEmployeePartnerCostCenterDraft(tx:Transaction,s
     (l.PayrollMonth=@month OR(l.PayrollMonth IS NULL AND l.EntryDate>=CONVERT(date,@month+N'-01') AND l.EntryDate<DATEADD(month,1,CONVERT(date,@month+N'-01'))))
   ORDER BY l.ID;`);
  if(r.recordset.length>2000)return reject('Employee report exceeds bounded proof');
- let salaryMinor=0,ordinaryTargetMinor=0,productNet=0,combinedTarget=0;
+ let salaryMinor=0,ordinaryTargetMinor=0,productNet=0,combinedTarget=0,unprovedSettlementMinor=0;
  const expenses:ReturnType<typeof provePartnerExpenseOnce>[]=[];const seenCash=new Set<number>();
  for(const row of r.recordset){
   const amount=minor(row.Minor);
@@ -52,6 +52,17 @@ export async function readUnifiedEmployeePartnerCostCenterDraft(tx:Transaction,s
    if(posting.Kind!==kind||posting.LedgerEntryID!==id(row.ID)||posting.SellerEmpID!==employeeId||posting.PayrollMonth!==month||posting.EarnedMinor!==amount)
     return reject('Retail accrual does not match existing product posting');
    productNet=sum(productNet,kind==='credit'?amount:-amount);combinedTarget=sum(combinedTarget,kind==='credit'?amount:-amount);
+  }
+  if(row.EntryReason==='settlement'&&!String(row.RefType??'').startsWith('ProductTargetClaimRollover:')){
+   const evidence=await req().input('ledger',sql.Int,id(row.ID)).query(`
+    SELECT TOP(2)e.EventID,e.AmountMinor,
+     CASE WHEN EXISTS(SELECT 1 FROM dbo.EmployeeExpenseAllocationLine l WITH(HOLDLOCK)
+       LEFT JOIN dbo.EmployeeExpenseAllocationSource s WITH(HOLDLOCK) ON s.SourceSliceID=l.SourceSliceID
+       WHERE l.EventID=e.EventID AND(l.SourceSliceID IS NULL OR s.CostCenter IS NULL OR s.CostCenter=N'unknown')) THEN 1 ELSE 0 END Unproved
+    FROM dbo.EmployeeExpenseAllocationEvent e WITH(HOLDLOCK)
+    WHERE e.TenantID=@tenant AND e.BranchID=@branch AND e.EmpID=@emp AND e.PayrollMonth=@month AND e.LedgerEntryID=@ledger
+     AND e.Kind IN(N'transfer-in',N'transfer-out',N'transfer-in-reversal',N'transfer-out-reversal');`);
+   if(evidence.recordset.length!==1||minor(evidence.recordset[0].AmountMinor)!==amount||evidence.recordset[0].Unproved)unprovedSettlementMinor=sum(unprovedSettlementMinor,amount);
   }
   if(row.EntryDirection!=='debit'||!['advance','payout'].includes(row.EntryReason))continue;
   const cashId=id(row.CashMoveID),cashMinor=minor(row.CashMinor);
@@ -88,13 +99,18 @@ export async function readUnifiedEmployeePartnerCostCenterDraft(tx:Transaction,s
    SELECT DISTINCT TOP(1001) OriginCreditEntryID FROM dbo.EmployeeExpenseAllocationSource WITH(HOLDLOCK)
    WHERE TenantID=@tenant AND EmpID=@emp AND BranchID=@branch AND PayrollMonth=@month AND CostCenter=N'retail-product' AND OriginBranchID=@branch;`);
  if(origins.recordset.length>1000)return reject('Retail debt offset proof exceeds bound');
- let retailNoncashDebtOffsetMinor=0,retailReversalDeficitMinor=0;
+ let retailNoncashDebtOffsetMinor=0,retailReversalDeficitMinor=0,retailSettlementCreditsMinor=0,retailSettlementDebitsMinor=0;
  for(const root of origins.recordset){
    const ids=await req().input('root',sql.Int,id(root.OriginCreditEntryID)).query("SELECT TOP(2) PostingID FROM dbo.ProductTargetLedgerPosting WITH(HOLDLOCK) WHERE TenantID=@tenant AND BranchID=@branch AND SellerEmpID=@emp AND LedgerEntryID=@root AND Kind=N'credit';");
    if(ids.recordset.length!==1)return reject('Retail debt offset root is ambiguous');
    const posting=await readProductPostingById(tx,scope,id(ids.recordset[0].PostingID));
    const claim=await readProductClaimBalances(tx,scope,posting,true);
    retailNoncashDebtOffsetMinor=sum(retailNoncashDebtOffsetMinor,claim.noncashDebtOffsets.get(month)??0);if(posting.PayrollMonth===month)retailReversalDeficitMinor=sum(retailReversalDeficitMinor,claim.reversalDeficitMinor);
+   for(const move of claim.unifiedMoves){
+     if(move.reversed)continue;
+     if(move.sourceBranchId===scope.branchId&&move.sourceMonth===month)retailSettlementDebitsMinor=sum(retailSettlementDebitsMinor,move.amountMinor);
+     if(move.destinationBranchId===scope.branchId&&move.destinationMonth===month)retailSettlementCreditsMinor=sum(retailSettlementCreditsMinor,move.amountMinor);
+   }
  }
  const foreign=await req().query(`
    SELECT s.SourceSliceID,s.CreditLedgerEntryID,s.ParentTransferLineID,s.CreditMinor,s.OriginalSliceMinor,s.CostCenter,s.OriginCreditEntryID,s.OriginBranchID,s.OriginPayrollMonth,
@@ -109,10 +125,15 @@ export async function readUnifiedEmployeePartnerCostCenterDraft(tx:Transaction,s
    await proveCrossBranchSettlementIncomingSource(tx,{tenantId:scope.tenantId,branchId:scope.branchId,employeeId,payrollMonth:month},{
     sourceSliceId:id(x.SourceSliceID),sourceLedgerId:id(x.CreditLedgerEntryID),parentLineId:id(x.ParentTransferLineID),creditMinor:id(x.CreditMinor),sliceMinor:id(x.OriginalSliceMinor),
     center:x.CostCenter,originId:x.OriginCreditEntryID,originBranch:x.OriginBranchID,originMonth:x.OriginPayrollMonth,reducedMinor:minor(x.Reduced),allowRetailDraft:true});
-   if(!x.Reversed)incomingRetailCrossBranchDebtMinor=sum(incomingRetailCrossBranchDebtMinor,minor(x.OriginalSliceMinor));
+   if(!x.Reversed){incomingRetailCrossBranchDebtMinor=sum(incomingRetailCrossBranchDebtMinor,minor(x.OriginalSliceMinor));retailSettlementCreditsMinor=sum(retailSettlementCreditsMinor,minor(x.OriginalSliceMinor));}
  }
+ const activity=await req().query(`
+  SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.ProductTargetLedgerPosting WITH(HOLDLOCK)
+   WHERE TenantID=@tenant AND BranchID=@branch AND SellerEmpID=@emp AND PayrollMonth<=@month) THEN 1 ELSE 0 END HasProductActivity;`);
  const accrual=provePartnerAccrualOnce({month,salaryMinor,ordinaryTargetMinor,combinedTargetMinor:combinedTarget,provenProductNetMinor:productNet});
- return{state:'proof-only' as const,accrual,expenses,retailCashPaidMinor:expenses.reduce((n,e)=>sum(n,e.retailProductMinor),0),retailNoncashDebtOffsetMinor,retailReversalDeficitMinor,incomingRetailCrossBranchDebtMinor,unattributedExpenseMinor:expenses.reduce((n,e)=>sum(n,e.unattributedMinor),0),
+ const retailCashPaidMinor=expenses.reduce((n,e)=>sum(n,e.retailProductMinor),0),unattributedExpenseMinor=expenses.reduce((n,e)=>sum(n,e.unattributedMinor),0),cashMinor=expenses.reduce((n,e)=>sum(n,e.cashMinor),0);
+ const productExposure=Boolean(activity.recordset[0]?.HasProductActivity)||retailCashPaidMinor>0||retailSettlementCreditsMinor>0||retailSettlementDebitsMinor>0;
+ return{state:'proof-only' as const,accrual,expenses,cashMinor,retailCashPaidMinor,retailNoncashDebtOffsetMinor,retailReversalDeficitMinor,retailSettlementCreditsMinor,retailSettlementDebitsMinor,incomingRetailCrossBranchDebtMinor,unattributedExpenseMinor,unprovedSettlementMinor,productExposure,attributionReview:productExposure&&(unattributedExpenseMinor>0||unprovedSettlementMinor>0),
    // Settlement proof needs full typed transfer/carryover lifecycle before
    // this projection can feed partner P&L; remain explicit.
    settlementAttribution:'pending-lifecycle-proof' as const};
