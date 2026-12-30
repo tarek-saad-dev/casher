@@ -824,6 +824,26 @@ export async function rescheduleBookingMove(args: {
       booking.branchId != null &&
       effectiveBranchId !== booking.branchId;
 
+    const {resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+    const sourceBinding={tenantId:schedulingPortHooks?.tenantId??null,branchId:Number(booking.branchId??0),empId:booking.assignedEmpId};
+    const targetBinding={tenantId:schedulingPortHooks?.tenantId??null,branchId:Number(effectiveBranchId??0),empId:effectiveEmpId};
+    const sourceMode=await resolveCutScopedClaimModeInTx(transaction,sourceBinding);
+    const targetMode=await resolveCutScopedClaimModeInTx(transaction,targetBinding);
+    if(sourceMode!==targetMode)throw Error('SCOPED_CLAIMS_UNPROVEN');
+    const scopedMoveMode=sourceMode==='cut_enforce';
+    let scopedOwner:string|null|undefined;
+    if(scopedMoveMode){
+      const r=await transaction.request().input('id',sql.Int,bookingId).query<{
+        BranchID:number;AssignedEmpID:number;Status:string;AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;
+      }>('SELECT BranchID,AssignedEmpID,Status,AbsoluteStartUtc,AbsoluteEndUtc FROM dbo.Bookings WITH(UPDLOCK,HOLDLOCK) WHERE BookingID=@id');
+      const locked=r.recordset[0];
+      if(r.recordset.length!==1||!locked||locked.BranchID!==sourceBinding.branchId||locked.AssignedEmpID!==sourceBinding.empId||
+        String(locked.Status).toLowerCase()!==String(booking.status).toLowerCase()||
+        !locked.AbsoluteStartUtc||!locked.AbsoluteEndUtc||
+        new Date(locked.AbsoluteStartUtc).getTime()!==booking.startAt.getTime()||
+        new Date(locked.AbsoluteEndUtc).getTime()!==booking.endAt.getTime())throw Error('SCOPED_CLAIMS_UNPROVEN');
+      scopedOwner=await assertExactScopedBookingClaimsInTx(transaction,{...sourceBinding,bookingId,startAt:booking.startAt,endAt:booking.endAt});
+    }
     // Public create takes booking:emp (then the tenant lock) before
     // operations-schedule. On the port path, take that interval lock first so
     // a concurrent create and this move queue instead of deadlocking.
@@ -887,7 +907,12 @@ export async function rescheduleBookingMove(args: {
         isSlotClaimConflictError,
       } = await import('@/lib/booking/claims/slotClaimIntegration');
       try {
-        await enforceAtomicRescheduleInTx(
+        if(scopedMoveMode){
+          const {txAtomicRescheduleClaims}=await import('@/lib/booking/claims/slotClaimOps');
+          await txAtomicRescheduleClaims(claimTxFromBookingTransaction(transaction),{
+            bookingId,empId:effectiveEmpId,branchId:targetBinding.branchId,newStartAt:proposedStart,newEndAt:proposedEnd,ownerKey:scopedOwner,
+          });
+        }else await enforceAtomicRescheduleInTx(
           claimTxFromBookingTransaction(transaction),
           {
             bookingId,
@@ -960,6 +985,7 @@ export async function rescheduleBookingMove(args: {
       proposedStart, proposedEnd, operationalDate, publicDayOffset, effectiveBranchId, isCrossBarber,
     });
 
+    if(scopedMoveMode)await assertExactScopedBookingClaimsInTx(transaction,{...targetBinding,bookingId,startAt:proposedStart,endAt:proposedEnd});
     if (useExtractedEventDelivery) {
       await bridgePublishRescheduledEvent(
         { schedulingPortHooks },
@@ -978,7 +1004,7 @@ export async function rescheduleBookingMove(args: {
       const { shadowAtomicReschedule } = await import(
         '@/lib/booking/claims/slotClaimIntegration'
       );
-      await shadowAtomicReschedule({
+      if(!scopedMoveMode)await shadowAtomicReschedule({
         bookingId,
         empId: effectiveEmpId,
         branchId: effectiveBranchId ?? 0,

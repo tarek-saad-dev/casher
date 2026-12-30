@@ -170,3 +170,14 @@ export async function consumeStrictScopedClaimHoldInTx(tx:Transaction,holder:Ver
   await proveConverted(request,l);
   return 'consumed';
 }
+
+/** Release route derives exact holder interval from the locked stored token; no selector fields from browser. */
+export async function releaseStrictScopedClaimHoldByTokenInTx(tx:Transaction,holder:VerifiedScopedHolder,token:string){
+  if(!tokenOk(token,holder.tenantId.toLowerCase())||!DIGEST.test(holder.holderDigest))throw deny();
+  const r=await tx.request().input('token',sql.NVarChar(200),token).query<HoldRow>(`
+    SELECT HoldID,BranchID,EmpID,CONVERT(char(10),BusinessDate,23) AS BusinessDate,
+      StartAt,EndAt,Status,ExpiresAt,HoldKey,SessionKey FROM dbo.TblBookingHold WITH(UPDLOCK,HOLDLOCK) WHERE HoldKey=@token`);
+  const row=r.recordset[0];if(r.recordset.length!==1||!row||row.HoldKey!==token||row.SessionKey!==holder.holderDigest)throw deny();
+  return releaseStrictScopedClaimHoldInTx(tx,holder,{holdToken:token,branchId:row.BranchID,empId:row.EmpID,
+    businessDate:row.BusinessDate,startAt:row.StartAt,endAt:row.EndAt});
+}

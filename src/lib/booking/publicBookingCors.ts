@@ -544,7 +544,7 @@ export const PUBLIC_BOOKING_ROUTE_CORS: Record<
   },
   'check-slot': { methods: ['POST', 'OPTIONS'], headers: PUBLIC_BOOKING_CORS_HEADER_PRESETS.read },
   plan: { methods: ['POST', 'OPTIONS'], headers: PUBLIC_BOOKING_CORS_HEADER_PRESETS.read },
-  create: { methods: ['POST', 'OPTIONS'], headers: PUBLIC_BOOKING_CORS_HEADER_PRESETS.mutate },
+  create: { methods: ['POST', 'OPTIONS'], headers: [...PUBLIC_BOOKING_CORS_HEADER_PRESETS.mutate,'X-Booking-Hold-Proof'] },
   lookup: { methods: ['GET', 'OPTIONS'], headers: PUBLIC_BOOKING_CORS_HEADER_PRESETS.lookup },
   upcoming: { methods: ['POST', 'OPTIONS'], headers: PUBLIC_BOOKING_CORS_HEADER_PRESETS.upcoming },
   cancel: { methods: ['POST', 'OPTIONS'], headers: PUBLIC_BOOKING_CORS_HEADER_PRESETS.mutate },

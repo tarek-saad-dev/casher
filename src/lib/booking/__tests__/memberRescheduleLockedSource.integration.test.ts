@@ -797,7 +797,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       await expect(api.releaseStrictScopedClaimHoldInTx(tx,{...strictHolder,holderDigest:'b'.repeat(64)},req)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
       await expect(api.releaseStrictScopedClaimHoldInTx(tx,strictHolder,{...req,startAt:new Date('2027-01-20T17:02:00Z')})).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
       expect((await claims.listByHoldToken(h.holdToken)).length).toBe(n);
-      expect(await api.releaseStrictScopedClaimHoldInTx(tx,strictHolder,req)).toBe('released');
+      expect(await api.releaseStrictScopedClaimHoldByTokenInTx(tx,strictHolder,h.holdToken)).toBe('released');
       expect(await api.releaseStrictScopedClaimHoldInTx(tx,strictHolder,req)).toBe('replay');
       expect((await claims.listByHoldToken(h.holdToken)).length).toBe(0);
     });

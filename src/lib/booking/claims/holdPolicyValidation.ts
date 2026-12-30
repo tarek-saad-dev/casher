@@ -74,8 +74,10 @@ export async function validateHoldAgainstBookingPolicy(args: {
   includeBusyCheck?: boolean;
   requestId?: string | null;
   nowMs?: number;
+  /** Internal scoped claim path always validates; not request-controlled. */
+  requireEnforcement?: boolean;
 }): Promise<HoldPolicyValidationResult> {
-  const mode = resolveHoldPolicyMode();
+  const mode = args.requireEnforcement===true?'enforce':resolveHoldPolicyMode();
   if (mode === 'off') {
     return { ok: true, code: null, source: 'skipped', interval: null };
   }

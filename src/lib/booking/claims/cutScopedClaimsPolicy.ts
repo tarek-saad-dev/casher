@@ -4,13 +4,14 @@ import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {bindBookingSlotClaimTx} from './BookingSlotClaimSqlStore';
 import {absoluteSlotStartsForInterval} from './slotClaimMath';
-export type ScopedClaimBinding=Readonly<{tenantId:string|null;branchId:number;empId:number}>;
+export type ScopedClaimBinding=Readonly<{tenantId:string|null|undefined;branchId:number;empId:number}>;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const configured=(env:NodeJS.ProcessEnv)=>(env.CUT_CLUB_AUTH_TENANT_ID??'').toLowerCase();
 const on=(env:NodeJS.ProcessEnv)=>env.CUT_SCOPED_SLOT_CLAIMS_MODE==='enforce'&&uuid.test(configured(env));
 const same=(a:unknown,b:string)=>typeof a==='string'&&a.toLowerCase()===b;
 const deny=()=>Error('SCOPED_CLAIMS_UNPROVEN');
-export function cutScopedClaimsRequested(tenantId:string|null,env:NodeJS.ProcessEnv=process.env):boolean{
+export function cutScopedClaimsModeConfigured(env:NodeJS.ProcessEnv=process.env):boolean{return on(env);}
+export function cutScopedClaimsRequested(tenantId:string|null|undefined,env:NodeJS.ProcessEnv=process.env):boolean{
   return on(env)&&same(tenantId,configured(env));
 }
 export async function resolveCutScopedClaimModeInTx(tx:Transaction,binding:ScopedClaimBinding,env:NodeJS.ProcessEnv=process.env):Promise<'legacy'|'cut_enforce'>{
@@ -27,7 +28,7 @@ export async function resolveCutScopedClaimModeInTx(tx:Transaction,binding:Scope
   const relevant=same(binding.tenantId,tenant)||branch.recordset.some(r=>same(r.TenantId,tenant))||
     emp.recordset.some(r=>same(r.TenantId,tenant));
   if(!relevant)return 'legacy';
-  if((binding.tenantId!==null&&!same(binding.tenantId,tenant))||![1,3].includes(binding.branchId)||
+  if((binding.tenantId!=null&&!same(binding.tenantId,tenant))||![1,3].includes(binding.branchId)||
     branch.recordset.length!==1||!same(branch.recordset[0].TenantId,tenant)||emp.recordset.length!==1||
     !same(emp.recordset[0].TenantId,tenant)||!emp.recordset[0].isActive)throw deny();
   const pair=await tx.request().query<{BranchID:number;BranchCode:string;TenantId:string}>(`
