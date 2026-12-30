@@ -454,6 +454,7 @@ async function mainUnified(){
       status(await call('/api/expenses',who,'POST',rejected),409,'mapped legacy generic bypass blocked');
       const posting=(await query("SELECT TOP 1 PostingID FROM dbo.ProductTargetLedgerPosting WHERE BranchID="+b+" AND SellerEmpID="+emp+" AND Kind=N'credit'"))[0].PostingID;
       status(await call('/api/expenses',who,'POST',{...rejected,idempotencyKey:randomUUID(),employeeWithdrawal:{employeeId:emp,expectedBranchId:b,purpose:'product',creditPostingId:Number(posting)}}),409,'parallel product payout blocked');
+      status(await call('/api/admin/hr/employee-ledger/payout',who,'POST',{empId:emp,amount:1,expectedBalance:1,payrollMonth:sourceMonth,paymentMethodId:1,payoutDate:today,confirmedLedgerBranchId:b,idempotencyKey:randomUUID()}),409,'retired dues payout route blocked');
       assert.equal(await sqlCash(b,today,today),cashBefore);
       await draw(who,b,emp,205,[['employee_funding',7500],['tip',1500],['product_target',9000],['bonus',2500]]);
       await ledger(who,b,emp,sourceMonth,old+7500);
