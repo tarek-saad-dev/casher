@@ -1,4 +1,5 @@
 import 'server-only';
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 
 import { getPool, sql } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -50,6 +51,7 @@ export interface AdditionalTargetPostResult {
   previousDayTargetTotal: number;
   newDayTargetTotal: number;
   monthTargetTotalAfter: number;
+  idempotentReplay?:boolean;
 }
 
 async function loadEmployeeAndBranch(empId: number, branchId: number) {
@@ -194,6 +196,8 @@ export async function postAdditionalTarget(params: {
   amount: number;
   notes?: string | null;
   createdByUserId?: number | null;
+  expectedTenantId?:string;
+  requestKey?:string;
 }): Promise<AdditionalTargetPostResult> {
   if (!isEmployeeLedgerDualWriteEnabled()) {
     throw new EmployeeLedgerAdditionalTargetError(
@@ -214,6 +218,15 @@ export async function postAdditionalTarget(params: {
   }
 
   const amount = roundMoney(params.amount);
+  const capture=UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE&&params.entryDate.slice(0,7)>='2026-12';
+  if(capture){
+    if(!params.expectedTenantId||!params.requestKey||!Number.isSafeInteger(params.createdByUserId)||!params.createdByUserId||params.createdByUserId<=0
+      ||Math.abs(params.amount*100-Math.round(params.amount*100))>1e-6)throw new EmployeeLedgerAdditionalTargetError('طلب التارجت الإضافي يحتاج مفتاحاً ثابتاً ونطاقاً مؤكداً');
+    const db=await getPool();
+    const owned=await db.request().input('tenant',sql.UniqueIdentifier,params.expectedTenantId).input('branch',sql.Int,params.branchId).input('emp',sql.Int,params.empId).query(`
+      SELECT TOP(2) e.EmpID FROM dbo.TblEmp e JOIN dbo.Location loc ON loc.TenantId=e.TenantId WHERE e.EmpID=@emp AND e.TenantId=@tenant AND loc.LegacyBranchId=@branch AND e.isActive=1;`);
+    if(owned.recordset.length!==1)throw new EmployeeLedgerAdditionalTargetError('الموظف أو الفرع خارج النطاق');
+  }
   const preview = await previewAdditionalTarget({
     empId: params.empId,
     branchId: params.branchId,
@@ -222,11 +235,18 @@ export async function postAdditionalTarget(params: {
 
   const db = await getPool();
   const transaction = new sql.Transaction(db);
-  await transaction.begin();
+  if(capture)await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);else await transaction.begin();
 
   try {
     const payrollMonth = payrollMonthFromWorkDate(params.entryDate);
     const notes = buildAdditionalTargetNote(params.entryDate, params.notes);
+    if(capture&&params.expectedTenantId&&params.requestKey&&params.createdByUserId){
+      const {postAdditionalTargetSourceDraft}=await import('@/lib/reports/unifiedAdditionalTargetSourceDraft');
+      const result=await postAdditionalTargetSourceDraft(transaction,{tenantId:params.expectedTenantId,branchId:params.branchId,employeeId:params.empId,payrollMonth},
+       {requestKey:params.requestKey,workDate:params.entryDate,amountMinor:Math.round(amount*100),actorUserId:params.createdByUserId,notes});
+      await transaction.commit();
+      return{success:true,...result,empId:preview.empId,empName:preview.empName,branchId:preview.branchId,branchCode:preview.branchCode,entryDate:params.entryDate,amountAdded:amount};
+    }
 
     const insert = await new sql.Request(transaction)
       .input('BranchID', sql.Int, params.branchId)

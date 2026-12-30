@@ -3,6 +3,7 @@ import 'server-only';
 import { getPool, sql } from '@/lib/db';
 import { requireHrTenantId } from '@/lib/hr/hrTenantScope';
 import { roundMoney } from '@/lib/reportMonthUtils';
+import { companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 import {
   allocateEmployeeInvoiceRevenue,
   type DetailLineForAllocation,
@@ -96,11 +97,13 @@ export async function getEmployeesNetServiceSalesByDateRange(
         h.GrandTotal,
         h.DisVal,
         h.Notes,
-        h.Notes2
+        h.Notes2,
+        CONVERT(varchar(10),CAST(h.invDate AS date),23) AS WorkDate
       FROM dbo.TblinvServHead h
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND (CAST(h.invDate AS date)<'2026-12-01' OR (${companyInvoicePredicate('h')}))
         AND h.BranchID = @branchId
         ${excludeDecember}
     `);
@@ -113,6 +116,7 @@ export async function getEmployeesNetServiceSalesByDateRange(
     disVal: row.DisVal != null ? Number(row.DisVal) : null,
     notes: row.Notes != null ? String(row.Notes) : null,
     notes2: row.Notes2 != null ? String(row.Notes2) : null,
+    invoiceDate:row.WorkDate!=null?String(row.WorkDate):undefined,
   }));
 
   if (headers.length === 0) {
@@ -145,6 +149,7 @@ export async function getEmployeesNetServiceSalesByDateRange(
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND (CAST(h.invDate AS date)<'2026-12-01' OR (${companyInvoicePredicate('h')}))
         AND h.BranchID = @branchId
         ${excludeDecember}
         AND d.EmpID IS NOT NULL
@@ -169,7 +174,7 @@ export async function getEmployeesNetServiceSalesByDateRange(
     excludePackageRevenueFromTargetAllocation(headers, detailLines),
     await readCutPassTargetRows(db, { fromDate, toDate, branchId }),
   );
-  const allocation = allocateEmployeeInvoiceRevenue(filtered.headers, filtered.detailLines);
+  const allocation = allocateEmployeeInvoiceRevenue(filtered.headers, filtered.detailLines,{legacyRounding:toDate<'2026-12-01'});
 
   let rows = allocation.employeeTotals.map((emp) => ({
     empId: emp.employeeId,
@@ -249,6 +254,7 @@ export async function getEmployeeDailyNetServiceSalesMap(
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND (CAST(h.invDate AS date)<'2026-12-01' OR (${companyInvoicePredicate('h')}))
         AND h.BranchID = @branchId
         ${excludeDecember}
     `);
@@ -266,6 +272,7 @@ export async function getEmployeeDailyNetServiceSalesMap(
       disVal: row.DisVal != null ? Number(row.DisVal) : null,
       notes: row.Notes != null ? String(row.Notes) : null,
       notes2: row.Notes2 != null ? String(row.Notes2) : null,
+    invoiceDate:row.WorkDate!=null?String(row.WorkDate):undefined,
     };
   });
 
@@ -298,6 +305,7 @@ export async function getEmployeeDailyNetServiceSalesMap(
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND (CAST(h.invDate AS date)<'2026-12-01' OR (${companyInvoicePredicate('h')}))
         AND h.BranchID = @branchId
         ${excludeDecember}
         AND d.EmpID IS NOT NULL
@@ -322,7 +330,7 @@ export async function getEmployeeDailyNetServiceSalesMap(
     excludePackageRevenueFromTargetAllocation(headers, detailLines),
     await readCutPassTargetRows(db, { fromDate, toDate, branchId }),
   );
-  const allocation = allocateEmployeeInvoiceRevenue(filtered.headers, filtered.detailLines);
+  const allocation = allocateEmployeeInvoiceRevenue(filtered.headers, filtered.detailLines,{legacyRounding:toDate<'2026-12-01'});
   for (const line of allocation.allocatedLines) {
     if (line.empId !== empId) continue;
     const date = invDateByKey.get(`${line.invType}-${line.invID}`);
@@ -413,6 +421,7 @@ export async function getEmployeesServiceCountsByDate(
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND (CAST(h.invDate AS date)<'2026-12-01' OR (${companyInvoicePredicate('h')}))
         AND d.EmpID IS NOT NULL
         AND d.ProID IS NOT NULL
     `);

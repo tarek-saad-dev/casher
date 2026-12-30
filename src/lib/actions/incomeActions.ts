@@ -2,6 +2,8 @@
  * Income / revenue domain actions — single execution path.
  */
 
+import {UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE} from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
+import {assertNoDirectUnifiedExpenseMutation} from '@/lib/reports/unifiedEmployeeExpenseMutationGuardDraft';
 import { assertSingleMovementCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { sql } from '@/lib/db';
 import {
@@ -136,6 +138,7 @@ export async function updateIncome(
   input: UpdateIncomeInput,
   activeBranchId?: number,
 ): Promise<UpdateIncomeResult> {
+  await assertNoDirectUnifiedExpenseMutation(transaction,id);
   const { invDate: parsedDate } = await validateIncomeUpdate(transaction, id, input, activeBranchId);
 
   await new sql.Request(transaction)
@@ -176,7 +179,15 @@ export async function deleteIncome(
   activeBranchId: number | undefined,
   options: { tenantId: string; userId: number; idempotencyKey?: string },
 ): Promise<Extract<DeleteCashMoveWithLedgerResult, { deleted: true }>> {
-  const existing = await getIncomeSnapshot(transaction, id);
+  let existing = await getIncomeSnapshot(transaction, id);
+  const wasLive=Boolean(existing);
+  if(!existing&&UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+    // Only exact linked replay can proceed for a reversed income; no repair.
+    const prior=await new sql.Request(transaction).input('id',sql.Int,id).query(`
+      SELECT TOP(2) ID,invID,invDate,invType,ExpINID,GrandTolal,PaymentMethodID,Notes,ShiftMoveID,BranchID,BusinessDayID
+      FROM dbo.TblCashMove WITH(UPDLOCK,HOLDLOCK) WHERE ID=@id AND invType=N'ايرادات' AND IsReversed=1 AND ReversalOfCashMoveId IS NULL;`);
+    if(prior.recordset.length===1)existing=prior.recordset[0] as IncomeSnapshot;
+  }
   if (!existing) {
     throw new Error('الإيراد غير موجود أو تم حذفه');
   }
@@ -186,7 +197,7 @@ export async function deleteIncome(
   ) {
     throw new Error('غير موجود');
   }
-  await assertSingleMovementCanChange(transaction, id);
+  if(wasLive)await assertSingleMovementCanChange(transaction, id);
 
   const actor = await buildStaffActorContext(options.userId, options.tenantId);
   const tenantId = requireActorTenantId(actor, 'deleteIncome');
@@ -204,16 +215,47 @@ export async function deleteIncome(
       WHERE TenantId = @tenantId AND CashMoveId = @cashMoveId AND Kind <> 'reverse'
     `);
 
-  if (owned.recordset.length > 0) {
-    const ports = await buildTreasuryWritePorts(actor);
-    const reversed = await reverseTreasuryOwnedMovement(transaction, ports, {
-      cashMoveId: id,
-      idempotencyKey: options.idempotencyKey ?? `income.reverse:${id}`,
-      reason: 'delete',
+
+  const original=existing;
+  const registryOwned=owned.recordset.length>0;
+  if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){
+    const ports=await buildTreasuryWritePorts(actor);
+    const {executeUnifiedCashCreditReversalDraft}=await import('@/lib/reports/unifiedEmployeeCashCreditReversalDraft');
+    const idempotencyKey=options.idempotencyKey??`income.reverse:${id}`;
+    const linked=await executeUnifiedCashCreditReversalDraft(transaction,{
+      tenantId,branchId:Number(original.BranchID),cashMoveId:id,actorUserId:options.userId,idempotencyKey,reason:'delete',
+      authorize:async()=>{
+        const {loadCashMoveOwnership,authorizeFinancialMutation}=await import('@/lib/branch/financialOwnership');
+        const current=await loadCashMoveOwnership(id,transaction);
+        if(!current||current.branchId!==Number(original.BranchID)||!(await authorizeFinancialMutation(options.userId,current)).ok)throw Error('صلاحية تصحيح الإيراد غير متاحة');
+      },
+      verifyOperationalContext:async()=>{
+        const c=await ports.calendar.resolveFinancialWriteContext(transaction,ports.actor,{locationId:Number(original.BranchID)});
+        const date=original.invDate instanceof Date?original.invDate.toISOString().slice(0,10):String(original.invDate).slice(0,10);
+        // Existing direct employee funding/tip intentionally has no shift.
+        // Preserve it only for same open day; never invent an original shift.
+        const exactShift=original.ShiftMoveID==null&&!registryOwned||(c.scope==='SHIFT'&&c.shiftInstanceId===original.ShiftMoveID);
+        if(!exactShift||c.businessDayId!==original.BusinessDayID||c.businessDate!==date)throw Object.assign(new Error('تصحيح تمويل الموظف يتطلب نفس اليوم والوردية التي نشأت فيها الحركة'),{statusCode:409});
+      },
+      postCanonicalReverse:async()=>{
+        if(registryOwned)return reverseTreasuryOwnedMovement(transaction,ports,{cashMoveId:id,idempotencyKey,reason:'delete',unifiedEvidenceHandled:true});
+        const {postLegacyCapturedIncomeReturnDraft}=await import('@/apps/treasury/internal/reverseLegacyCapturedIncomeDraft');
+        return postLegacyCapturedIncomeReturnDraft(transaction,{tenantId,branchId:Number(original.BranchID),cashMoveId:id,actorUserId:options.userId,idempotencyKey,reason:'delete'});
+      },
     });
-    return { deleted: true, ledgerDeletedCount: reversed.ledgerVoidedCount };
+    if(linked)return {deleted:true,ledgerDeletedCount:linked.ledgerVoidedCount};
+    const unknown=await new sql.Request(transaction).input('cash',sql.Int,id).query(`SELECT TOP(1) ID FROM dbo.TblEmpLedgerEntry WITH(UPDLOCK,HOLDLOCK) WHERE (CashMoveID=@cash OR(RefType=N'TblCashMove' AND RefID=@cash)) AND EntryReason IN(N'employee_funding',N'tip',N'advance_repayment')`);
+    if(unknown.recordset.length)throw Object.assign(new Error('يحتاج مراجعة: الإيراد مرتبط بموظف بدون مصدر تصحيح مثبت'),{statusCode:409});
+  }
+  if(registryOwned){
+    if(!wasLive)throw Error('تعذر إثبات طلب عكس الإيراد السابق');
+    const ports=await buildTreasuryWritePorts(actor);
+    const reversed=await reverseTreasuryOwnedMovement(transaction,ports,{cashMoveId:id,idempotencyKey:options.idempotencyKey??`income.reverse:${id}`,reason:'delete'});
+    return{deleted:true,ledgerDeletedCount:reversed.ledgerVoidedCount};
   }
 
+  if(!wasLive)throw Error('تعذر إثبات طلب عكس الإيراد السابق');
+  await assertNoDirectUnifiedExpenseMutation(transaction,id);
   const result = await deleteCashMoveWithLinkedLedgerEntries(transaction, id);
   if (!result.deleted) {
     throw new Error('الإيراد غير موجود أو تم حذفه');

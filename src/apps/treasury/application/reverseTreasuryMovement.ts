@@ -1,4 +1,5 @@
 import 'server-only';
+import { assertNoDirectUnifiedExpenseMutation } from '@/lib/reports/unifiedEmployeeExpenseMutationGuardDraft';
 import type { Transaction } from 'mssql';
 import type { TreasuryWritePorts } from '@/lib/treasuryComposition';
 import { sql } from '@/lib/db';
@@ -40,8 +41,11 @@ export async function reverseTreasuryOwnedMovement(
     idempotencyKey: string;
     reason?: string;
     cleanupLedger?: boolean;
+    /** Trusted internal coordinator only; never sourced from public request. */
+    unifiedEvidenceHandled?: boolean;
   },
 ): Promise<ReverseTreasuryOwnedResult> {
+  if(!input.unifiedEvidenceHandled)await assertNoDirectUnifiedExpenseMutation(tx,input.cashMoveId);
   await assertProductPayoutCashCanMutate(tx,input.cashMoveId);
   const reversalCashMoveId = await reverseMoneyMovementByCashMoveId(tx, ports.actor, {
     tenantId: ports.tenantId,

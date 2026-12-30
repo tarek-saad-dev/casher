@@ -163,15 +163,16 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');
       const {applyEmployeeMonthCarryover,applyEmployeeMonthCarryoverReversal}=await import('@/lib/services/employeeMonthCarryoverService');
       const rollover={tenantId:tenant,userId:1,empId:2,branchId:7,sourceMonth:'2026-12',destinationMonth:'2027-01',amount:10,expectedSourceBalance:93,expectedDestinationBalance:0,requestKey:key(470)};
-      await expect(inTx(tx=>applyEmployeeMonthCarryover(tx,rollover))).rejects.toThrow('تارجت المنتجات');
+      // Owner's unified account allows one generic carryover without an ordinary/product purpose selector.
+      await expect(inTx(async tx=>{const moved=await applyEmployeeMonthCarryover(tx,rollover);expect(moved.projection).toMatchObject({sourceAfter:83,destinationAfter:10,totalBefore:93,totalAfter:93});throw Error('rollback generic rollover fixture');})).rejects.toThrow('rollback generic rollover fixture');
       expect(await totals()).toEqual(afterCredit);expect(await cash()).toEqual(originalCash);
       await expect(inTx(async tx=>{
         await new genuineSql.Request(tx).query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,IsVoided) VALUES(7,2,'2026-11-30',N'credit',N'monthly_salary',20,N'2026-11',0);");
-        return applyEmployeeMonthCarryover(tx,{...rollover,sourceMonth:'2026-11',destinationMonth:'2026-12',expectedSourceBalance:10,expectedDestinationBalance:93,requestKey:key(471)});
-      })).rejects.toThrow('تارجت المنتجات');
+        const moved=await applyEmployeeMonthCarryover(tx,{...rollover,sourceMonth:'2026-11',destinationMonth:'2026-12',expectedSourceBalance:10,expectedDestinationBalance:93,requestKey:key(471)});expect(moved.projection).toMatchObject({sourceAfter:0,destinationAfter:103,totalBefore:103,totalAfter:103});throw Error('rollback historical input fixture');
+      })).rejects.toThrow('rollback historical input fixture');
       expect(await totals()).toEqual(afterCredit);expect(await cash()).toEqual(originalCash);
       await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5300,{kind:'ordinary'}));
-      await expect(inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5301,{kind:'ordinary'}))).rejects.toThrow();
+      await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5301,{kind:'ordinary'})); // no separate ordinary cap
       await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',2000,{kind:'product',creditPostingId:c1,requestId:key(450)}));
       await expect(inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',2001,{kind:'product',creditPostingId:c1,requestId:key(450)}))).rejects.toThrow();
       await expect(inTx(tx=>allocateExistingProductWithdrawal(tx,scope,{employeeId:2,payrollMonth:'2026-12',cashMoveId:501,amountMinor:1000,creditPostingId:c1,requestId:key(451),idempotentReplay:true}))).rejects.toThrow('no original allocation');
@@ -287,7 +288,7 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       vi.doMock('@/platform/masterData/tenantScope',()=>({tenantIdForBranchContext:async()=>tenant}));
       vi.doMock('@/platform/public',()=>({withUnitOfWork:(fn:any)=>inTx(tx=>fn({transaction:tx}))}));
       vi.doMock('@/lib/bookingSchedulingComposition',()=>({buildStaffActorContext:async()=>({actorId:'1'})}));
-      vi.doMock('@/lib/treasuryComposition',()=>({buildTreasuryWritePorts:async()=>({tenantId:tenant,actor:{actorId:'1'},calendar:{resolveFinancialWriteContext:async()=>({scope:'SHIFT',businessDayId:6,businessDate:'2026-12-23',shiftInstanceId:11})},moneyMovement:{post:writeAdapter}})}));
+      vi.doMock('@/lib/treasuryComposition',()=>({buildTreasuryWritePorts:async()=>({tenantId:tenant,actor:{actorId:'1'},calendar:{resolveFinancialWriteContext:async()=>({tenantId:tenant,locationId:7,scope:'SHIFT',businessDayId:6,businessDate:'2026-12-23',shiftInstanceId:11})},moneyMovement:{post:writeAdapter}})}));
       vi.doMock('@/lib/session',()=>({getSession:async()=>({UserID:1,TenantId:tenant})}));
       vi.doMock('@/lib/services/employeeAdvanceWhatsAppNotify',()=>({maybeScheduleAdvanceWhatsAppFromExpenseCategory:async()=>({scheduled:false})}));
       vi.doMock('@/lib/branch/operationalGates',()=>({branchErrorResponse:()=>null,resolveBranchDayAndShiftForWrite:async()=>({ok:true,branch:{branchId:7},shift:{userId:1}})}));
@@ -297,9 +298,14 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       const {POST}=await import('@/app/api/expenses/route');
       const api=(n:number,amount:number,product=true)=>POST(new NextRequest('http://localhost/api/expenses',{method:'POST',body:JSON.stringify({expINID:5,paymentMethodId:1,amount,idempotencyKey:key(n),
         employeeWithdrawal:{employeeId:3,expectedBranchId:7,...(product?{purpose:'product',creditPostingId:employee3.posting.PostingID}:{})}})}));
-      const beforeApi=await totals(),beforeApiCash=(await cash()).length;
-      expect((await api(460,1,false)).status).toBe(409);
-      expect(await totals()).toEqual(beforeApi);expect((await cash()).length).toBe(beforeApiCash);
+      // No ordinary-only cap: the one generic expense still creates one real
+      // debit and one cash row, without inventing legacy product attribution.
+      const beforeGeneric=await totals(),beforeGenericCash=(await cash()).length;
+      expect((await api(460,1,false)).status).toBe(201);
+      const afterGeneric=await totals();expect(afterGeneric.ledgerCount).toBe(beforeGeneric.ledgerCount+1);
+      expect(afterGeneric.allocations).toBe(beforeGeneric.allocations);expect((await cash()).length).toBe(beforeGenericCash+1);
+      expect((await api(460,1,false)).status).toBe(200);expect(await totals()).toEqual(afterGeneric);
+      const beforeApi=afterGeneric,beforeApiCash=(await cash()).length;
       const response=await api(461,5);expect(response.status).toBe(201);
       const body=await response.json();expect(body.productTargetAllocatedMinor).toBe(500);
       const afterApi=await totals();expect(afterApi.ledgerCount).toBe(beforeApi.ledgerCount+1);expect(afterApi.allocations).toBe(beforeApi.allocations+1);

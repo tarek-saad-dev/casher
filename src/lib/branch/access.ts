@@ -1,3 +1,4 @@
+import type {Transaction} from 'mssql';
 import 'server-only';
 import {
   branchNow,
@@ -11,8 +12,9 @@ export async function validateUserBranchAccess(
   userId: number,
   branchId: number,
   at: Date = branchNow(),
+  tx?: Transaction,
 ): Promise<UserBranchAccessRecord> {
-  const row = await getUserBranchAccess(userId, branchId);
+  const row = await (tx ? getUserBranchAccess(userId, branchId, tx) : getUserBranchAccess(userId, branchId));
   if (!row) {
     throw new BranchDomainError(
       'NO_BRANCH_ACCESS',

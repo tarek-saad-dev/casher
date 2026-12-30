@@ -1,4 +1,5 @@
 import 'server-only';
+import { UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE } from '@/lib/reports/unifiedEmployeeExpenseDraftPolicy';
 import {productTargetReaderScope} from '@/lib/sales/productTargetReleasePolicy';
 import {productTargetHistoryPresent} from '@/lib/sales/productTargetReleaseServer';
 import type {Transaction} from 'mssql';
@@ -41,7 +42,7 @@ async function readMoves(tx:Transaction,scope:ProductTargetScope,credit:ProductP
  return moves;
 }
 /** The source stays immutable. Return funded and remaining claim by effective month, never an additional earning. */
-export async function readProductClaimBalances(tx:Transaction,scope:ProductTargetScope,credit:ProductPosting){
+export async function readProductClaimBalances(tx:Transaction,scope:ProductTargetScope,credit:ProductPosting,includeUnifiedDraft=false){
  if(credit.Kind!=='credit')return reject('Product claim requires original credit');
  const moves=await readMoves(tx,scope,credit),byId=new Map(moves.map(m=>[m.MoveID,m])),reversed=new Set<number>();
  const funded=new Map<string,number>([[credit.PayrollMonth,credit.EarnedMinor]]);
@@ -54,6 +55,21 @@ export async function readProductClaimBalances(tx:Transaction,scope:ProductTarge
   }else if(m.Kind!=='move'||m.OriginalMoveID!==null)return reject('Unproved product claim operation');
   const n=m.Kind==='move'?m.AmountMinor:-m.AmountMinor;add(m.SourceMonth,-n);add(m.DestinationMonth,n);
   if([...funded.values()].some(v=>v<0))return reject('Product claim rollover exceeds original entitlement');
+ }
+ const unifiedMoves=includeUnifiedDraft||UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE
+  ? await (await import('@/lib/reports/unifiedEmployeeProductClaimMovesDraft')).readUnifiedProductClaimMovementEvidence(tx,scope,credit):[];
+ if(moves.length&&unifiedMoves.length)return reject('Legacy and unified product claim movements require reviewed reconciliation');
+ const noncashDebtOffsets=new Map<string,number>();
+ if(includeUnifiedDraft||UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE){const initial=await (await import('@/lib/reports/unifiedEmployeeInitialCreditDebtDraft')).readProvenInitialProductDebt(tx,scope,credit);if(initial)noncashDebtOffsets.set(credit.PayrollMonth,initial);}
+ for(const move of unifiedMoves){
+  if(move.reversed)continue;
+  if(move.kind==='carryover'){add(move.sourceMonth,-move.amountMinor);add(move.destinationMonth,move.amountMinor);}
+  else if(move.sourceBranchId!==scope.branchId||move.destinationBranchId===scope.branchId||move.sourceMonth!==move.destinationMonth||move.amountMinor!==move.debtAbsorbedMinor)return reject('Cross-branch retail settlement must be exact full debt offset');
+  if([...funded.values()].some(v=>v<0))return reject('Unified claim movement exceeds original entitlement');
+  const debtMonth=move.kind==='cross-branch-debt'?move.sourceMonth:move.destinationMonth;
+  const debt=(noncashDebtOffsets.get(debtMonth)??0)+move.debtAbsorbedMinor;
+  if(!Number.isSafeInteger(debt))return reject('Invalid unified noncash debt offset');
+  noncashDebtOffsets.set(debtMonth,debt);
  }
  const r=await req(tx,scope).input('credit',sql.Int,credit.PostingID).query(`
  SELECT TOP(5001) a.AllocationID,a.TenantID,a.BranchID,a.SellerEmpID,a.PayrollMonth,a.PayoutLedgerEntryID,a.AmountMinor
@@ -72,8 +88,17 @@ export async function readProductClaimBalances(tx:Transaction,scope:ProductTarge
   paid.set(a.PayrollMonth,(paid.get(a.PayrollMonth)??0)+amount);
  }
  const remaining=new Map(funded);
+ for(const [month,amount] of noncashDebtOffsets){const n=(remaining.get(month)??0)-amount;if(n<0||!Number.isSafeInteger(n))return reject('Unified noncash debt offset exceeds funded month');remaining.set(month,n);}
  for(const [month,amount] of paid){const n=(remaining.get(month)??0)-amount;if(n<0||!Number.isSafeInteger(n))return reject('Product claim allocation exceeds funded month');remaining.set(month,n);}
- return{moves,funded,paid,remaining,activeMoves:moves.filter(m=>m.Kind==='move'&&!reversed.has(m.MoveID))};
+ const reversal=includeUnifiedDraft||UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE
+   ? await (await import('@/lib/reports/unifiedEmployeeProductCreditReversalDraft')).readUnifiedProductCreditReversalDraft(tx,scope,credit):null;
+ let reversalDeficitMinor=0;
+ if(reversal){
+   if(moves.length||unifiedMoves.some(m=>!m.reversed))return reject('Reversed product source retains active transfer evidence');
+   reversalDeficitMinor=credit.EarnedMinor-(remaining.get(credit.PayrollMonth)??0);
+   for(const month of remaining.keys())remaining.set(month,0);
+ }
+ return{moves,unifiedMoves,noncashDebtOffsets,funded,paid,remaining,reversal,reversalDeficitMinor,activeMoves:moves.filter(m=>m.Kind==='move'&&!reversed.has(m.MoveID))};
 }
 export async function assertProductCreditCanReverseAfterRollover(tx:Transaction,scope:ProductTargetScope,creditPostingId:number){
  if(!await productClaimSchemaAvailable(tx,scope))return;
@@ -110,6 +135,7 @@ export async function applyProductClaimRollover(tx:Transaction,scope:ProductTarg
  const claims=await readProductClaimBalances(tx,scope,credit),kind=input.originalMoveId===undefined?'move':'reverse',reason=input.reason.trim(),requestId=input.requestId.toLowerCase();
  const prior=claims.moves.find(m=>m.RequestID===requestId);
  if(prior){if(prior.Kind!==kind||prior.OriginalMoveID!==(input.originalMoveId??null)||prior.SourceMonth!==input.sourceMonth||prior.DestinationMonth!==input.destinationMonth||prior.AmountMinor!==amount||prior.ActorUserID!==scope.actorUserId||prior.Reason!==reason)return reject('Product claim replay conflict');return{success:true,amount:amount/100,idempotentReplay:true,moveId:prior.MoveID,sourceEntryId:prior.SourceEntryID,destinationEntryId:prior.DestinationEntryID};}
+ if(UNIFIED_EMPLOYEE_EXPENSE_ALLOCATOR_AVAILABLE)return reject('Use the unified generic carryover; separate product ledger movements disabled');
  const balances=await req(tx,scope).input('credit',sql.Int,credit.PostingID).query("SELECT COUNT(*) AS reversed FROM dbo.ProductTargetLedgerPosting WITH(UPDLOCK,HOLDLOCK) WHERE OriginalPostingID=@credit AND Kind=N'reversal'");
  if(Number(balances.recordset[0]?.reversed)!==0)return reject('Reversed earning cannot roll');
  if(kind==='reverse'){

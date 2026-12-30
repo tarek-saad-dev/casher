@@ -3,6 +3,8 @@ import type { ActorContext } from '@/platform/public';
 
 export type FinancialWriteScope = 'SHIFT' | 'DAY';
 
+export interface ExpectedCurrentFinancialWrite { businessDayId:number;businessDate:string;shiftInstanceId:number }
+
 export interface FinancialWriteContext {
   tenantId: string;
   locationId: number;
@@ -44,7 +46,7 @@ export interface OperationalCalendarPort {
   resolveFinancialWriteContext(
     tx: Transaction,
     actor: ActorContext,
-    input: { locationId: number },
+    input: { locationId: number; expectedCurrent?:ExpectedCurrentFinancialWrite },
   ): Promise<FinancialWriteContext>;
   getBusinessDate(
     actor: ActorContext,

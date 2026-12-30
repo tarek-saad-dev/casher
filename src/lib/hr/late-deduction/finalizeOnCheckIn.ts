@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { getPool, sql } from '@/lib/db';
-import { withLateDeductionCaseLock } from './caseTransaction';
+import { withLateDeductionCaseLock,type LateCaseDb } from './caseTransaction';
 import { isLateDeductionExcludedAttendanceStatus } from './attendanceStatus';
 import { calcLateMinutes, sqlTimeToHHmm } from '@/lib/timeUtils';
 import {
@@ -40,7 +40,7 @@ import { sendLateDeductionWhatsApp } from './whatsapp';
  * Claims the persistent slot before provider accept; releases on hard failure.
  */
 async function sendFinalConfirmationOnce(params: {
-  db: Parameters<typeof claimFinalNotified>[0];
+  db: LateCaseDb;
   caseId: number;
   empId: number;
   branchId: number;
@@ -51,6 +51,8 @@ async function sendFinalConfirmationOnce(params: {
   nextAmount?: number | null;
   nextLateMinutes?: number | null;
   alreadyNotifiedAt?: string | null;
+  previousStatus?:string|null;
+  nextStatus?:string|null;
 }): Promise<void> {
   const amountChanged =
     params.previousAmount != null &&
@@ -60,6 +62,13 @@ async function sendFinalConfirmationOnce(params: {
     params.previousLateMinutes != null &&
     params.nextLateMinutes != null &&
     Number(params.previousLateMinutes) !== Number(params.nextLateMinutes);
+
+  if(params.db.deferNotice){
+    const exactAmountChanged=(params.previousAmount??null)!==(params.nextAmount??null);
+    const statusChanged=params.previousStatus!=null&&params.nextStatus!=null&&params.previousStatus!==params.nextStatus;
+    if(!params.alreadyNotifiedAt||exactAmountChanged||lateChanged||statusChanged)await params.db.deferNotice({caseId:params.caseId,empId:params.empId,branchId:params.branchId,text:params.text,event:params.event});
+    return;
+  }
 
   if (params.alreadyNotifiedAt && (amountChanged || lateChanged)) {
     await releaseFinalNotified(params.db, params.caseId).catch(() => undefined);
@@ -328,6 +337,7 @@ export async function finalizeLateDeductionOnCheckIn(
         nextAmount: null,
         nextLateMinutes: lateMinutes,
         alreadyNotifiedAt: existing?.notifiedFinalAt,
+        previousStatus:existing?.status,nextStatus:row.status,
       });
     }
     return {
@@ -386,6 +396,7 @@ export async function finalizeLateDeductionOnCheckIn(
         nextAmount: null,
         nextLateMinutes: lateMinutes,
         alreadyNotifiedAt: existing?.notifiedFinalAt,
+        previousStatus:existing?.status,nextStatus:row.status,
       });
     }
     return {
@@ -437,6 +448,7 @@ export async function finalizeLateDeductionOnCheckIn(
         nextAmount: null,
         nextLateMinutes: lateMinutes,
         alreadyNotifiedAt: existing?.notifiedFinalAt,
+        previousStatus:existing?.status,nextStatus:row.status,
       });
     }
     return {
@@ -515,6 +527,7 @@ export async function finalizeLateDeductionOnCheckIn(
       nextAmount: calc.amount,
       nextLateMinutes: lateMinutes,
       alreadyNotifiedAt: existing?.notifiedFinalAt,
+      previousStatus:existing?.status,nextStatus:row.status,
     });
   }
 
@@ -528,7 +541,7 @@ export async function finalizeLateDeductionOnCheckIn(
     lateMinutes,
     reason: financialOk ? undefined : 'ledger_failed',
   };
-  });
+  },{actor:input.userId!=null?{kind:'user',userId:input.userId}:{kind:'attendance-system',userId:null}});
 }
 
 /** Fire-and-forget wrapper used from attendance writers. */
