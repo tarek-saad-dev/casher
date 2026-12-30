@@ -1545,6 +1545,12 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE SEQUENCE dbo.FixtureNewBookingId AS INT START WITH 11000 INCREMENT BY 1; ALTER TABLE dbo.Bookings ADD DEFAULT NEXT VALUE FOR dbo.FixtureNewBookingId FOR BookingID;
       ALTER TABLE dbo.Bookings ADD CreatedByUserID INT NULL,PlanFingerprint NVARCHAR(128) NULL,IdempotencyRequestID BIGINT NULL;
       UPDATE dbo.TblClient SET Name=N'Ahmed Example',Mobile=N'01099999998' WHERE ClientID=7;`);
+    await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+      CREATE TABLE dbo.SaaSPlan(PlanCode NVARCHAR(32) PRIMARY KEY,DisplayName NVARCHAR(100),IsPublic BIT,IsActive BIT,SortOrder INT,MaxBranches INT NULL,MaxUsers INT NULL,TrialDays INT,PastDueGraceDays INT);
+      CREATE TABLE dbo.TenantSubscription(TenantId UNIQUEIDENTIFIER PRIMARY KEY,PlanCode NVARCHAR(32),Status NVARCHAR(20),Origin NVARCHAR(20),TrialStartedAt DATETIME2 NULL,TrialEndsAt DATETIME2 NULL,CurrentPeriodEndsAt DATETIME2 NULL,PastDueSince DATETIME2 NULL,SuspendedAt DATETIME2 NULL,CancelledAt DATETIME2 NULL,Revision INT);
+      INSERT dbo.SaaSPlan VALUES(N'fixture',N'Synthetic plan',0,1,1,NULL,NULL,14,7);
+      INSERT dbo.TenantSubscription(TenantId,PlanCode,Status,Origin,Revision) VALUES(@tenant,N'fixture',N'active',N'fixture',1);
+    `);
     const bridge=await import('../claims/scopedStaffBookingCreate'),realBridge=bridge.createScopedLegacyStaffBooking;let fixtureError='';
     const bridgeSpy=vi.spyOn(bridge,'createScopedLegacyStaffBooking').mockImplementation(async value=>{try{return await realBridge(value);}catch(err){fixtureError=String((err as {code?:string})?.code??'')+':'+String((err as Error)?.message??'');throw err;}});
     allowFixturePool=true;let bookingId:number|null=null;
