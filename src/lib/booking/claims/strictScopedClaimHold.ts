@@ -192,5 +192,31 @@ export async function releaseStrictScopedClaimHoldByTokenInTx(tx:Transaction,hol
     businessDate:row.BusinessDate,startAt:row.StartAt,endAt:row.EndAt});
 }
 
-// RED placeholder, source-only.
-export async function expireStrictScopedClaimHoldInTx(_tx:Transaction,_token:string):Promise<'expired'|'replay'>{throw Error('NOT_IMPLEMENTED');}
+/** System cleanup only. Expired claims may already have been purged by a competing
+ * expiry-aware claimant; verify any remaining rows exactly before terminalizing. */
+export async function expireStrictScopedClaimHoldInTx(tx:Transaction,token:string):Promise<'expired'|'replay'>{
+  const {cutScopedClaimsRuntimeAvailable}=await import('./cutScopedClaimsPolicy');
+  if(!cutScopedClaimsRuntimeAvailable())throw deny();
+  const tenantId=token.slice(2,38);
+  if(!tokenOk(token,tenantId))throw deny();
+  const r=await tx.request().input('token',sql.NVarChar(200),token).query<HoldRow>(`
+    SELECT HoldID,BranchID,EmpID,CONVERT(char(10),BusinessDate,23) AS BusinessDate,
+    StartAt,EndAt,Status,ExpiresAt,HoldKey,SessionKey FROM dbo.TblBookingHold WITH(UPDLOCK,HOLDLOCK) WHERE HoldKey=@token`);
+  const row=r.recordset[0];
+  if(r.recordset.length!==1||!row||row.HoldKey!==token||!row.SessionKey||!DIGEST.test(row.SessionKey))throw deny();
+  const i={holdToken:token,branchId:row.BranchID,empId:row.EmpID,businessDate:row.BusinessDate,startAt:row.StartAt,endAt:row.EndAt};
+  const l=await lockHold(tx,{tenantId,holderDigest:row.SessionKey},i);
+  const expires=ms(l.row.ExpiresAt),rows=await l.claims.listByHoldToken(token),slots=new Set(l.p.slots);
+  if(expires>l.p.now)throw deny();
+  if(l.row.Status==='expired'){if(rows.length)throw deny();return 'replay';}
+  if(l.row.Status!=='active'||new Set(rows.map(r=>r.absoluteSlotStartUtcMs)).size!==rows.length||
+    rows.some(r=>r.claimType!=='HOLD'||r.empId!==i.empId||r.branchId!==i.branchId||r.holdToken!==token||
+      r.bookingId!==null||r.ownerKey!==l.ownerKey||r.expiresAtUtcMs!==expires||!slots.has(r.absoluteSlotStartUtcMs)))throw deny();
+  if(await l.claims.deleteByHoldToken(token)!==rows.length)throw deny();
+  const changed=await tx.request().input('id',sql.BigInt,l.holdId).input('token',sql.NVarChar(200),token)
+    .input('holder',sql.NVarChar(120),row.SessionKey).query(`
+      UPDATE dbo.TblBookingHold SET Status=N'expired' WHERE HoldID=@id AND HoldKey=@token AND SessionKey=@holder
+        AND Status=N'active' AND ExpiresAt<=SYSUTCDATETIME(); SELECT @@ROWCOUNT n;`);
+  if(Number(changed.recordset[0]?.n)!==1)throw deny();
+  return 'expired';
+}

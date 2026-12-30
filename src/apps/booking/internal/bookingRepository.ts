@@ -87,6 +87,35 @@ export async function markBookingConverted(
     legacyInvType: string;
   },
 ): Promise<void> {
+  const {cutScopedClaimsModeConfigured,resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(cutScopedClaimsModeConfigured()){
+    const src=await tx.request().input('id',sql.Int,input.bookingId).query<{
+      BranchID:number;AssignedEmpID:number;ClientID:number;Status:string;ConvertedInvID:number|null;ConvertedInvType:string|null;AbsoluteStartUtc:Date;AbsoluteEndUtc:Date;TenantId:string;
+    }>(`SELECT b.BranchID,b.AssignedEmpID,b.ClientID,b.Status,b.ConvertedInvID,b.ConvertedInvType,b.AbsoluteStartUtc,b.AbsoluteEndUtc,c.TenantId
+      FROM dbo.Bookings b WITH(UPDLOCK,HOLDLOCK) JOIN dbo.TblClient c WITH(HOLDLOCK) ON c.ClientID=b.ClientID WHERE b.BookingID=@id`);
+    const row=src.recordset[0],deny=()=>Error('SCOPED_CLAIMS_UNPROVEN');
+    if(src.recordset.length!==1||!row)throw deny();
+    const binding={tenantId:row.TenantId,branchId:row.BranchID,empId:row.AssignedEmpID};
+    if(await resolveCutScopedClaimModeInTx(tx,binding)==='cut_enforce'){
+      if(!Number.isSafeInteger(input.legacyInvId)||input.legacyInvId<=0||!input.legacyInvType||
+        !row.AbsoluteStartUtc||!row.AbsoluteEndUtc||row.ConvertedInvID!==null||row.ConvertedInvType!==null||
+        !['confirmed','pending','rescheduled','arrived','queued','in_service'].includes(String(row.Status).toLowerCase()))throw deny();
+      const link=await tx.request().input('inv',sql.Int,input.legacyInvId).input('type',sql.NVarChar(20),input.legacyInvType)
+        .input('branch',sql.Int,row.BranchID).input('client',sql.Int,row.ClientID).query<{invType:string}>(`
+        SELECT invType FROM dbo.TblinvServHead WITH(UPDLOCK,HOLDLOCK) WHERE invID=@inv AND invType=@type AND BranchID=@branch AND ClientID=@client`);
+      if(link.recordset.length!==1||link.recordset[0].invType!==input.legacyInvType)throw deny();
+      await assertExactScopedBookingClaimsInTx(tx,{...binding,bookingId:input.bookingId,startAt:new Date(row.AbsoluteStartUtc),endAt:new Date(row.AbsoluteEndUtc)});
+      const {bindBookingSlotClaimTx}=await import('@/lib/booking/claims/BookingSlotClaimSqlStore');
+      const claims=bindBookingSlotClaimTx(tx),n=(await claims.listByBookingId(input.bookingId)).length;
+      const updated=await tx.request().input('id',sql.Int,input.bookingId).input('inv',sql.Int,input.legacyInvId)
+        .input('type',sql.NVarChar(20),input.legacyInvType).input('status',sql.NVarChar(30),row.Status).query(`
+        UPDATE dbo.Bookings SET Status=N'completed',ConvertedInvID=@inv,ConvertedInvType=@type,UpdatedAt=GETDATE()
+        WHERE BookingID=@id AND Status=@status AND ConvertedInvID IS NULL AND ConvertedInvType IS NULL;
+        SELECT @@ROWCOUNT n;`);
+      if(Number(updated.recordset[0]?.n)!==1||await claims.deleteByBookingId(input.bookingId)!==n)throw deny();
+      return;
+    }
+  }
   await new sql.Request(tx)
     .input('id', sql.Int, input.bookingId)
     .input('convInvID', sql.Int, input.legacyInvId)
