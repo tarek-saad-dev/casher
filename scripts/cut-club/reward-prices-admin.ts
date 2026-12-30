@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * Re-prices the CUT CLUB reward catalog and the mystery box through the app's own admin API, as a real admin
+ * Re-prices the CUT CLUB reward catalog (the nine catalog rewards) through the app's own admin API, as a real admin
  * user, over loopback on the VPS (same bridge as reward-catalog-setup-admin.ts). Only prices change: stock,
  * prizes, chances, names, expiry and vouchers already bought stay as they are.
  *
@@ -11,7 +11,8 @@
  * store, so the script stops before any change and leaves it to the owner.
  *
  * Owner, 2026-12-30 05:07Z: "أطبّق الاتنين" (task: rewards priced in coins should be hard and expensive), about
- * 2.5x the 2026-12-24 catalog, so a customer gets back about 4% of what he spends instead of about 10%.
+ * 2.5x the 2026-12-24 catalog, so a customer gets back about 4% of what is spent instead of about 10%.
+ * The mystery box price (150, Tarek's "طبّق" 05:07:24Z in the store re-pricing task) is set by that task, not here.
  */
 import path from 'path';
 import Module from 'module';
@@ -38,7 +39,6 @@ export const NEW_REWARD_PRICES: ReadonlyArray<{ code: string; old: Price; next: 
   { code: 'CAT-50-PROTEIN', old: { coins: 250, gems: 2 }, next: { coins: 700, gems: 3 } },
   { code: 'CAT-FREE-PROTEIN', old: { coins: 400, gems: 5 }, next: { coins: 1200, gems: 6 } },
 ];
-export const NEW_BOX_PRICE = { nameAr: 'صندوق المفاجأة', old: 60, next: 120 };
 
 const ORIGIN = 'http://localhost:3000';
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3).trim();
@@ -90,42 +90,25 @@ async function main() {
       if (state === 'CHANGED BY HAND') fail(`${p.code} price was changed in the admin store; nothing was changed`);
       if (state === 'will change') todo.push({ itemId: it.itemId, code: p.code, next: p.next });
     }
-    const view = await call('GET', '/api/admin/cut-club/mystery-box');
-    if (view.status !== 200 || view.data?.schemaReady !== true) fail(`read boxes returned ${view.status}`);
-    const boxes = view.data!.boxes as Array<{ id: number; nameAr: string; nameEn: string; descriptionAr: string; priceCoins: number; stockQuantity: number;
-      isActive: boolean; expiresAfterDays: number | null; prizes: Array<{ rewardItemId: number; weight: number }> }>;
-    const box = boxes.find((b) => b.nameAr === NEW_BOX_PRICE.nameAr);
-    if (!box) fail('mystery box not found');
-    const boxState = box.priceCoins === NEW_BOX_PRICE.next ? 'already new' : box.priceCoins === NEW_BOX_PRICE.old ? 'will change' : 'CHANGED BY HAND';
-    console.log(`box ${box.id}: now ${box.priceCoins}c -> ${NEW_BOX_PRICE.next}c | ${box.stockQuantity} boxes | ${box.prizes.length} prizes | ${boxState}`);
-    if (boxState === 'CHANGED BY HAND') fail('box price was changed in the admin page; nothing was changed');
-    if (mode === 'plan') { console.log(`PLAN: ${todo.length} rewards and ${boxState === 'will change' ? 1 : 0} box would change`); return; }
+    if (mode === 'plan') { console.log(`PLAN: ${todo.length} rewards would change`); return; }
 
     for (const t of todo) {
       const r = await call('PATCH', `/api/admin/store/items/${t.itemId}`, { priceCoins: t.next.coins, priceGems: t.next.gems });
       if (r.status !== 200 || r.data?.ok !== true) fail(`${t.code} returned ${r.status} ${JSON.stringify(r.data)}`);
       console.log(`UPDATED item ${t.itemId} ${t.code} ${t.next.coins}c+${t.next.gems}g`);
     }
-    if (boxState === 'will change') {
-      const r = await call('PATCH', `/api/admin/cut-club/mystery-box/${box.id}`, {
-        nameAr: box.nameAr, nameEn: box.nameEn, descriptionAr: box.descriptionAr, priceCoins: NEW_BOX_PRICE.next,
-        stockQuantity: box.stockQuantity, expiresAfterDays: box.expiresAfterDays ?? undefined, isActive: box.isActive,
-        prizes: box.prizes.map((p) => ({ rewardItemId: p.rewardItemId, weight: p.weight })) });
-      if (r.status !== 200 || r.data?.ok !== true) fail(`box returned ${r.status} ${JSON.stringify(r.data)}`);
-      console.log(`UPDATED box ${box.id} ${NEW_BOX_PRICE.next}c`);
-    }
     const codes = [...NEW_REWARD_PRICES.map((p) => p.code)];
     const back = await pool.request().query<{ ItemID: number; Code: string; ItemType: string; PriceCoins: number; PriceGems: number; StockQuantity: number }>(`
       SELECT ItemID, Code, ItemType, PriceCoins, PriceGems, StockQuantity FROM dbo.TblLoyaltyStoreItem
-      WHERE Code IN (${codes.map((c) => `N'${c.replace(/'/g, "''")}'`).join(',')}) OR ItemID=${Number(box.id)} ORDER BY ItemID`);
+      WHERE Code IN (${codes.map((c) => `N'${c.replace(/'/g, "''")}'`).join(',')}) ORDER BY ItemID`);
     let ok = true;
     for (const r of back.recordset) {
-      const want = r.ItemID === box.id ? { coins: NEW_BOX_PRICE.next, gems: 0 } : NEW_REWARD_PRICES.find((p) => p.code === r.Code)!.next;
+      const want = NEW_REWARD_PRICES.find((p) => p.code === r.Code)!.next;
       const good = Number(r.PriceCoins) === want.coins && Number(r.PriceGems) === want.gems;
       if (!good) ok = false;
       console.log(`  item ${r.ItemID} ${r.Code} | ${Number(r.PriceCoins)}c + ${r.PriceGems}g | stock ${r.StockQuantity} | ${good ? 'OK' : 'WRONG'}`);
     }
-    if (!ok || back.recordset.length !== NEW_REWARD_PRICES.length + 1) fail('read back does not match');
+    if (!ok || back.recordset.length !== NEW_REWARD_PRICES.length) fail('read back does not match');
     console.log('REWARD_PRICES PASS');
   } finally {
     await closePool().catch(() => undefined);

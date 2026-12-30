@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEW_REWARD_PRICES, NEW_BOX_PRICE } from '../../../scripts/cut-club/reward-prices-admin';
+import { NEW_REWARD_PRICES } from '../../../scripts/cut-club/reward-prices-admin';
 import { APPROVED_CATALOG } from '../../../scripts/cut-club/reward-catalog-setup-admin';
 
 describe('CUT CLUB steeper reward prices (Tarek 2026-12-30)', () => {
@@ -16,6 +16,5 @@ describe('CUT CLUB steeper reward prices (Tarek 2026-12-30)', () => {
       expect(p.next.gems).toBeGreaterThanOrEqual(p.old.gems);
       expect(Number.isInteger(p.next.coins) && Number.isInteger(p.next.gems)).toBe(true);
     }
-    expect(NEW_BOX_PRICE.next).toBeGreaterThan(NEW_BOX_PRICE.old);
   });
 });

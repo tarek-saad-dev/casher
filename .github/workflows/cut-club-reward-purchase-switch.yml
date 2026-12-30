@@ -21,8 +21,8 @@ name: CUT CLUB Reward Purchase Switch
 #   catalog-setup     : owner request 2026-12-24 15:46Z: creates (or updates) the approved reward catalog through the
 #                       admin API as the given admin user (fade_service_id is the haircut). Numbers are fixed in
 #                       scripts/cut-club/reward-catalog-setup-admin.ts. Idempotent; fails unless every reward can be sold.
-#   reward-prices-plan/-apply : owner 2026-12-30 05:07Z ("أطبّق الاتنين"): steeper coin prices for the catalog and the
-#                       mystery box through the admin API as the given admin user. Prices only; stock and prizes stay.
+#   reward-prices-plan/-apply : owner 2026-12-30 05:07Z ("أطبّق الاتنين"): steeper coin prices for the nine catalog rewards
+#                       through the admin API as the given admin user. Prices only; stock stays. The box price is set elsewhere.
 #                       Numbers are fixed in scripts/cut-club/reward-prices-admin.ts. plan is read only.
 # Needs DRVO migration 049 (cut-club-reward-command) applied first; without it purchase stays refused.
 
