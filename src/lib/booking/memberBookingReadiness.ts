@@ -4,6 +4,7 @@ import type {ConnectionPool} from 'mssql';
 import {getCurrentDbTarget,getDbConnectionInfo,getPool,sql} from '@/lib/db';
 import {cutClubTenant} from '@/lib/cut-club/memberOtp';
 import {assertInstalledMemberCancellationSchema,memberCancellationCapabilityEnabled} from '@/lib/booking/memberBookingCancellationGuard';
+import {assertMemberMoveInstalledSchema} from '@/lib/booking/memberRescheduleInstalledSchema';
 import {resolveBookingSlotClaimsMode} from '@/lib/booking/claims/BookingSlotClaimFlags';
 import {getPlan,getTenantSubscription} from '@/platform/commercial/planRepository';
 import {evaluateSubscription} from '@/platform/commercial/subscriptionLifecycle';
@@ -82,7 +83,7 @@ async function installedMemberSessionSchema(db:ConnectionPool):Promise<boolean>{
   return sqlResult.recordset.length===1&&trueBit(sqlResult.recordset[0].MemberSessionSchemaReady);
 }
 
-export async function readMemberBookingReadiness():Promise<MemberBookingReadiness>{
+async function readMemberBookingReadinessInternal(probeRescheduleSchema:boolean):Promise<MemberBookingReadiness>{
   const r:ReadinessFlags={
     localTarget:false,localSqlServer:false,databaseIdentityMatches:false,principalIdentityMatches:false,metadataVisible:false,
     cutAuthConfigured:false,memberSessionSchemaReady:false,cutTenantMapped:false,cutCanonicalBranches:false,cutGleemMapped:false,cutCampMapped:false,cutCanonicalMappingsUnique:false,cutNoUnexpectedActiveMappings:false,cutCanonicalPairVerified:false,bookingEntitled:false,
@@ -166,6 +167,13 @@ export async function readMemberBookingReadiness():Promise<MemberBookingReadines
                 }
               }catch{/* metadata, mapping or entitlement uncertainty is not readiness */}
             }
+            // The separate signed metadata projection alone may check the installed
+            // reschedule contract, using the same identity-proven local pool.
+            // No writes, transaction creation, slot claims, or activation.
+            if(probeRescheduleSchema && r.cutCanonicalPairVerified && r.bookingEntitled &&
+              r.memberSessionSchemaReady && r.cutAuthConfigured && getCurrentDbTarget()==='local'){
+              try{await assertMemberMoveInstalledSchema(db);r.rescheduleSchemaReady=true;}catch{/* incomplete or hidden installed metadata */}
+            }
           }
         }
       }
@@ -177,6 +185,12 @@ export async function readMemberBookingReadiness():Promise<MemberBookingReadines
   r.cancellationActivationReady=r.localTarget&&r.localSqlServer&&r.databaseIdentityMatches&&r.principalIdentityMatches&&r.metadataVisible&&
     r.cutAuthConfigured&&r.memberSessionSchemaReady&&r.cutTenantMapped&&r.cutCanonicalPairVerified&&r.bookingEntitled&&r.cancellationSchemaReady;
   r.cancellationActiveReady=r.cancellationActivationReady&&r.cancellationEnabled;
-  // Reschedule source/metadata variant is not yet accepted. Explicitly false, even with flags configured.
+  // Reschedule activation remains explicitly false even if installed metadata passes.
+  // A separate scoped writer/claim coverage proof is required.
   return {ok:true,version:1,...r};
 }
+
+/** Preserve the existing cancellation projection's exact behavior. */
+export function readMemberBookingReadiness(){return readMemberBookingReadinessInternal(false);}
+/** Explicit fixed BFF-only metadata projection, not an activation gate. */
+export function readMemberRescheduleMetadataReadiness(){return readMemberBookingReadinessInternal(true);}
