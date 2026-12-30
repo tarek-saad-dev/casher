@@ -6,7 +6,7 @@ umask 077
 [[ "${CI:-}" == true ]] || { echo "This acceptance runner is for disposable CI only"; exit 2; }
 scenario="${1:-}"
 case "$scenario" in
-  signed-unified|signed-payroll|signed-repayment|signed-invoice-targets|signed-product-lifecycle|signed-funding-tip|signed-close|signed-physical-shift-close|signed-invoice-cents|signed-report|signed-month|sql-settlement|sql-store-income|sql-income-receipt|sql-funding-opening|sql-product-reader|sql-product-ledger|sql-noncash-deduction|sql-accounting-bundle|unit-report-ui) ;;
+  signed-ownership-race|signed-unified|signed-payroll|signed-repayment|signed-invoice-targets|signed-product-lifecycle|signed-funding-tip|signed-close|signed-physical-shift-close|signed-invoice-cents|signed-report|signed-month|sql-settlement|sql-store-income|sql-income-receipt|sql-funding-opening|sql-product-reader|sql-product-ledger|sql-noncash-deduction|sql-accounting-bundle|unit-report-ui) ;;
   *) echo "Unknown accounting fixture"; exit 2 ;;
 esac
 for f in .env .env.local .env.development .env.development.local .env.production .env.production.local .env.test .env.test.local; do
@@ -72,6 +72,7 @@ require_files() {
 case "$scenario" in
   signed-*)
     case "$scenario" in
+      signed-ownership-race) script=scripts/test-fixtures/casher-full-month-http.cjs; args=(ownership-race);;
       signed-unified) script=scripts/test-fixtures/casher-full-month-http.cjs; args=(unified);;
       signed-payroll) script=scripts/test-fixtures/casher-signed-payroll-http.cjs; args=();;
       signed-repayment) script=scripts/test-fixtures/treasury-accounting-signed-repayment.cjs; args=();;

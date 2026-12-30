@@ -525,4 +525,53 @@ async function mainUnified(){
   } finally {await stop();if(pool)await pool.close();fs.rmSync(clockDir,{recursive:true,force:true});}
 }
 
-(process.argv.includes('unified')?mainUnified():process.argv.includes('recon')?mainRecon():process.argv.includes('retry')?mainRetry():mainMonth()).catch(e=>{console.error('MONTH_ACCOUNTING_FAILED',e);process.exitCode=1});
+
+async function mainOwnershipRace(){
+ let observer;
+ try{
+  pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
+  await seed();await require('./seed-normal-target-queue-schema.cjs')({batch,migrate});await monthSeed(false);
+  const sa=process.env.CUT_CLUB_CLAIM_EPHEMERAL_SA_PASSWORD;assert.ok(sa);
+  observer=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'sa',password:sa,options:{encrypt:false,trustServerCertificate:true},requestTimeout:10000}).connect();
+  await boot('legacy','off');
+  const snapshot=async()=> (await query("SELECT (SELECT COUNT_BIG(*) FROM dbo.TblCashMove) cash,(SELECT COUNT_BIG(*) FROM dbo.TblEmpLedgerEntry) ledger,(SELECT COUNT_BIG(*) FROM dbo.TreasuryMovementRegistry) registry,(SELECT COUNT_BIG(*) FROM dbo.PlatformOutbox) outbox"))[0];
+  const who=cookie(7,1);let shiftProbe=101;
+  for(const kind of ['income','expense']){
+   for(const destinationBranch of [1,2,3]){
+    const before=await snapshot(),holder=new sql.Transaction(pool);await holder.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    let pending,committed=false;
+    try{
+      const locked=await new sql.Request(holder).query("SELECT @@SPID spid;SELECT COUNT_BIG(*) n FROM dbo.TreasuryMovementRegistry WITH(TABLOCKX,HOLDLOCK);");
+      const blocker=locked.recordsets[0][0].spid,requestId=randomUUID(),id=shiftProbe++;
+      // Registry X lock is only in this disposable fixture. Wait for the
+      // genuine signed request to be blocked AFTER its outside-TX admission.
+      const payload=kind==='income'?{amount:10,paymentMethodId:1,expInId:208,expectedBranchId:1,expectedShiftMoveId:13,idempotencyKey:requestId,notes:'QA ownership race'}:
+        {amount:10,paymentMethodId:1,expINID:110,idempotencyKey:requestId,employeeWithdrawal:{employeeId:7,expectedBranchId:1}};
+      pending=call(kind==='income'?'/api/incomes':'/api/expenses',who,'POST',payload);
+      let blocked=false;
+      for(let attempt=0;attempt<150;attempt++){
+        const q=await observer.request().input('blocker',sql.Int,blocker).query("SELECT COUNT_BIG(*) n FROM sys.dm_exec_requests WHERE blocking_session_id=@blocker AND wait_type LIKE N'LCK%';");
+        if(Number(q.recordset[0].n)>0){blocked=true;break;}await new Promise(r=>setTimeout(r,100));
+      }
+      assert.equal(blocked,true,'signed route reached locked registry after initial admission');
+      const day=destinationBranch*10+2;
+      await new sql.Request(holder).query("UPDATE dbo.TblShiftMove SET Status=0,EndDate='"+today+"',EndTime=N'12:00' WHERE ID=13;SET IDENTITY_INSERT dbo.TblShiftMove ON; INSERT dbo.TblShiftMove(ID,NewDay,UserID,ShiftID,StartDate,StartTime,EndDate,EndTime,Status,BranchID,BusinessDayID) VALUES("+id+",'"+today+"',7,1,'"+today+"',N'12:00',NULL,NULL,1,"+destinationBranch+","+day+");SET IDENTITY_INSERT dbo.TblShiftMove OFF;");
+      await holder.commit();committed=true;
+      status(await pending,409,kind+' rejected after same/peer/foreign replacement shift');
+      assert.deepEqual(await snapshot(),before,'rejected race creates no cash, ledger, registry or outbox');
+      await batch("DELETE dbo.TblShiftMove WHERE ID="+id+";UPDATE dbo.TblShiftMove SET Status=1,EndDate=NULL,EndTime=NULL WHERE ID=13;");
+      console.log('SIGNED_OWNERSHIP_RACE_PASS',kind,destinationBranch);
+    }finally{if(!committed){await holder.rollback().catch(()=>{});if(pending)await pending.catch(()=>{});}}
+   }
+  }
+  const income=await call('/api/incomes',who,'POST',{amount:10,paymentMethodId:1,expInId:208,expectedBranchId:1,expectedShiftMoveId:13,idempotencyKey:randomUUID(),notes:'QA stable ownership'});
+  status(income,201,'stable actual income');
+  const expense=await call('/api/expenses',who,'POST',{amount:10,paymentMethodId:1,expINID:110,idempotencyKey:randomUUID(),employeeWithdrawal:{employeeId:7,expectedBranchId:1}});
+  status(expense,201,'stable actual expense');
+  const exact=await query("SELECT c.BranchID,c.BusinessDayID,c.ShiftMoveID,c.inOut FROM dbo.TblCashMove c WHERE ID IN("+Number(income.json.ID)+","+Number(expense.json.cashMoveId)+") ORDER BY c.ID");
+  assert.deepEqual(exact,[{BranchID:1,BusinessDayID:12,ShiftMoveID:13,inOut:'in'},{BranchID:1,BusinessDayID:12,ShiftMoveID:13,inOut:'out'}]);
+  console.log('SIGNED_OWNERSHIP_RACE_ALL_PASS');
+ }finally{await stop();if(observer)await observer.close();if(pool)await pool.close();fs.rmSync(clockDir,{recursive:true,force:true});}
+}
+
+(process.argv.includes('ownership-race')?mainOwnershipRace():process.argv.includes('unified')?mainUnified():process.argv.includes('recon')?mainRecon():process.argv.includes('retry')?mainRetry():mainMonth()).catch(e=>{console.error('MONTH_ACCOUNTING_FAILED',e);process.exitCode=1});

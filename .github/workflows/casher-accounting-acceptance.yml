@@ -70,6 +70,7 @@ jobs:
       max-parallel: 4
       matrix:
         scenario:
+          - signed-ownership-race
           - signed-unified
           - signed-payroll
           - signed-repayment

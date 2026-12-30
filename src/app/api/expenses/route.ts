@@ -189,7 +189,7 @@ export async function POST(req: NextRequest) {
     const { resolveBranchDayAndShiftForWrite } = await import(
       '@/lib/branch/operationalGates'
     );
-    const gated = await resolveBranchDayAndShiftForWrite(userID);
+    const gated = await resolveBranchDayAndShiftForWrite(userID,{requireSignedTenantAdmission:true});
     if (!gated.ok) return gated.response;
     const { finalizeCurrentFinancialWrite } = await import('@/lib/branch/financialOwnershipPolicy');
     const owned = finalizeCurrentFinancialWrite('expense.create', gated, body);
