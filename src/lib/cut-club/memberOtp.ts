@@ -3,6 +3,9 @@ import type {Transaction,Request} from 'mssql';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getPool, sql } from '@/lib/db';
 import { autoLinkWaitingMembers } from '@/lib/cut-club/memberAutoLink';
+import {isCutClubDualRuntimeReleased} from './messageConfirmationRuntimeGate';
+import {createCanonicalMessageWriter,isCanonicalMessageProofSchemaReady} from './messageConfirmationDraftWriter';
+import {digestMemberSessionToken} from './memberSessionDigest';
 import { sendDrvowaCutClubOtp, verifyDrvowaCutClubOtp, type CutClubOtpPurpose } from '@/lib/integrations/drvowaClient';
 
 /** The POS staff session is NEVER accepted as a customer identity. */
@@ -59,7 +62,7 @@ export function normalizeCutClubPhone(input: unknown): string | null {
   return /^201[0125]\d{8}$/.test(phone) ? phone : null;
 }
 export function digestToken(token: string): string {
-  return createHash('sha256').update('cutclub-member-session-v1:').update(token).digest('hex');
+  return digestMemberSessionToken(token);
 }
 export function newOpaque(): string { return randomBytes(32).toString('base64url'); }
 export function validPurpose(p: unknown): p is CutClubOtpPurpose { return p === 'CUT_CLUB_SIGNUP' || p === 'LOGIN'; }
@@ -73,6 +76,7 @@ export async function startCutClubOtp(raw: unknown, purpose: unknown) {
   // Fail closed BEFORE sending WhatsApp: never send a code that cannot be
   // persisted into the member session system due to a missing DB migration.
   const db = await getPool();
+  if(isCutClubDualRuntimeReleased()&&!await isCanonicalMessageProofSchemaReady(db))throw new ClubAuthError('CUT_CLUB_SCHEMA_NOT_READY',503);
   const ready = await db.request()
     .input('tenant',sql.UniqueIdentifier,tenantId)
     .input('tenantCode',sql.NVarChar(64),process.env.CUT_CLUB_AUTH_TENANT_CODE)
@@ -118,7 +122,7 @@ export async function startCutClubOtp(raw: unknown, purpose: unknown) {
  * with no message sent and no code asked. Refuses when the code is not paused.
  */
 export async function signInCutClubWithoutOtp(raw: unknown, purpose: unknown) {
-  if (!cutClubOtpDisabled()) throw new ClubAuthError('OTP_REQUIRED', 409);
+  if (isCutClubDualRuntimeReleased() || !cutClubOtpDisabled()) throw new ClubAuthError('OTP_REQUIRED', 409);
   const tenantId = cutClubTenant();
   const phone = normalizeCutClubPhone(raw);
   if (!phone || !validPurpose(purpose)) throw new ClubAuthError('INVALID_REQUEST', 400);
@@ -139,110 +143,114 @@ async function bindVerifiedPhone(tenantId: string, phone: string): Promise<Verif
   const tx = new sql.Transaction(db);
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
-    // Name, account and duplicate legacy matches are never disclosed before OTP.
-    // A verified WhatsApp SIM alone DOES NOT authorize historical Casher balances.
-    const rawMatches = await new sql.Request(tx)
-      .input('tenant', sql.UniqueIdentifier, tenantId)
-      .input('phone', sql.NVarChar(20), phone)
-      .query<{ ClientID: number }>(`
-        SELECT TOP (200) c.ClientID
-        FROM dbo.TblClient AS c WITH (HOLDLOCK)
-        CROSS APPLY (SELECT REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
-          LTRIM(RTRIM(c.Mobile)), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '')
-          AS MobileClean) cleaned
-        CROSS APPLY (SELECT CASE
-          WHEN LEN(cleaned.MobileClean)=11 AND cleaned.MobileClean LIKE '01[0125]%'
-            THEN '2' + cleaned.MobileClean
-          WHEN LEN(cleaned.MobileClean)=14 AND cleaned.MobileClean LIKE '00201[0125]%'
-            THEN SUBSTRING(cleaned.MobileClean, 3, 12)
-          ELSE cleaned.MobileClean END AS Phone
-        ) normalized
-        WHERE c.TenantId=@tenant AND normalized.Phone=@phone
-        ORDER BY c.ClientID
-      `);
-    const rows = rawMatches.recordset;
-    const knownAccount = await new sql.Request(tx)
-      .input('tenant', sql.UniqueIdentifier, tenantId)
-      .input('phone', sql.NVarChar(20), phone)
-      .query<{ AccountID: string; LegacyClientID: number | null; LinkStatus: VerifiedMemberIdentity['linkStatus']; AccessStatus: string; LinkProofType?: string | null }>(`
-        SELECT AccountID,LegacyClientID,LinkStatus,AccessStatus,LinkProofType
-        FROM dbo.CutClubMemberAccount WITH (UPDLOCK,HOLDLOCK)
-        WHERE TenantId=@tenant AND PhoneNormalized=@phone
-      `);
-    if (knownAccount.recordset.length > 1) throw new ClubAuthError('ACCOUNT_REVIEW_REQUIRED',409);
-    const current = knownAccount.recordset[0];
-    // Suspension wins over re-verification and automatic binding. Keep the
-    // authenticated identity for the status page, never return a wallet owner.
-    if (current?.AccessStatus === 'SUSPENDED') {
-      await tx.commit();
-      return {accountId:current.AccountID,tenantId,legacyClientId:null,linkStatus:'SUSPENDED'};
-    }
-    if (current?.LinkStatus === 'ACTIVE') {
-      // A trusted human review may pick the rightful account even when several
-      // historic customers share a phone. Reject only if the approved record
-      // no longer matches the verified tenant + phone.
-      if (!current.LegacyClientID || !rows.some(row => row.ClientID === current.LegacyClientID)) {
-        // OTP verified the account identity, not the historical wallet. Keep a
-        // status-only session so the member can see the review screen. Leave the
-        // historical binding for staff to resolve; never auto-claim another row.
-        await tx.commit();
-        return { accountId: current.AccountID, tenantId, legacyClientId: null, linkStatus: 'REVIEW_REQUIRED' };
-      }
-      await tx.commit();
-      return { accountId: current.AccountID, tenantId, legacyClientId: current.LegacyClientID, linkStatus: 'ACTIVE' };
-    }
-    // Owner rule (Tarek 2026-12-26): duplicates were merged, so one number = one customer profile.
-    // A verified WhatsApp code links the member to that profile straight away, new account or one
-    // that was waiting for review; staff review is no longer a step. Only a number that still matches
-    // several profiles stays REVIEW_REQUIRED, because the wallet owner can't be told apart, and so
-    // does an account that staff deliberately unlinked (for example a recycled number).
-    const maybeClientId=rows.length===1 && current?.LinkProofType!=='STAFF_UNLINKED' ? rows[0].ClientID : null;
-    let autoClientId:number|null=null;
-    if (maybeClientId) {
-      const linked=await new sql.Request(tx)
-        .input('tenant',sql.UniqueIdentifier,tenantId)
-        .input('clientId',sql.Int,maybeClientId)
-        .query<{AccountID:string}>(`
-          SELECT TOP(1) AccountID FROM dbo.CutClubMemberAccount WITH (UPDLOCK,HOLDLOCK)
-          WHERE TenantId=@tenant AND LegacyClientID=@clientId
-        `);
-      if(linked.recordset.length===0)autoClientId=maybeClientId;
-    }
-    const desired:VerifiedMemberIdentity['linkStatus']=autoClientId
-      ? 'ACTIVE' : rows.length>0 ? 'REVIEW_REQUIRED' : 'UNLINKED';
-    const write=(req:Request)=>req
-      .input('tenant',sql.UniqueIdentifier,tenantId)
-      .input('phone',sql.NVarChar(20),phone)
-      .input('desired',sql.VarChar(24),desired)
-      .input('clientId',sql.Int,autoClientId);
-    const result=current
-      ? await write(new sql.Request(tx)).query<{AccountID:string}>(`
-          UPDATE dbo.CutClubMemberAccount
-          SET LinkStatus=@desired,LegacyClientID=@clientId,
-              LinkApprovedBy=NULL,
-              LinkApprovedAtUtc=CASE WHEN @clientId IS NULL THEN NULL ELSE SYSUTCDATETIME() END,
-              LinkProofType=CASE WHEN @clientId IS NULL THEN LinkProofType ELSE 'VERIFIED_PHONE_UNIQUE' END,
-              UpdatedAtUtc=SYSUTCDATETIME()
-          OUTPUT INSERTED.AccountID
-          WHERE TenantId=@tenant AND PhoneNormalized=@phone
-            AND LinkStatus IN ('UNLINKED','REVIEW_REQUIRED') AND AccessStatus='ENABLED'
-        `)
-      : await write(new sql.Request(tx)).query<{AccountID:string}>(`
-          INSERT dbo.CutClubMemberAccount
-            (TenantId,PhoneNormalized,LinkStatus,LegacyClientID,LinkApprovedAtUtc,LinkProofType)
-          OUTPUT INSERTED.AccountID
-          VALUES(@tenant,@phone,@desired,@clientId,
-            CASE WHEN @clientId IS NULL THEN NULL ELSE SYSUTCDATETIME() END,
-            CASE WHEN @clientId IS NULL THEN NULL ELSE 'VERIFIED_PHONE_UNIQUE' END)
-        `);
-    if(result.recordset.length!==1)throw new ClubAuthError('ACCOUNT_REVIEW_REQUIRED',409);
+    const identity=await bindVerifiedPhoneInTransaction(tx,tenantId,phone);
     await tx.commit();
-    return {accountId:result.recordset[0].AccountID,tenantId,
-      legacyClientId:autoClientId,linkStatus:desired};
+    return identity;
   } catch (error) {
     await tx.rollback().catch(() => null);
     throw error;
   }
+}
+/** Same legacy account-binding rules; caller owns the transaction. Only
+ * invoked after verified provider evidence. New canonical writer uses this
+ * within the pending consume/session INSERT transaction. */
+export async function bindVerifiedPhoneInTransaction(tx:Transaction,tenantId:string,phone:string):Promise<VerifiedMemberIdentity>{
+  // Name, account and duplicate legacy matches are never disclosed before OTP.
+  // A verified WhatsApp SIM alone DOES NOT authorize historical Casher balances.
+  const rawMatches = await new sql.Request(tx)
+    .input('tenant', sql.UniqueIdentifier, tenantId)
+    .input('phone', sql.NVarChar(20), phone)
+    .query<{ ClientID: number }>(`
+      SELECT TOP (200) c.ClientID
+      FROM dbo.TblClient AS c WITH (HOLDLOCK)
+      CROSS APPLY (SELECT REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+        LTRIM(RTRIM(c.Mobile)), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '')
+        AS MobileClean) cleaned
+      CROSS APPLY (SELECT CASE
+        WHEN LEN(cleaned.MobileClean)=11 AND cleaned.MobileClean LIKE '01[0125]%'
+          THEN '2' + cleaned.MobileClean
+        WHEN LEN(cleaned.MobileClean)=14 AND cleaned.MobileClean LIKE '00201[0125]%'
+          THEN SUBSTRING(cleaned.MobileClean, 3, 12)
+        ELSE cleaned.MobileClean END AS Phone
+      ) normalized
+      WHERE c.TenantId=@tenant AND normalized.Phone=@phone
+      ORDER BY c.ClientID
+    `);
+  const rows = rawMatches.recordset;
+  const knownAccount = await new sql.Request(tx)
+    .input('tenant', sql.UniqueIdentifier, tenantId)
+    .input('phone', sql.NVarChar(20), phone)
+    .query<{ AccountID: string; LegacyClientID: number | null; LinkStatus: VerifiedMemberIdentity['linkStatus']; AccessStatus: string; LinkProofType?: string | null }>(`
+      SELECT AccountID,LegacyClientID,LinkStatus,AccessStatus,LinkProofType
+      FROM dbo.CutClubMemberAccount WITH (UPDLOCK,HOLDLOCK)
+      WHERE TenantId=@tenant AND PhoneNormalized=@phone
+    `);
+  if (knownAccount.recordset.length > 1) throw new ClubAuthError('ACCOUNT_REVIEW_REQUIRED',409);
+  const current = knownAccount.recordset[0];
+  // Suspension wins over re-verification and automatic binding. Keep the
+  // authenticated identity for the status page, never return a wallet owner.
+  if (current?.AccessStatus === 'SUSPENDED') {
+    return {accountId:current.AccountID,tenantId,legacyClientId:null,linkStatus:'SUSPENDED'};
+  }
+  if (current?.LinkStatus === 'ACTIVE') {
+    // A trusted human review may pick the rightful account even when several
+    // historic customers share a phone. Reject only if the approved record
+    // no longer matches the verified tenant + phone.
+    if (!current.LegacyClientID || !rows.some(row => row.ClientID === current.LegacyClientID)) {
+      // OTP verified the account identity, not the historical wallet. Keep a
+      // status-only session so the member can see the review screen. Leave the
+      // historical binding for staff to resolve; never auto-claim another row.
+      return { accountId: current.AccountID, tenantId, legacyClientId: null, linkStatus: 'REVIEW_REQUIRED' };
+    }
+    return { accountId: current.AccountID, tenantId, legacyClientId: current.LegacyClientID, linkStatus: 'ACTIVE' };
+  }
+  // Owner rule (Tarek 2026-12-26): duplicates were merged, so one number = one customer profile.
+  // A verified WhatsApp code links the member to that profile straight away, new account or one
+  // that was waiting for review; staff review is no longer a step. Only a number that still matches
+  // several profiles stays REVIEW_REQUIRED, because the wallet owner can't be told apart, and so
+  // does an account that staff deliberately unlinked (for example a recycled number).
+  const maybeClientId=rows.length===1 && current?.LinkProofType!=='STAFF_UNLINKED' ? rows[0].ClientID : null;
+  let autoClientId:number|null=null;
+  if (maybeClientId) {
+    const linked=await new sql.Request(tx)
+      .input('tenant',sql.UniqueIdentifier,tenantId)
+      .input('clientId',sql.Int,maybeClientId)
+      .query<{AccountID:string}>(`
+        SELECT TOP(1) AccountID FROM dbo.CutClubMemberAccount WITH (UPDLOCK,HOLDLOCK)
+        WHERE TenantId=@tenant AND LegacyClientID=@clientId
+      `);
+    if(linked.recordset.length===0)autoClientId=maybeClientId;
+  }
+  const desired:VerifiedMemberIdentity['linkStatus']=autoClientId
+    ? 'ACTIVE' : rows.length>0 ? 'REVIEW_REQUIRED' : 'UNLINKED';
+  const write=(req:Request)=>req
+    .input('tenant',sql.UniqueIdentifier,tenantId)
+    .input('phone',sql.NVarChar(20),phone)
+    .input('desired',sql.VarChar(24),desired)
+    .input('clientId',sql.Int,autoClientId);
+  const result=current
+    ? await write(new sql.Request(tx)).query<{AccountID:string}>(`
+        UPDATE dbo.CutClubMemberAccount
+        SET LinkStatus=@desired,LegacyClientID=@clientId,
+            LinkApprovedBy=NULL,
+            LinkApprovedAtUtc=CASE WHEN @clientId IS NULL THEN NULL ELSE SYSUTCDATETIME() END,
+            LinkProofType=CASE WHEN @clientId IS NULL THEN LinkProofType ELSE 'VERIFIED_PHONE_UNIQUE' END,
+            UpdatedAtUtc=SYSUTCDATETIME()
+        OUTPUT INSERTED.AccountID
+        WHERE TenantId=@tenant AND PhoneNormalized=@phone
+          AND LinkStatus IN ('UNLINKED','REVIEW_REQUIRED') AND AccessStatus='ENABLED'
+      `)
+    : await write(new sql.Request(tx)).query<{AccountID:string}>(`
+        INSERT dbo.CutClubMemberAccount
+          (TenantId,PhoneNormalized,LinkStatus,LegacyClientID,LinkApprovedAtUtc,LinkProofType)
+        OUTPUT INSERTED.AccountID
+        VALUES(@tenant,@phone,@desired,@clientId,
+          CASE WHEN @clientId IS NULL THEN NULL ELSE SYSUTCDATETIME() END,
+          CASE WHEN @clientId IS NULL THEN NULL ELSE 'VERIFIED_PHONE_UNIQUE' END)
+      `);
+  if(result.recordset.length!==1)throw new ClubAuthError('ACCOUNT_REVIEW_REQUIRED',409);
+  return {accountId:result.recordset[0].AccountID,tenantId,
+    legacyClientId:autoClientId,linkStatus:desired};
 }
 
 export async function verifyCutClubOtp(pendingToken: unknown, code: unknown) {
@@ -250,6 +258,7 @@ export async function verifyCutClubOtp(pendingToken: unknown, code: unknown) {
   if (!goodToken(pendingToken) || typeof code !== 'string' || !/^\d{6}$/.test(code))
     throw new ClubAuthError('INVALID_OTP',400);
   const db = await getPool();
+  if(isCutClubDualRuntimeReleased()&&!await isCanonicalMessageProofSchemaReady(db))throw new ClubAuthError('CUT_CLUB_SCHEMA_NOT_READY',503);
   const digest = digestToken(pendingToken);
   const lease = randomUUID();
   // An atomic lease prevents parallel DRVO verifies for one pending cookie.
@@ -285,6 +294,20 @@ export async function verifyCutClubOtp(pendingToken: unknown, code: unknown) {
   if (verified?.verified !== true || verified.phoneNormalized !== pending.PhoneNormalized ||
       verified.purpose !== pending.Purpose) {
     throw new ClubAuthError('OTP_PROVIDER_INVALID_RESPONSE',503);
+  }
+  // Hard OFF in this release. The future verified-auth path consumes the
+  // local OTP lease, resolves membership and writes explicit proof/session in
+  // one transaction; it never labels a legacy or paused session as OTP.
+  if(isCutClubDualRuntimeReleased()){
+    const writer=createCanonicalMessageWriter(db);
+    const result:{identity?:VerifiedMemberIdentity}={};
+    const sessionToken=await writer.consumeOtp(tenantId,digest,lease,{
+      tenantId,challengeId:pending.ChallengeID.toLowerCase(),phone:pending.PhoneNormalized,purpose:pending.Purpose,verified:true,
+    },async(tx,tenant,phone)=>{
+      const resolved=await bindVerifiedPhoneInTransaction(tx,tenant,phone);result.identity=resolved;return resolved.accountId;
+    });
+    if(!result.identity)throw new ClubAuthError('CUT_CLUB_UNAVAILABLE',503);
+    return {sessionToken,status:result.identity.linkStatus,expiresInSec:CLUB_SESSION_SECONDS};
   }
   // DRVO OTP has already been consumed exactly once: local retry cannot reuse it.
   const consumed = await db.request().input('digest',sql.Char(64),digest)
@@ -398,6 +421,11 @@ export async function readCutClubSessionDevice(token:unknown):Promise<{
 
 /** True when the session's WhatsApp code is recent enough to spend coins or gems. */
 export async function cutClubSessionMaySpend(token:unknown):Promise<boolean>{
+  if(isCutClubDualRuntimeReleased()){
+    if(!goodToken(token))return false;
+    try{return await createCanonicalMessageWriter(await getPool()).maySpend(cutClubTenant(),token,CLUB_SPEND_OTP_MAX_AGE_SECONDS*1000);}
+    catch{return false;} // Missing proof/schema is not an authorization fallback.
+  }
   const device=await readCutClubSessionDevice(token);
   return !!device&&(cutClubOtpDisabled()||device.otpAgeSeconds<=CLUB_SPEND_OTP_MAX_AGE_SECONDS);
 }
