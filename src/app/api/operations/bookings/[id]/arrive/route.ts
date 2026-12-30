@@ -189,6 +189,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
 
     const {cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
     if(cutScopedClaimsModeConfigured()){
+      if(typeof branch.tenantId!=='string')return NextResponse.json({ok:false,code:'SCOPED_BOOKING_ARRIVAL_UNPROVEN'},{status:409});
       const {arriveScopedBookingInTx}=await import('@/lib/booking/claims/scopedBookingArrival');
       const tx=db.transaction();await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
       try{

@@ -167,6 +167,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     const {cutLegacyWriterFenced}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
     if(cutLegacyWriterFenced(branch.tenantId,Number(cur.recordset[0].BranchID))){
       if(action==='restore'){
+        if(typeof branch.tenantId!=='string')return NextResponse.json({ok:false,code:'SCOPED_BOOKING_RESTORE_UNPROVEN'},{status:409});
         const {restoreScopedBookingInTx}=await import('@/lib/booking/claims/scopedBookingRestore');
         const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
         try{
