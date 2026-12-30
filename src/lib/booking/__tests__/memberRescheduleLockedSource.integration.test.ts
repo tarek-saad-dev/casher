@@ -86,7 +86,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE INDEX IX_MemberMoveFixture_BookingServices ON dbo.BookingServices(BookingID);
       ALTER TABLE dbo.Bookings ADD BookingDate DATE NULL, StartTime TIME NULL, EndTime TIME NULL,
         Source NVARCHAR(30) NULL, Notes NVARCHAR(500) NULL, PublicCancelledAtUtc DATETIME2 NULL;
-      CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20));
+      CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20),invID INT NULL);
       CREATE TABLE dbo.TblBookingCashierHandoff(BookingID INT);
       CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
       CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20));
@@ -1018,6 +1018,43 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       process.env.BOOKING_V2_SLOT_CLAIMS_MODE='enforce';await enforceClaimOrConvertBookingInTx(claims,args);
       expect((await claims.listByHoldToken(holdToken)).length).toBe(0);expect((await claims.listByBookingId(9015)).length).toBe(3);
     });}finally{scopedReleaseFixture.enabled=true;if(old===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=old;}
+  });
+
+  it('expired scoped hold terminalizes and removes exact remaining expired rows; wrong holder or live hold never touched',async()=>{
+    const api=await import('../claims/strictScopedClaimHold');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      const h=await api.createStrictScopedClaimHoldInTx(tx,strictHolder,strictInterval);
+      await expect(api.expireStrictScopedClaimHoldInTx(tx,h.holdToken)).rejects.toThrow('HOLD_SCOPE_UNPROVEN');
+      const claims=bindBookingSlotClaimTx(tx);expect((await claims.listByHoldToken(h.holdToken)).length).toBe(3);
+      const expired=new Date(Date.now()-1000);
+      await tx.request().input('hold',mssql.NVarChar(200),h.holdToken).input('exp',mssql.DateTime2,expired)
+        .query("UPDATE dbo.TblBookingHold SET ExpiresAt=@exp WHERE HoldKey=@hold;UPDATE dbo.TblBookingSlotClaim SET ExpiresAtUtc=@exp WHERE HoldToken=@hold;");
+      expect(await api.expireStrictScopedClaimHoldInTx(tx,h.holdToken)).toBe('expired');
+      expect(await api.expireStrictScopedClaimHoldInTx(tx,h.holdToken)).toBe('replay');
+      expect((await claims.listByHoldToken(h.holdToken)).length).toBe(0);
+    });
+  });
+  it('scoped invoice conversion releases exact booking claims only after actual same-branch/client invoice link, all in caller transaction',async()=>{
+    const {markBookingConverted}=await import('@/apps/booking/internal/bookingRepository');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';
+    try{await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      await putScopedBooking(tx,9020);
+      const claims=bindBookingSlotClaimTx(tx);
+      await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9020,startAt:strictInterval.startAt,endAt:strictInterval.endAt});
+      const input={bookingId:9020,legacyInvId:9020,legacyInvType:'service'};
+      await expect(markBookingConverted(tx,input)).rejects.toThrow('SCOPED_CLAIMS_UNPROVEN');
+      expect((await claims.listByBookingId(9020)).length).toBe(3);
+      await tx.request().query("INSERT dbo.TblinvServHead(BranchID,ClientID,invDate,invType,invID) VALUES(1,7,'2027-01-20',N'service',9020)");
+      await markBookingConverted(tx,input);
+      expect((await claims.listByBookingId(9020)).length).toBe(0);
+      const row=await tx.request().query('SELECT Status,ConvertedInvID,ConvertedInvType FROM dbo.Bookings WHERE BookingID=9020');
+      expect(row.recordset[0]).toMatchObject({Status:'completed',ConvertedInvID:9020,ConvertedInvType:'service'});
+    });}finally{if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;}
   });
 
 });

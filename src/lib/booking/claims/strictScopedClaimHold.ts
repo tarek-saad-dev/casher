@@ -191,3 +191,6 @@ export async function releaseStrictScopedClaimHoldByTokenInTx(tx:Transaction,hol
   return releaseStrictScopedClaimHoldInTx(tx,holder,{holdToken:token,branchId:row.BranchID,empId:row.EmpID,
     businessDate:row.BusinessDate,startAt:row.StartAt,endAt:row.EndAt});
 }
+
+// RED placeholder, source-only.
+export async function expireStrictScopedClaimHoldInTx(_tx:Transaction,_token:string):Promise<'expired'|'replay'>{throw Error('NOT_IMPLEMENTED');}
