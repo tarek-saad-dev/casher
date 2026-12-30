@@ -27,7 +27,7 @@ export function buildLateAlertMessage(params: {
   quarterAmount: number | null;
   halfAmount: number | null;
   exempt: boolean;
-}): string {
+}): string | null {
   const start = timeLabel(params.scheduledStart);
   const delay = params.lateMinutes;
 
@@ -52,14 +52,8 @@ export function buildLateAlertMessage(params: {
         'Please attend as soon as possible.',
       ].join('\n');
     }
-    return [
-      '🚨 *Attendance Escalation | CUT SALON*',
-      '',
-      `Current delay: *${delay} minutes*`,
-      '',
-      'Your attendance case has been referred to management.',
-      'Please check in immediately upon arrival.',
-    ].join('\n');
+    // Exempt staff receive reminders only, never a management escalation.
+    return null;
   }
 
   if (params.threshold === LATE_QUARTER_START_MINUTE) {

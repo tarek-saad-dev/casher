@@ -316,10 +316,6 @@ export async function runLateDeductionAlertScan(params?: {
         for (const threshold of due) {
           if (alreadyNotified(caseRow, threshold)) continue;
 
-          // Claim notification slot first (idempotent under restart) then send.
-          const claimed = await markThresholdNotified(db, caseRow.caseId, threshold);
-          if (!claimed) continue;
-
           const text = buildLateAlertMessage({
             threshold,
             scheduledStart: schedule.scheduledStart,
@@ -328,6 +324,12 @@ export async function runLateDeductionAlertScan(params?: {
             halfAmount: half,
             exempt,
           });
+
+          if (text === null) continue;
+
+          // Claim notification slot first (idempotent under restart) then send.
+          const claimed = await markThresholdNotified(db, caseRow.caseId, threshold);
+          if (!claimed) continue;
 
           if (params?.sendInline) {
             // Check again before send: a parallel attendance writer may have checked in.
