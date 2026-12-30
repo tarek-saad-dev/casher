@@ -10,6 +10,8 @@ on:
       - 'src/app/api/admin/hr/employee-ledger/correction-47302/route.ts'
       - 'src/lib/services/employeeLedgerSyncService.ts'
       - 'db/migrations/proposed-historical-deduction-47302-event.sql'
+      - 'db/drvo-migrations/067-historical-deduction-47302-event/schema.sql'
+      - 'scripts/drvo/migrations/067-historical-deduction-47302-event.ts'
 permissions:
   contents: read
 concurrency:
@@ -17,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   proof:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration' || github.event.pull_request.head.ref == 'dot/historical-deduction-legacy-compat')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration' || github.event.pull_request.head.ref == 'dot/historical-deduction-legacy-compat' || github.event.pull_request.head.ref == 'dot/historical-deduction-audit-apply')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

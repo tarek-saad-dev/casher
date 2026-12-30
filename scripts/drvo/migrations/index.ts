@@ -57,6 +57,7 @@ import { bookingRecommendationRankMigration } from './063-booking-recommendation
 import { bookingBarberDisplayNamesMigration } from './064-booking-barber-display-names';
 import { cutStoreSalonLinkMigration } from './065-cut-store-salon-link';
 import { cutPassRequestsMigration } from './066-cut-pass-requests';
+import { historicalDeduction47302EventMigration } from './067-historical-deduction-47302-event';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -119,6 +120,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   bookingBarberDisplayNamesMigration,
   cutStoreSalonLinkMigration,
   cutPassRequestsMigration,
+  historicalDeduction47302EventMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
