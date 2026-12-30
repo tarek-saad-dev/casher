@@ -84,6 +84,8 @@ export interface PartnersMonthlyReportCore {
     salaryAndTarget: number;
     /** Separate explanatory calculation; legacy profit/distribution remain unchanged. */
     entitlement?: PartnerEmployeeEntitlement;
+    /** Pre-Dec CUT historical display, distinct from net entitlement. */
+    historicalSalaryAndTarget?: number;
     moneyTaken: number;
     /** Gross advance cash debits this month (unchanged by settlements). */
     advanceDebits: number;
@@ -101,6 +103,7 @@ export interface PartnersMonthlyReportCore {
     totalSalaryAndTarget?: number;
     totalEntitlementDeductions?: number | null;
     totalNetEntitlement?: number | null;
+    historicalTotalSalaryAndTarget?: number;
     totalAdvanceExcess?: number;
   };
 

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { projectPartnerEntitlement, partnerDeductionEvidenceSql, partnerWithdrawalEvidenceSql } from '../partnerEmployeeEntitlement';
+import { useHistoricalPartnerSalaryDisplay,historicalPartnerSalaryDisplay,projectPartnerEntitlement, partnerDeductionEvidenceSql, partnerWithdrawalEvidenceSql } from '../partnerEmployeeEntitlement';
 
 describe('partner employee entitlement is a display projection', () => {
   it('shows 7000 − 2000 = 5000 without calling it paid or leaking cash in controlled reports', () => {
@@ -45,5 +45,23 @@ describe('partner employee entitlement is a display projection', () => {
     expect(pdf).toContain('row.entitlement?.net');
     expect(pdf).not.toContain('row.salaryAndTarget');
     expect(pdf).not.toContain('row.paidSalaryAndAdvances');
+  });
+});
+
+describe('CUT historical display only', () => {
+  it('uses branch-specific historical periods and retains December and foreign branch protection', () => {
+    for (const [branchId,branchCode] of [[1,'GLEEM'],[3,'CAMP_CAESAR']] as const) {
+      for(const [year,month] of [[2025,12],[2026,1],[2026,11]]) expect(useHistoricalPartnerSalaryDisplay({year,month,branchId,branchCode})).toBe(true);
+      for(const [year,month] of [[2026,12],[2027,1],[2026,0],[2026,13]]) expect(useHistoricalPartnerSalaryDisplay({year,month,branchId,branchCode})).toBe(false);
+    }
+    expect(useHistoricalPartnerSalaryDisplay({year:2026,month:11,branchId:7,branchCode:'GLEEM'})).toBe(false);
+    expect(useHistoricalPartnerSalaryDisplay({year:2026,month:11,branchId:1,branchCode:'OTHER'})).toBe(false);
+  });
+  it('retains the original ambiguous net and exposes only the requested historical gross', () => {
+    const row={salaryAndTarget:7000,entitlement:{net:null,basis:'controlled'}};
+    expect(historicalPartnerSalaryDisplay(row,true)).toEqual({historicalSalaryAndTarget:7000});
+    expect(historicalPartnerSalaryDisplay(row,false)).toEqual({});
+    expect(historicalPartnerSalaryDisplay({salaryAndTarget:0},true)).toEqual({historicalSalaryAndTarget:0});
+    expect(row.entitlement.net).toBeNull();
   });
 });

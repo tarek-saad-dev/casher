@@ -20,11 +20,15 @@ export function serializePartnerReport(report: PartnersMonthlyReportResponse, mo
       employeeName: row.employeeName,
       hasSpecialAccounting: row.hasSpecialAccounting,
       entitlement: { net: row.entitlement?.net ?? null },
+      ...(report.employeeSummaryTotals.historicalTotalSalaryAndTarget !== undefined && row.historicalSalaryAndTarget !== undefined
+        ? { historicalSalaryAndTarget: row.historicalSalaryAndTarget } : {}),
     })),
     employeeSummaryTotals: {
       totalShopRevenue: report.employeeSummaryTotals.totalShopRevenue,
       totalPaidSalaryAndAdvances: report.employeeSummaryTotals.totalPaidSalaryAndAdvances,
       totalNetEntitlement: report.employeeSummaryTotals.totalNetEntitlement ?? null,
+      ...(report.employeeSummaryTotals.historicalTotalSalaryAndTarget !== undefined
+        ? { historicalTotalSalaryAndTarget: report.employeeSummaryTotals.historicalTotalSalaryAndTarget } : {}),
     },
     metadata: report.metadata,
     classifiedPartnerSplit: report.classifiedPartnerSplit,
