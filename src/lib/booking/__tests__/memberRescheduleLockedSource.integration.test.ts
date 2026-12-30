@@ -1153,4 +1153,31 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     });
   });
 
+  it('scoped linked queue service start retains claims and done proves actual start before terminal booking claim release',async()=>{
+    const {mutateScopedQueueInTx}=await import('@/lib/booking/claims/scopedQueueLifecycle');
+    const {txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+    const env={...process.env,CUT_SCOPED_SLOT_CLAIMS_MODE:'enforce'};
+    await inTransaction(async tx=>{
+      await readyScopedTest(tx);
+      // Derive a future-ish live interval from SQL's real UTC instant; fixture expands today's
+      // canonical schedule as needed without overriding any production policy.
+      const now=(await tx.request().query('SELECT SYSUTCDATETIME() n')).recordset[0].n as Date;
+      const date=getCairoBusinessDate(now),start=new Date(Math.ceil(now.getTime()/300000)*300000);
+      const end=new Date(start.getTime()+15*60000);
+      const interval={...strictInterval,businessDate:date,startAt:start,endAt:end};
+      await putScopedBooking(tx,9035,interval);
+      const claims=bindBookingSlotClaimTx(tx);await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9035,startAt:start,endAt:end});
+      await tx.request().input('day',mssql.Date,date).input('start',mssql.DateTime2,start).query(
+        "INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes,BranchID,BookingID,ClientID) VALUES(9035,N'FIX-START',7,N'waiting',9,@start,@day,SYSUTCDATETIME(),15,1,9035,7)");
+      const args={ticketId:9035,branchId:1,tenantId:tenant,userId:1,action:'in_service'};
+      expect(await mutateScopedQueueInTx(tx,args,env)).toMatchObject({handled:true,newStatus:'in_service'});
+      expect((await claims.listByBookingId(9035)).length).toBe(3);
+      expect(await mutateScopedQueueInTx(tx,{...args,action:'done'},env)).toMatchObject({handled:true,newStatus:'done'});
+      expect(await mutateScopedQueueInTx(tx,{...args,action:'done'},env)).toMatchObject({handled:true,newStatus:'done'});
+      const proof=await tx.request().query("SELECT Status,ServiceStartedAt,ServiceEndedAt FROM dbo.QueueTickets WHERE QueueTicketID=9035;SELECT Status FROM dbo.Bookings WHERE BookingID=9035;SELECT COUNT(*) n FROM dbo.QueueTicketHistory WHERE QueueTicketID=9035");
+      const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('done');expect(sets[0][0].ServiceStartedAt).toBeTruthy();expect(sets[0][0].ServiceEndedAt).toBeTruthy();expect(sets[1][0].Status).toBe('completed');expect(sets[2][0].n).toBe(2);expect((await claims.listByBookingId(9035)).length).toBe(0);
+    });
+  });
+
 });
