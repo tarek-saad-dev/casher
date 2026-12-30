@@ -183,6 +183,27 @@ async function loadBranchDayHours(
   }
 }
 
+/** Scope-only read admission: the effective day plan must use the same
+ * installed timing as the canonical CUT branch, not the first settings row
+ * of another tenant. Hard OFF retains the legacy timing path byte-for-byte. */
+async function readCutScopedDayPlanTimezone(db:DbLike,branchId:number|null):Promise<string|null>{
+  const {cutScopedClaimsModeConfigured}=await import('@/lib/booking/claims/cutScopedClaimsPolicy');
+  if(!cutScopedClaimsModeConfigured()||branchId===null||![1,3].includes(branchId))return null;
+  const tenant=(process.env.CUT_CLUB_AUTH_TENANT_ID??'').toLowerCase();
+  const pair=await db.request().query<{BranchID:number;BranchCode:string;TenantId:string}>(`
+    SELECT b.BranchID,b.BranchCode,l.TenantId FROM dbo.TblBranch b WITH(HOLDLOCK)
+    JOIN dbo.Location l WITH(HOLDLOCK) ON l.LegacyBranchId=b.BranchID AND l.Status=N'active'
+    WHERE b.BranchID IN(1,3) AND b.IsActive=1 ORDER BY b.BranchID`);
+  const rows=pair.recordset;
+  if(rows.length!==2||rows[0].BranchID!==1||rows[0].BranchCode.toUpperCase()!=='GLEEM'||
+    rows[1].BranchID!==3||rows[1].BranchCode.toUpperCase()!=='CAMP_CAESAR'||
+    rows.some((row:{TenantId:string})=>String(row.TenantId).toLowerCase()!==tenant))throw Error('SCOPED_DAY_PLAN_TIMING_UNPROVEN');
+  const settings=await db.request().input('branch',sql.Int,branchId).query<{Timezone:string}>(`
+    SELECT Timezone FROM dbo.QueueBookingSettings WITH(HOLDLOCK) WHERE BranchID=@branch`);
+  if(settings.recordset.length!==1||settings.recordset[0]?.Timezone!=='Africa/Cairo')throw Error('SCOPED_DAY_PLAN_TIMING_UNPROVEN');
+  return settings.recordset[0].Timezone;
+}
+
 export async function loadEmployeeDayPlanInputsBatch(args: {
   branchId?: number | null;
   empIds: number[];
@@ -199,6 +220,7 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
   const strict=!!args.installedSchemaOnly;
   if(strict&&!onTx)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
   const db = asDb(transaction ?? (await getPool()));
+  const scopedTimezone=await readCutScopedDayPlanTimezone(db,branchId);
 
   const emptyWindows = new Map<number, WorkingWindowRow>();
   const emptyOverrides = new Map<number, ScheduleOverride[]>();
@@ -219,7 +241,7 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
     });
     const attendanceBundle = await loadAttendanceAndAbsentBatch(db, empIds, businessDate,strict);
     const dayOffEmpIds = await loadDayOffEmpIdsBatch(db, empIds, businessDate,strict);
-    const settings = await getGlobalTimingDefaults({ transaction,installedSchemaOnly:strict,strictBranchId:branchId??undefined });
+    const settings = scopedTimezone?{timezone:scopedTimezone}:await getGlobalTimingDefaults({ transaction,installedSchemaOnly:strict,strictBranchId:branchId??undefined });
     const timezone = settings.timezone || SALON_TZ;
     const dailyAdjustmentsMap = await loadDailyAdjustmentsBatch({
       branchId,
@@ -262,7 +284,7 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
     loadFreelanceBookingUnlocks(empIds, businessDate),
     loadAttendanceAndAbsentBatch(db, empIds, businessDate),
     loadDayOffEmpIdsBatch(db, empIds, businessDate),
-    getGlobalTimingDefaults(),
+    scopedTimezone?Promise.resolve({timezone:scopedTimezone}):getGlobalTimingDefaults(),
   ]);
 
   const timezone = settings.timezone || SALON_TZ;

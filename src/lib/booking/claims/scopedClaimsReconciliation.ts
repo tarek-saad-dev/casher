@@ -2,7 +2,7 @@ import 'server-only';
 import {createHash} from 'node:crypto';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
-import {readStoredArrivalInterval,type StoredArrivalInterval} from '@/lib/booking/arrivalDuration';
+import {readScopedCanonicalBookingInterval,type StoredArrivalInterval} from '@/lib/booking/arrivalDuration';
 import {absoluteSlotStartsForInterval} from './slotClaimMath';
 
 const ROW_CAP=250,CLAIM_CAP=20000;
@@ -81,7 +81,7 @@ export async function readScopedClaimsReconciliationInTx(tx:Transaction,tenantId
   const intervals:Interval[]=[];
   counters.activeBookings=bookings.length;
   for(const b of bookings){
-   const interval=readStoredArrivalInterval(b),own=byBooking.get(b.BookingID)??[];
+   const interval=readScopedCanonicalBookingInterval(b),own=byBooking.get(b.BookingID)??[];
    if(!validBinding(b,tenant)||!eq(b.ClientTenant,tenant)||b.ConvertedInvID!==null||b.ConvertedInvType!==null||!interval||
       !exactSlots(own,b.EmpID,b.BranchID,interval.startMs,interval.endMs,c=>c.ClaimType==='BOOKING'&&c.HoldToken===null&&c.ExpiresAtUtc===null&&c.OwnerKey===own[0]?.OwnerKey))counters.bookingClaimMismatches++;
    if(interval)intervals.push({emp:b.EmpID,start:interval.startMs,end:interval.endMs,kind:'booking',bookingId:b.BookingID});

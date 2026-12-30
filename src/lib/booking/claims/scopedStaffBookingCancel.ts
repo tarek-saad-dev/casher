@@ -1,7 +1,7 @@
 import 'server-only';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
-import {readStoredArrivalInterval} from '@/lib/booking/arrivalDuration';
+import {readScopedCanonicalBookingInterval} from '@/lib/booking/arrivalDuration';
 import {cutScopedClaimsModeConfigured,resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx} from './cutScopedClaimsPolicy';
 import {bindBookingSlotClaimTx} from './BookingSlotClaimSqlStore';
 const deny=()=>Error('SCOPED_STAFF_CANCEL_UNPROVEN');
@@ -21,7 +21,7 @@ export async function cancelScopedStaffBookingInTx(tx:Transaction,input:{booking
  const binding={tenantId:input.tenantId,branchId:row.BranchID,empId:row.AssignedEmpID};
  if(await resolveCutScopedClaimModeInTx(tx,binding,env)!=='cut_enforce')return {handled:false};
  if(input.branchId!==row.BranchID||String(row.TenantId).toLowerCase()!==input.tenantId.toLowerCase()||row.QueueTicketID!==null||row.ConvertedInvID!==null||row.ConvertedInvType!==null)throw deny();
- const interval=readStoredArrivalInterval(row);if(!interval)throw deny();
+ const interval=readScopedCanonicalBookingInterval(row);if(!interval)throw deny();
  const claims=bindBookingSlotClaimTx(tx),status=String(row.Status).toLowerCase();
  const response={handled:true as const,empId:row.AssignedEmpID,branchId:row.BranchID,businessDate:row.BusinessDate};
  if(['cancelled','canceled'].includes(status)){

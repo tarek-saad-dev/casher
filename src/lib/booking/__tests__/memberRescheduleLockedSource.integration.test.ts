@@ -1558,7 +1558,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     try{
       const {POST}=await import('@/app/api/bookings/route');
       const day=shiftBusinessDate(getCairoBusinessDate(),8),body={clientId:7,empId:9,bookingDate:day,startTime:'15:00',endTime:'15:30',status:'confirmed',source:'phone',services:[{proId:77,qty:1,empId:9}]};
-      const request=(b:Record<string,unknown>)=>new NextRequest('https://fixture.invalid/api/bookings',{method:'POST',headers:{'idempotency-key':'fixture-staff-canonical-insert-01'},body:JSON.stringify(b)});
+      const request=(b:Record<string,unknown>,key='fixture-staff-canonical-insert-01')=>new NextRequest('https://fixture.invalid/api/bookings',{method:'POST',headers:{'idempotency-key':key},body:JSON.stringify(b)});
       const clientBefore=await pool!.request().query('SELECT Name,Mobile,TenantId FROM dbo.TblClient WHERE ClientID=7;SELECT COUNT(*) n FROM dbo.TblClient');
       const first=await POST(request(body)),firstData=await first.json();expect(first.status,JSON.stringify(firstData)+' '+fixtureError).toBe(201);expect(firstData).toMatchObject({idempotentReplay:false});bookingId=Number(firstData.bookingId);expect(bookingId).toBeGreaterThanOrEqual(11000);
       const replay=await POST(request(body));expect(replay.status).toBe(201);expect(await replay.json()).toMatchObject({bookingId,idempotentReplay:true});
@@ -1569,9 +1569,97 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       expect(sets[0][0]).toMatchObject({ClientID:7,BranchID:1,AssignedEmpID:9,Status:'confirmed',Source:'phone',CreatedByUserID:1});expect(String(sets[0][0].TenantId).toLowerCase()).toBe(tenant);
       expect(sets[1][0].n).toBe(6);expect(sets[2][0]).toMatchObject({ProID:77,EmpID:9,Qty:1,Price:200,DurationMinutes:30});expect(sets[3][0].n).toBe(1);
       expect(sets[4]).toEqual(before[0]);expect(sets[5]).toEqual(before[1]);
+      // Canonical after-midnight booking persists calendar BookingDate = operational date + 1.
+      // Actual source writer, exact claims and lifecycle helpers must agree without altering OFF legacy parsing.
+      const now=(await pool!.request().query('SELECT SYSUTCDATETIME() n')).recordset[0].n as Date;
+      const nightDay=getCairoBusinessDate(now),hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(now));
+      const nightTime=hour<4?'04:30':'01:00',nightEnd=hour<4?'05:00':'01:30';
+      await pool!.request().query("UPDATE dbo.TblBranch SET DefaultOpenTime='18:00',DefaultCloseTime='06:00',UpdatedAt=SYSUTCDATETIME() WHERE BranchID=1;UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime='18:00',EndTime='06:00' WHERE EmpID=9 AND BranchID=1;UPDATE dbo.TblEmp SET DefaultCheckInTime='18:00',DefaultCheckOutTime='06:00' WHERE EmpID=9;DELETE dbo.TblEmpWorkSchedule WHERE EmpID=9;INSERT dbo.TblEmpWorkSchedule(EmpID,DayOfWeek,IsWorkingDay,StartTime,EndTime) SELECT 9,d,1,'18:00','06:00' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d)");
+      const {invalidatePublicBookingBranchContextCache}=await import('@/lib/booking/publicBookingBranchContext');invalidatePublicBookingBranchContextCache('GLEEM');
+      const {resolveEmployeeDayPlansBatch}=await import('@/lib/availability/resolveEmployeeDayPlan');
+      const plan=(await resolveEmployeeDayPlansBatch({empIds:[9],businessDate:nightDay,branchId:1,source:'operations'})).get(9);
+      const target=businessDateTimeToEpochMs({businessDate:nightDay,clockTimeHhmm:nightTime,calendarDayOffset:1});
+      expect(plan?.effectiveWindows.some(w=>w.startMs<=target&&w.endMs>=target+1800000),JSON.stringify({weekly:plan?.weeklyWindows,windows:plan?.effectiveWindows,attendance:plan?.attendanceState,warnings:plan?.warnings,target,nightDay})).toBe(true);
+      const night=await POST(request({...body,bookingDate:nightDay,startTime:nightTime,endTime:nightEnd,dayOffset:1},'fixture-staff-overnight-02'));
+      const nightData=await night.json();expect(night.status,JSON.stringify(nightData)+' '+fixtureError).toBe(201);const nightId=Number(nightData.bookingId);
+      const raw=(await pool!.request().input('id',mssql.Int,nightId).query("SELECT CONVERT(char(10),BookingDate,23) CalendarDate,CONVERT(char(10),PublicWorkDate,23) WorkDate,PublicDayOffset FROM dbo.Bookings WHERE BookingID=@id")).recordset[0];
+      expect(raw).toMatchObject({CalendarDate:shiftBusinessDate(nightDay,1),WorkDate:nightDay,PublicDayOffset:1});
+      const {cancelScopedStaffBookingInTx}=await import('../claims/scopedStaffBookingCancel');
+      const {restoreScopedBookingInTx}=await import('../claims/scopedBookingRestore');
+      const {arriveScopedBookingInTx}=await import('../claims/scopedBookingArrival');
+      const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore');
+      const args={bookingId:nightId,tenantId:tenant,branchId:1,userId:1};
+      await inTransaction(async tx=>{
+        const claims=bindBookingSlotClaimTx(tx);expect((await claims.listByBookingId(nightId)).length).toBe(6);
+        expect(await cancelScopedStaffBookingInTx(tx,{...args,reason:'overnight fixture'})).toMatchObject({handled:true,cancelled:true,businessDate:nightDay});
+        expect((await claims.listByBookingId(nightId)).length).toBe(0);
+        expect(await restoreScopedBookingInTx(tx,args)).toMatchObject({handled:true,restored:true,businessDate:nightDay});
+        expect((await claims.listByBookingId(nightId)).length).toBe(6);
+        const arrival=await arriveScopedBookingInTx(tx,{...args,priority:1});
+        expect(arrival).toMatchObject({handled:true,created:true,businessDate:nightDay});
+        if(!arrival.handled)throw Error('expected scoped arrival');
+        const linked=await tx.request().input('id',mssql.Int,arrival.queueTicketId).query("SELECT BookingID,DurationMinutes,CONVERT(char(10),QueueDate,23) QueueDate,EstimatedStartTime FROM dbo.QueueTickets WHERE QueueTicketID=@id");
+        expect(linked.recordset[0]).toMatchObject({BookingID:nightId,DurationMinutes:30,QueueDate:nightDay});
+        expect((await claims.listByBookingId(nightId)).length).toBe(6);
+      });
+
     }finally{
       allowFixturePool=false;for(const spy of [branchGuard,internalGuard,actorGuard,hookGuard,bridgeSpy])spy.mockRestore();
       await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID>=11000;DELETE dbo.BookingServices WHERE BookingID>=11000;DELETE dbo.Bookings WHERE BookingID>=11000;UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
+      if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
+      if(global===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=global;
+    }
+  },60000);
+
+  it('actual scoped legacy staff PATCH confirms, moves to exact overnight calendar slot, and marks missed booking no-show atomically',async()=>{
+    const ctx=await import('@/lib/branch/context'),session=await import('@/lib/session'),ops=await import('@/lib/branch/opsWriteBranch'),composition=await import('@/lib/bookingSchedulingComposition');
+    const signed={branchId:1,branchCode:'GLEEM',tenantId:tenant,userId:1,canOperate:true};
+    const branchGuard=vi.spyOn(ctx,'requireActiveBranchContext').mockResolvedValue(signed as Awaited<ReturnType<typeof ctx.requireActiveBranchContext>>);
+    const sessionGuard=vi.spyOn(session,'getSession').mockResolvedValue({UserID:1,TenantId:tenant} as Awaited<ReturnType<typeof session.getSession>>);
+    const owner=vi.spyOn(ops,'userCanManageOpsBranchRecord').mockResolvedValue(true);
+    const staff={actorType:'staff' as const,actorId:'1',tenantId:tenant,membershipId:'fixture-member',viewLocationId:null};
+    const actorGuard=vi.spyOn(composition,'buildStaffActorContext').mockResolvedValue(staff);
+    const actualHooks=createSchedulingPortHooks({tenantId:tenant,actor:staff,occupancy:createLegacyWorkforceOccupancyAdapter(tenant),
+      publishOutbox:(tx,event)=>publishPlatformOutboxEvent(tx,{tenantId:tenant,...event})} as BookingSchedulingPorts);
+    const hookGuard=vi.spyOn(composition,'buildSchedulingPortHooksForActor').mockResolvedValue(actualHooks);
+    const {bindBookingSlotClaimTx}=await import('../claims/BookingSlotClaimSqlStore'),{txClaimBookingInterval}=await import('../claims/slotClaimOps');
+    const old=process.env.CUT_SCOPED_SLOT_CLAIMS_MODE,global=process.env.BOOKING_V2_SLOT_CLAIMS_MODE;
+    process.env.CUT_SCOPED_SLOT_CLAIMS_MODE='enforce';process.env.BOOKING_V2_SLOT_CLAIMS_MODE='off';
+    const day=shiftBusinessDate(getCairoBusinessDate(),9),past=shiftBusinessDate(getCairoBusinessDate(),-1);
+    const start=new Date(businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'20:00',calendarDayOffset:0})),end=new Date(start.getTime()+1800000);
+    const missed=new Date(businessDateTimeToEpochMs({businessDate:past,clockTimeHhmm:'19:00',calendarDayOffset:0}));
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await readyScopedTest(seed);
+      await seed.request().query("UPDATE dbo.TblEmpBranchWorkSchedule SET StartTime='18:00',EndTime='06:00' WHERE EmpID=9 AND BranchID=1");
+      await putScopedBooking(seed,9060,{...strictInterval,businessDate:day,startAt:start,endAt:end});
+      await putScopedBooking(seed,9061,{...strictInterval,businessDate:past,startAt:missed,endAt:new Date(missed.getTime()+1800000)});
+      await seed.request().input('day',mssql.Date,day).input('past',mssql.Date,past).query("UPDATE dbo.Bookings SET Status=N'pending',BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='20:00',EndTime='20:30',Source=N'phone' WHERE BookingID=9060;UPDATE dbo.Bookings SET BookingDate=@past,PublicWorkDate=@past,PublicDayOffset=0,StartTime='19:00',EndTime='19:30',Source=N'phone' WHERE BookingID=9061;INSERT dbo.BookingServices(BookingID,ProID,EmpID,Qty,Price,DurationMinutes) VALUES(9060,77,9,1,200,30),(9061,77,9,1,200,30)");
+      const claims=bindBookingSlotClaimTx(seed);await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9060,startAt:start,endAt:end});await txClaimBookingInterval(claims,{empId:9,branchId:1,bookingId:9061,startAt:missed,endAt:new Date(missed.getTime()+1800000)});
+      await seed.commit();
+    }catch(err){await seed.rollback();throw err;}
+    allowFixturePool=true;
+    try{
+      const {PATCH}=await import('@/app/api/bookings/[id]/route');
+      const patch=async(id:number,body:Record<string,unknown>)=>PATCH(new NextRequest('https://fixture.invalid/api/bookings/'+id,{method:'PATCH',body:JSON.stringify(body)}),{params:Promise.resolve({id:String(id)})});
+      const confirmed=await patch(9060,{action:'confirm'});expect(confirmed.status).toBe(200);
+      const replay=await patch(9060,{action:'confirm'});expect(replay.status).toBe(200);
+      const initial=await pool!.request().query("SELECT Status FROM dbo.Bookings WHERE BookingID=9060;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9060");let rows=initial.recordsets as Array<Array<Record<string,unknown>>>;expect(rows[0][0].Status).toBe('confirmed');expect(rows[1][0].n).toBe(6);
+      const rejected=await patch(9060,{action:'no_show'});expect(rejected.status).toBeGreaterThanOrEqual(400);
+      const moved=await patch(9060,{action:'reschedule',rescheduleDate:shiftBusinessDate(day,1),rescheduleTime:'01:00',empId:9});expect(moved.status,JSON.stringify(await moved.clone().json())).toBe(200);
+      const target=businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'01:00',calendarDayOffset:1});
+      const after=await pool!.request().query("SELECT Status,CONVERT(char(10),BookingDate,23) CalendarDate,CONVERT(char(10),PublicWorkDate,23) WorkDate,PublicDayOffset,AbsoluteStartUtc FROM dbo.Bookings WHERE BookingID=9060;SELECT AbsoluteSlotStartUtc FROM dbo.TblBookingSlotClaim WHERE BookingID=9060 ORDER BY AbsoluteSlotStartUtc");
+      rows=after.recordsets as Array<Array<Record<string,unknown>>>;expect(rows[0][0]).toMatchObject({Status:'rescheduled',CalendarDate:shiftBusinessDate(day,1),WorkDate:day,PublicDayOffset:1});expect(new Date(String(rows[0][0].AbsoluteStartUtc)).getTime()).toBe(target);expect(rows[1].map(x=>new Date(String(x.AbsoluteSlotStartUtc)).getTime())).toEqual(absoluteSlotStartsForInterval({startAt:new Date(target),endAt:new Date(target+1800000)}));
+      const publicApi=await import('@/apps/booking/public'),realMove=publicApi.rescheduleOpsBooking;let replayError='';
+      const replayProbe=vi.spyOn(publicApi,'rescheduleOpsBooking').mockImplementation(async input=>{try{return await realMove(input)}catch(err){replayError=String(err);throw err;}});
+      try{const replayMove=await patch(9060,{action:'reschedule',rescheduleDate:shiftBusinessDate(day,1),rescheduleTime:'01:00',empId:9});expect(replayMove.status,replayError).toBe(200);}finally{replayProbe.mockRestore();}
+      const replayProof=await pool!.request().query("SELECT Notes FROM dbo.Bookings WHERE BookingID=9060;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9060");const replayRows=replayProof.recordsets as Array<Array<Record<string,unknown>>>;expect(String(replayRows[0][0].Notes).split('تعديل وقت بالسحب').length).toBe(2);expect(replayRows[1][0].n).toBe(6);
+      const noshow=await patch(9061,{action:'no_show'});expect(noshow.status).toBe(200);expect((await patch(9061,{action:'no_show'})).status).toBe(200);
+      const missedProof=await pool!.request().query("SELECT Status FROM dbo.Bookings WHERE BookingID=9061;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=9061");
+      rows=missedProof.recordsets as Array<Array<Record<string,unknown>>>;expect(rows[0][0].Status).toBe('no_show');expect(rows[1][0].n).toBe(0);
+    }finally{
+      allowFixturePool=false;for(const spy of [branchGuard,sessionGuard,owner,actorGuard,hookGuard])spy.mockRestore();
+      await pool!.request().query("DELETE dbo.TblBookingSlotClaim WHERE BookingID IN(9060,9061);DELETE dbo.BookingServices WHERE BookingID IN(9060,9061);DELETE dbo.Bookings WHERE BookingID IN(9060,9061);UPDATE dbo.TblBranch SET BranchCode=N'INACTIVE',IsActive=0 WHERE BranchID=3;UPDATE dbo.Location SET Status=N'inactive' WHERE LegacyBranchId=3");
       if(old===undefined)delete process.env.CUT_SCOPED_SLOT_CLAIMS_MODE;else process.env.CUT_SCOPED_SLOT_CLAIMS_MODE=old;
       if(global===undefined)delete process.env.BOOKING_V2_SLOT_CLAIMS_MODE;else process.env.BOOKING_V2_SLOT_CLAIMS_MODE=global;
     }

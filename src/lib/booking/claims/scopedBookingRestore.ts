@@ -1,7 +1,7 @@
 import 'server-only';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
-import {readStoredArrivalInterval} from '@/lib/booking/arrivalDuration';
+import {readScopedCanonicalBookingInterval} from '@/lib/booking/arrivalDuration';
 import {assertEmployeeIntervalAvailable} from '@/lib/scheduleIntegrity';
 import {cutScopedClaimsModeConfigured,resolveCutScopedClaimModeInTx,assertExactScopedBookingClaimsInTx} from './cutScopedClaimsPolicy';
 import {bindBookingSlotClaimTx} from './BookingSlotClaimSqlStore';
@@ -26,7 +26,7 @@ export async function restoreScopedBookingInTx(tx:Transaction,input:{bookingId:n
  if(await resolveCutScopedClaimModeInTx(tx,binding,env)!=='cut_enforce')return {handled:false};
  if(row.BranchID!==input.branchId||String(row.TenantId).toLowerCase()!==input.tenantId.toLowerCase()||
    row.ConvertedInvID!==null||row.ConvertedInvType!==null||row.QueueTicketID!==null)throw deny();
- const canonical=readStoredArrivalInterval(row);
+ const canonical=readScopedCanonicalBookingInterval(row);
  if(!canonical||canonical.durationMinutes>1440||canonical.startMs<=new Date(row.Now).getTime())throw deny();
  const startAt=new Date(canonical.startMs),endAt=new Date(canonical.endMs),businessDate=row.BusinessDate;
  const status=String(row.Status).toLowerCase();
