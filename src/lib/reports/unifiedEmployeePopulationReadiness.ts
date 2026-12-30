@@ -1,5 +1,6 @@
 import 'server-only';
 import {getPool,sql} from '@/lib/db';
+import type {Transaction} from 'mssql';
 import {readUnifiedEmployeeExpenseDraftBalance,readUnifiedEmployeeExpenseDraftSources} from '@/lib/reports/unifiedEmployeeExpenseSqlDraft';
 import {planUnifiedEmployeeExpense,type EmployeeExpenseScope} from '@/lib/reports/unifiedEmployeeExpenseAllocation';
 
@@ -9,7 +10,7 @@ const EVIDENCE_TABLES=['EmployeeExpenseAllocationEvent','EmployeeExpenseAllocati
 export class UnifiedPopulationReadinessError extends Error{constructor(message:string,readonly statusCode:403|409|503=503){super(message);}}
 const unavailable=()=>new UnifiedPopulationReadinessError('تعذر إثبات جاهزية الأرصدة للفرع؛ لم يتم تغيير أي حساب',503);
 const exact=(value:unknown)=>{if(value===null||value===undefined||!Number.isSafeInteger(Number(value)))throw unavailable();return Number(value);};
-function bind(tx:sql.Transaction,s:ReadinessScope){return new sql.Request(tx).input('tenant',sql.UniqueIdentifier,s.tenantId).input('branch',sql.Int,s.branchId).input('actor',sql.Int,s.actorUserId).input('month',sql.Char(7),s.payrollMonth);}
+function bind(tx:Transaction,s:ReadinessScope){return new sql.Request(tx).input('tenant',sql.UniqueIdentifier,s.tenantId).input('branch',sql.Int,s.branchId).input('actor',sql.Int,s.actorUserId).input('month',sql.Char(7),s.payrollMonth);}
 /** Bounded diagnostic only; never an activation decision and never a source write.
  * Caller is an authenticated manager with active branch report permission.
  * A coherent serializable read uses short lock timeout and small account/time
@@ -71,7 +72,7 @@ export async function readUnifiedEmployeePopulationReadiness(scope:ReadinessScop
        SELECT TOP(2) MigrationId,MigrationKey,Checksum FROM dbo.DrvoSchemaMigration WHERE MigrationId=70 OR MigrationKey=N'unified-employee-expense-evidence';
      ELSE SELECT CAST(NULL AS int) MigrationId,CAST(NULL AS nvarchar(64)) MigrationKey,CAST(NULL AS nvarchar(64)) Checksum WHERE 1=0;`);
    const row=registry.recordset[0];
-   if(registry.recordset.length===1&&Number(row.MigrationId)===70&&row.MigrationKey==='unified-employee-expense-evidence'&&/^[0-9a-f]{64}$/i.test(String(row.Checksum)))schemaState='registered';
+   if(registry.recordset.length===1&&Number(row.MigrationId)===70&&row.MigrationKey==='unified-employee-expense-evidence'&&row.Checksum==='875ba25942c5f954566db3dd0146205a2502f1297a2706bd2b53356173c8ef64')schemaState='registered';
   }
   if(schemaState==='registered'){
    // Account union is internal only; no employee identifiers in the response.

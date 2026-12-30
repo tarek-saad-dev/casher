@@ -432,7 +432,7 @@ async function mainUnified(){
     // Fixture-only registered-schema marker permits actual source proof reads.
     // It is NOT an approval or real 070 migration proof.
     await migrate('db/drvo-migrations/000-registry/schema.sql');
-    await batch("INSERT dbo.DrvoSchemaMigration(MigrationId,MigrationKey,Name,Checksum) VALUES(70,N'unified-employee-expense-evidence',N'Synthetic fixture marker only',REPLICATE(N'a',64))");
+    await batch("INSERT dbo.DrvoSchemaMigration(MigrationId,MigrationKey,Name,Checksum) VALUES(70,N'unified-employee-expense-evidence',N'Synthetic fixture marker only',N'875ba25942c5f954566db3dd0146205a2502f1297a2706bd2b53356173c8ef64')");
     await batch("IF COL_LENGTH('dbo.TblEmp','EmploymentType') IS NULL ALTER TABLE dbo.TblEmp ADD EmploymentType nvarchar(20); IF COL_LENGTH('dbo.TblEmp','IsPayrollEnabled') IS NULL ALTER TABLE dbo.TblEmp ADD IsPayrollEnabled bit;");
     await batch("CREATE TABLE dbo.TblEmpBranchPayrollPlan(PlanID int IDENTITY PRIMARY KEY,EmpID int,BranchID int,PayType nvarchar(20),MonthlySalary decimal(12,2),HourlyRate decimal(12,4),DailyRate decimal(12,2),EffectiveFrom date,EffectiveTo date,IsActive bit);");
     await batch("INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES(7,1,N'monthly',50,'"+sourceMonth+"-01',1),(8,2,N'monthly',50,'"+sourceMonth+"-01',1)");
