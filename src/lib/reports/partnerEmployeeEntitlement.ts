@@ -53,3 +53,18 @@ export const partnerWithdrawalEvidenceSql = `
     AND EXISTS (SELECT 1 FROM dbo.Location b WHERE b.LegacyBranchId=@branchId AND b.TenantId=@tenantId)
   GROUP BY l.EmpID
 `;
+
+/** CUT's historical report display used salary plus target before Dec 2026.
+ * Scope the exception to the two existing legacy branch identities. Never
+ * change the underlying entitlement evidence, payroll, treasury or P&L.
+ */
+export function useHistoricalPartnerSalaryDisplay(input: {year:number; month:number; branchId:number; branchCode:string}): boolean {
+  const {year,month,branchId,branchCode}=input;
+  return Number.isInteger(year) && Number.isInteger(month) && month>=1 && month<=12
+    && (year<2026 || (year===2026 && month<12))
+    && ((branchId===1 && branchCode==='GLEEM') || (branchId===3 && branchCode==='CAMP_CAESAR'));
+}
+
+export function historicalPartnerSalaryDisplay(row: {salaryAndTarget:number}, enabled:boolean): {historicalSalaryAndTarget?:number} {
+  return enabled ? {historicalSalaryAndTarget:row.salaryAndTarget} : {};
+}

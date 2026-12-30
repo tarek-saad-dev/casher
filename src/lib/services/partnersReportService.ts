@@ -19,7 +19,7 @@ import { removePartnerProductCash } from '@/lib/reports/partnerProductProjection
 import { ordinaryPartnerWithdrawalsAfterProductAllocation } from '@/lib/services/productTargetPayoutAllocationService';
 import { getEmployeeLedgerSummary } from '@/lib/services/employeeLedgerService';
 import { getPartnerEntitlementEvidence } from '@/lib/services/partnerEntitlementEvidenceService';
-import { projectPartnerEntitlement } from '@/lib/reports/partnerEmployeeEntitlement';
+import { projectPartnerEntitlement, useHistoricalPartnerSalaryDisplay, historicalPartnerSalaryDisplay } from '@/lib/reports/partnerEmployeeEntitlement';
 import {
   computeEmployeeWithdrawalBuckets,
   computePartnersAdvanceExcess,
@@ -166,8 +166,10 @@ export async function buildPartnersMonthlyReport(
     tenantId, branchId, payrollMonth: ledgerMonth, start: period.startDate, end: period.endDate,
     includeCash: numbersMode === 'live',
   });
+  const historicalSalaryDisplay = useHistoricalPartnerSalaryDisplay({year,month,branchId:branch.branchId,branchCode:branch.branchCode});
   const employeeSummary = legacyEmployeeSummary.map(row => ({
     ...row,
+    ...historicalPartnerSalaryDisplay(row,historicalSalaryDisplay),
     entitlement: projectPartnerEntitlement({
       gross: row.salaryAndTarget,
       evidence: entitlementEvidence.get(row.employeeId) ?? { deductions: 0, verifiedPeriodWithdrawals: null },
@@ -176,6 +178,7 @@ export async function buildPartnersMonthlyReport(
   }));
 
   const employeeSummaryTotals = {
+    ...(historicalSalaryDisplay ? { historicalTotalSalaryAndTarget: roundMoney(legacyEmployeeSummary.reduce((sum,row)=>sum+row.salaryAndTarget,0)) } : {}),
     ...(numbersMode === 'live' ? { totalEntitlementDeductions: employeeSummary.some(row => row.entitlement.net === null) ? null : roundMoney(employeeSummary.reduce((sum, row) => sum + (row.entitlement.basis === 'ledger' ? (row.entitlement.deductions ?? 0) : 0), 0)) } : {}),
     totalNetEntitlement: employeeSummary.some(row => row.entitlement.net === null) ? null : roundMoney(employeeSummary.reduce((sum, row) => sum + (row.entitlement.net ?? 0), 0)),
     totalShopRevenue: roundMoney(
