@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
-import { periodTreasuryLivePolicySql, TREASURY_PERIOD_LIVE_FROM } from '@/lib/treasury/periodTreasuryLivePolicySql';
+import { periodTreasuryDateKeys, periodTreasuryLivePolicySql, TREASURY_PERIOD_LIVE_FROM } from '@/lib/treasury/periodTreasuryLivePolicySql';
 import { buildTreasuryIncomeBreakdown } from '@/lib/treasury/incomeBreakdown';
 import { resolveLegacyBranchTenantId, tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 import { isTenantContextError, TenantContextError } from '@/platform/tenant/tenantContext';
@@ -313,10 +313,7 @@ export async function GET(request: NextRequest) {
       }
 
       // Walk every calendar day from monthStart → monthEnd accumulating running totals
-      const cursor = new Date(monthStart + 'T00:00:00');
-      const endDate = new Date(monthEnd + 'T00:00:00');
-      while (cursor <= endDate) {
-        const dk = cursor.toISOString().split('T')[0];
+      for (const dk of periodTreasuryDateKeys(monthStart, monthEnd)) {
         if (mtdByDate[dk]) {
           runIncome  += mtdByDate[dk].income;
           runExpense += mtdByDate[dk].expense;
@@ -341,7 +338,6 @@ export async function GET(request: NextRequest) {
             paymentTotals: pmSnapshot,
           };
         }
-        cursor.setDate(cursor.getDate() + 1);
       }
     }
 

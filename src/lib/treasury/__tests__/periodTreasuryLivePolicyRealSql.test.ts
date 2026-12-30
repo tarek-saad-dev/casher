@@ -82,9 +82,14 @@ it.skipIf(!password)('executes exact report SQL: preserves old history; excludes
       return { input(name:string,type:any,value:any) { req.input(name,type,value); return this; }, query(query:string) { seen.push(query); return req.query(query); } };
     }});
     setCashMoveReversalColumnsCacheForTests(true);
+    const tz=process.env.TZ;
+    const lastHistoricLocalKey=new Date('2026-11-30T00:00:00').toISOString().slice(0,10);
+    if(tz==='Africa/Cairo')expect(lastHistoricLocalKey).toBe('2026-11-29');
+    if(tz==='UTC')expect(lastHistoricLocalKey).toBe('2026-11-30');
+    const historicMtd=lastHistoricLocalKey==='2026-11-30'?140:0;
     const mixed = await call('2026-11-30','2026-12-02');
     expect(mixed.days).toMatchObject([
-      {date:'2026-11-30',totalIncome:140,totalExpense:0,transactionsCount:2,paymentTotals:{'1':100,'2':40},monthToDateIncome:140},
+      {date:'2026-11-30',totalIncome:140,totalExpense:0,transactionsCount:2,paymentTotals:{'1':100,'2':40},monthToDateIncome:historicMtd},
       {date:'2026-12-01',totalIncome:235,totalExpense:55,transactionsCount:7,paymentTotals:{'1':10,'2':170},monthToDateIncome:235},
       {date:'2026-12-02',totalIncome:0,totalExpense:12.34,transactionsCount:1,paymentTotals:{'1':0,'2':-12.34},monthToDateIncome:235},
     ]);
@@ -108,6 +113,9 @@ it.skipIf(!password)('executes exact report SQL: preserves old history; excludes
     const historic=await call('2026-11-30','2026-11-30');
     expect(historic.summary.totalIncome).toBe(140);
     expect(historic.summary.transactionsCount).toBe(2);
+    expect(historic.days[0].monthToDateIncome).toBe(historicMtd);
+    expect(mixed.days[2].monthToDateIncome).toBeCloseTo(235,2);
+    expect(mixed.days[2].monthToDateExpense).toBeCloseTo(67.34,2);
     const bad=await GET(new NextRequest('https://example.test/api/treasury/period-summary?dateFrom=2026-02-30&dateTo=2026-12-02'));
     expect(bad.status).toBe(400);
     await pool.request().batch("INSERT dbo.Location VALUES(NEWID(),'abc00000-0000-4000-8000-000000000002',1,N'FixtureDuplicate',N'Africa/Cairo',N'active');");

@@ -42,6 +42,9 @@ jobs:
             sleep 2
           done
           test "$ready" -eq 1
-          sql -d master -Q 'CREATE DATABASE CasherTreasuryPeriodSmoke'
           export TREASURY_PERIOD_DISPOSABLE_PASSWORD="$MSSQL_SA_PASSWORD"
-          docker run --rm --network "container:$name" -v "$GITHUB_WORKSPACE:/work" -w /work -e TREASURY_PERIOD_DISPOSABLE_PASSWORD node:22-bookworm node node_modules/vitest/vitest.mjs run src/lib/treasury/__tests__/periodTreasuryLivePolicyRealSql.test.ts
+          for tz in UTC Africa/Cairo; do
+            sql -d master -Q 'CREATE DATABASE CasherTreasuryPeriodSmoke'
+            docker run --rm --network "container:$name" -v "$GITHUB_WORKSPACE:/work" -w /work -e TREASURY_PERIOD_DISPOSABLE_PASSWORD -e TZ="$tz" node:22-bookworm node node_modules/vitest/vitest.mjs run src/lib/treasury/__tests__/periodTreasuryLivePolicyRealSql.test.ts
+            sql -d master -Q 'DROP DATABASE CasherTreasuryPeriodSmoke'
+          done
