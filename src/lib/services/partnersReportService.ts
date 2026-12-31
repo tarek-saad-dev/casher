@@ -65,7 +65,7 @@ export type PartnersReportNumbersMode = 'controlled' | 'live';
 
 export type BuildPartnersMonthlyReportOptions = {
   /**
-   * `controlled` (default): apply stored employee overrides + standing barber −10%.
+   * `controlled` (default): apply stored employee overrides + applicable standing barber −10%.
    * `live`: system numbers only — no override file, no barber discount.
    */
   numbersMode?: PartnersReportNumbersMode;
@@ -164,6 +164,7 @@ export async function buildPartnersMonthlyReport(
     productEvidence,
     unifiedPartnerProof,
     numbersMode,
+    reportScope: { tenantId, branchId: branch.branchId, branchCode: branch.branchCode },
   });
 
   const entitlementEvidence = await getPartnerEntitlementEvidence({
@@ -329,6 +330,7 @@ export async function buildPartnersEmployeeControlSheet(
     productEvidence,
     unifiedPartnerProof,
     numbersMode: 'controlled',
+    reportScope: { tenantId, branchId: branch.branchId, branchCode: branch.branchCode },
   });
 
   return {
@@ -338,6 +340,26 @@ export async function buildPartnersEmployeeControlSheet(
     employees: controlRows,
     overridesRevision: partnersOverridesRevision(partnerOverrides, ledgerMonth),
   };
+}
+
+type PartnerAdjustmentScope = { tenantId: string; branchId: number; branchCode: string };
+
+/**
+ * Owner policy effective December 2026: CUT's Camp Caesar starts from the system
+ * revenue, not the legacy automatic barber discount. Require the configured CUT
+ * identity and the authoritative active tenant/branch mapping already resolved
+ * by both callers. No persisted override, historical period or other tenant is
+ * rewritten. This is separate from partner management fee settings.
+ */
+function hasStandingBarberDiscount(year: number, month: number, scope?: PartnerAdjustmentScope): boolean {
+  const cutTenant = process.env.CUT_CLUB_AUTH_TENANT_ID;
+  const exactCutCamp = !!scope && !!cutTenant &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cutTenant) &&
+    scope.tenantId.toLowerCase() === cutTenant.toLowerCase() &&
+    scope.branchId === 3 && scope.branchCode === 'CAMP_CAESAR';
+  const effective = Number.isInteger(year) && Number.isInteger(month) && month >= 1 && month <= 12 &&
+    (year > 2026 || (year === 2026 && month >= 12));
+  return !(exactCutCamp && effective);
 }
 
 /** Exported for unit tests: builds partners employee account rows from month inputs + ledger. */
@@ -369,6 +391,7 @@ export function mapPartnersEmployeeRows(input: {
   productEvidence?:PartnerProductEvidence;
   unifiedPartnerProof?:ReadonlyMap<number,UnifiedPartnerProjectionProof>;
   numbersMode?: PartnersReportNumbersMode;
+  reportScope?: PartnerAdjustmentScope;
 }) {
   const {
     year,
@@ -384,6 +407,7 @@ export function mapPartnersEmployeeRows(input: {
     numbersMode = 'controlled',
   } = input;
   const useLiveNumbers = numbersMode === 'live';
+  const standingBarberDiscount = !useLiveNumbers && hasStandingBarberDiscount(year, month, input.reportScope);
 
   const actualRevenueById = new Map(
     actualRevenueByEmployee.map((row) => [row.employeeId, row])
@@ -485,8 +509,8 @@ export function mapPartnersEmployeeRows(input: {
       salaryAndTarget: liveSalaryAndTarget,
       advanceExcess: liveAdvanceExcess,
       isServiceWorker,
-      // Live mode skips the standing barber −10% as well as stored overrides.
-      isBarber: useLiveNumbers ? false : isBarber,
+      // Actual role is retained separately; only the applicable default is passed here.
+      isBarber: standingBarberDiscount && isBarber,
     });
 
     const employeeName =
@@ -522,7 +546,7 @@ export function mapPartnersEmployeeRows(input: {
           ledgerSalary,
           ledgerTarget,
         },
-        override: displayEmployeeOverride(override, isBarber),
+        override: displayEmployeeOverride(override, standingBarberDiscount && isBarber),
       } satisfies PartnersEmployeeControlRow,
     };
   });
