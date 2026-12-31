@@ -101,6 +101,11 @@ export async function GET(req: NextRequest) {
       branchName: sheet.branchName,
       employees: sheet.employees,
       revision: sheet.overridesRevision,
+      // Inventory is only available from the canonical CUT branch control sheet; never
+      // pass it across a different signed tenant/branch if the read binding drifts.
+      ...(sheet.branchId === access.branch.branchId && sheet.branchCode === access.branch.branchCode &&
+          !!access.branch.tenantId && access.branch.tenantId.toLowerCase() === process.env.CUT_CLUB_AUTH_TENANT_ID?.toLowerCase() &&
+          sheet.storedOverridePeriods !== undefined ? { storedOverridePeriods: sheet.storedOverridePeriods } : {}),
       presetEmployees: PARTNERS_OVERRIDE_PRESET_EMPLOYEES,
       catalog,
     }, { headers: { 'Cache-Control': 'private, no-store' } });

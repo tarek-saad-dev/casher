@@ -233,6 +233,37 @@ export function hasEmployeeOverrideValues(override: EmployeeMonthlyOverride | un
   );
 }
 
+export type StoredPartnerOverridePeriod = {
+  monthKey: string;
+  numericOverrideCount: number;
+  noteOnlyCount: number;
+  /** Explicit stored revenue rule, not evidence of whether it was originally intentional. */
+  storedTenPercentRevenueCount: number;
+};
+
+/** Aggregate inventory of an already branch-scoped map; never expose employee identities, values or notes. */
+export function summarizeStoredPartnerOverridePeriods(overrides: PartnersOverridesMap): StoredPartnerOverridePeriod[] {
+  return Object.entries(overrides)
+    .filter(([monthKey]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([monthKey, rows]) => {
+      let numericOverrideCount = 0;
+      let noteOnlyCount = 0;
+      let storedTenPercentRevenueCount = 0;
+      for (const row of Object.values(rows)) {
+        const revenueRule = normalizeFieldAdjust(row.actualRevenue);
+        if (revenueRule?.mode === 'subtract_pct' && revenueRule.value === 10) storedTenPercentRevenueCount++;
+        if (revenueRule || fieldAdjustIsActive(row.salaryAndTarget) ||
+            fieldAdjustIsActive(row.advanceExcess) || Number.isFinite(row.paidSalaryOrAdvance)) {
+          numericOverrideCount++;
+        } else if (row.note?.trim()) {
+          noteOnlyCount++;
+        }
+      }
+      return { monthKey, numericOverrideCount, noteOnlyCount, storedTenPercentRevenueCount };
+    });
+}
+
 export function normalizeEmployeeOverride(raw: unknown): EmployeeMonthlyOverride | null {
   if (!raw || typeof raw !== 'object') return null;
   const src = raw as Record<string, unknown>;

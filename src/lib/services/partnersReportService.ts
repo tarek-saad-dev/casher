@@ -32,6 +32,8 @@ import {
   getEmployeePartnerOverrideFromMap,
   getOverrideEmployeeIdsFromMap,
   isBarberJob,
+  summarizeStoredPartnerOverridePeriods,
+  type StoredPartnerOverridePeriod,
   type EmployeeMonthlyOverride,
   type PartnersOverridesMap,
 } from '@/lib/reports/partnersEmployeeOverrides';
@@ -291,6 +293,7 @@ export async function buildPartnersEmployeeControlSheet(
   branchName: string;
   employees: PartnersEmployeeControlRow[];
   overridesRevision: string;
+  storedOverridePeriods?: StoredPartnerOverridePeriod[];
 }> {
   const ledgerMonth = `${year}-${String(month).padStart(2, '0')}`;
   const branch = await getBranchById(branchId);
@@ -318,6 +321,7 @@ export async function buildPartnersEmployeeControlSheet(
   ]);
 
   const unifiedPartnerProof=await getUnifiedPartnerProjectionProofDraft(tenantId,branchId,ledgerMonth,ledgerSummary.employees.map(e=>e.empId));
+  const reportScope = { tenantId, branchId: branch.branchId, branchCode: branch.branchCode };
   const { controlRows } = mapPartnersEmployeeRows({
     year,
     month,
@@ -330,7 +334,7 @@ export async function buildPartnersEmployeeControlSheet(
     productEvidence,
     unifiedPartnerProof,
     numbersMode: 'controlled',
-    reportScope: { tenantId, branchId: branch.branchId, branchCode: branch.branchCode },
+    reportScope,
   });
 
   return {
@@ -339,27 +343,26 @@ export async function buildPartnersEmployeeControlSheet(
     branchName: branch.branchName,
     employees: controlRows,
     overridesRevision: partnersOverridesRevision(partnerOverrides, ledgerMonth),
+    ...(isCanonicalCutBranch(reportScope) ? { storedOverridePeriods: summarizeStoredPartnerOverridePeriods(partnerOverrides) } : {}),
   };
 }
 
 type PartnerAdjustmentScope = { tenantId: string; branchId: number; branchCode: string };
 
 /**
- * Owner policy effective December 2026: CUT's Camp Caesar starts from the system
- * revenue, not the legacy automatic barber discount. Require the configured CUT
- * identity and the authoritative active tenant/branch mapping already resolved
- * by both callers. No persisted override, historical period or other tenant is
- * rewritten. This is separate from partner management fee settings.
+ * Owner policy: both of CUT's existing branches start from system revenue in
+ * every month, not the legacy automatic barber discount. Require the configured CUT identity
+ * and the authoritative active tenant/branch mapping already resolved by both
+ * callers. No persisted override, underlying ledger or other tenant is rewritten.
+ * This is separate from partner management fee settings.
  */
-function hasStandingBarberDiscount(year: number, month: number, scope?: PartnerAdjustmentScope): boolean {
+function isCanonicalCutBranch(scope?: PartnerAdjustmentScope): boolean {
   const cutTenant = process.env.CUT_CLUB_AUTH_TENANT_ID;
-  const exactCutCamp = !!scope && !!cutTenant &&
+  return !!scope && !!cutTenant &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cutTenant) &&
     scope.tenantId.toLowerCase() === cutTenant.toLowerCase() &&
-    scope.branchId === 3 && scope.branchCode === 'CAMP_CAESAR';
-  const effective = Number.isInteger(year) && Number.isInteger(month) && month >= 1 && month <= 12 &&
-    (year > 2026 || (year === 2026 && month >= 12));
-  return !(exactCutCamp && effective);
+    ((scope.branchId === 1 && scope.branchCode === 'GLEEM') ||
+     (scope.branchId === 3 && scope.branchCode === 'CAMP_CAESAR'));
 }
 
 /** Exported for unit tests: builds partners employee account rows from month inputs + ledger. */
@@ -407,7 +410,7 @@ export function mapPartnersEmployeeRows(input: {
     numbersMode = 'controlled',
   } = input;
   const useLiveNumbers = numbersMode === 'live';
-  const standingBarberDiscount = !useLiveNumbers && hasStandingBarberDiscount(year, month, input.reportScope);
+  const standingBarberDiscount = !useLiveNumbers && !isCanonicalCutBranch(input.reportScope);
 
   const actualRevenueById = new Map(
     actualRevenueByEmployee.map((row) => [row.employeeId, row])
