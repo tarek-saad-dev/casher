@@ -9,7 +9,7 @@ import {
   PartnersOverridesConflictError,
   savePartnersEmployeeOverridesForMonth,
 } from '@/lib/reports/partnersEmployeeOverridesStore';
-import { applyFieldAdjust } from '@/lib/reports/partnersEmployeeOverrides';
+import { applyFieldAdjust, summarizeStoredPartnerOverridePeriods } from '@/lib/reports/partnersEmployeeOverrides';
 
 let dir: string;
 let file: string;
@@ -59,6 +59,30 @@ describe('durable partner financial adjustments', () => {
     const after = await loadPartnersEmployeeOverridesForBranch(1, 'GLEEM');
     expect(after[month]).toBeUndefined();
     expect(after['2026-10'][22].salaryAndTarget).toEqual({ mode: 'static', value: 5000 });
+  });
+
+  it('inventories only Camp branch periods and excludes other branch and legacy rows without changing state', async () => {
+    const original = JSON.stringify({ version: 2,
+      branches: {
+        1: { '2024-01': { 201: { actualRevenue: { mode: 'subtract_pct', value: 10 } } }, '2026-03': { 202: { salaryAndTarget: 800 } } },
+        3: { '2026-03': { 11: { actualRevenue: 0, note: 'hidden1' }, 12: { note: 'hidden2' }, 13: { paidSalaryOrAdvance: 0 } },
+          '2027-05': { 14: { advanceExcess: { mode: 'static', value: 0 } } } },
+      },
+      legacy: { '2024-02': { 301: { actualRevenue: 999 } }, '2026-03': { 302: { note: 'hidden3' } } },
+    });
+    await writeFile(file, original);
+    const scoped = await loadPartnersEmployeeOverridesForBranch(3, 'CAMP_CAESAR');
+    expect(summarizeStoredPartnerOverridePeriods(scoped)).toEqual([
+      { monthKey: '2026-03', numericOverrideCount: 2, noteOnlyCount: 1, storedTenPercentRevenueCount: 0 },
+      { monthKey: '2027-05', numericOverrideCount: 1, noteOnlyCount: 0, storedTenPercentRevenueCount: 0 },
+    ]);
+    const gleem = await loadPartnersEmployeeOverridesForBranch(1, 'GLEEM');
+    expect(summarizeStoredPartnerOverridePeriods(gleem)).toEqual([
+      { monthKey: '2024-01', numericOverrideCount: 1, noteOnlyCount: 0, storedTenPercentRevenueCount: 1 },
+      { monthKey: '2024-02', numericOverrideCount: 1, noteOnlyCount: 0, storedTenPercentRevenueCount: 0 },
+      { monthKey: '2026-03', numericOverrideCount: 1, noteOnlyCount: 0, storedTenPercentRevenueCount: 0 },
+    ]);
+    expect(await readFile(file, 'utf8')).toBe(original);
   });
 
   it('fails closed on valid JSON with a damaged nested financial value', async () => {
