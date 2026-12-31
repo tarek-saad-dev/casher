@@ -8,6 +8,7 @@ import {
   listPublicBookingBarbers,
 } from '@/lib/booking/publicBookingBarbers';
 import { parsePublicServiceIdsParam } from '@/lib/booking/publicBookingBarberPolicy';
+import { enrichPublicBarbers } from '@/lib/publicProfiles/publicProfileEnrichment';
 import {
   gatePublicBookingRoute,
   finalizePublicBookingError,
@@ -71,7 +72,8 @@ export async function GET(req: NextRequest) {
       previewQueryParam: preview,
     });
 
-    return finalizePublicBookingJson(req, gate, result);
+    const barbers = await enrichPublicBarbers(tenancy.tenantId, result.barbers, mode === 'branch' ? branchCode : null);
+    return finalizePublicBookingJson(req, gate, { ...result, barbers });
   } catch (err) {
     if (err instanceof PublicBookingBarberError) {
       return finalizePublicBookingError(req, gate, err.code);

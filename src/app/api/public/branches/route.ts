@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listPublicDiscoverableBranchesForTenant } from '@/lib/booking/publicBookingTenancy';
+import { enrichPublicBranches } from '@/lib/publicProfiles/publicProfileEnrichment';
 import {
   gatePublicBookingRoute,
   finalizePublicBookingJson,
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
     if (tenancy instanceof NextResponse) return tenancy;
 
     const branches = await listPublicDiscoverableBranchesForTenant(tenancy.tenantId);
-    return finalizePublicBookingJson(req, gate, { ok: true, branches });
+    return finalizePublicBookingJson(req, gate, { ok: true, branches: await enrichPublicBranches(tenancy.tenantId, branches) });
   } catch (err) {
     console.error('[public/branches]', err);
     return finalizePublicBookingJson(req, gate, { error: 'فشل تحميل الفروع' }, {

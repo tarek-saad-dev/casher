@@ -4,6 +4,7 @@ import {
   getPublicBarberProfileById,
 } from '@/lib/booking/publicBookingBarbers';
 import { extractPublicBranchCode } from '@/lib/branch/bookingQueueOwnership';
+import { enrichPublicBarbers, publicProfilesReadEnabled } from '@/lib/publicProfiles/publicProfileEnrichment';
 import {
   gatePublicBookingRoute,
   finalizePublicBookingError,
@@ -49,8 +50,9 @@ export async function GET(
       previewQueryParam: preview,
     });
 
-    return finalizePublicBookingJson(req, gate, result, {
-      cacheControl: 'private, max-age=60, stale-while-revalidate=30',
+    const [barber] = await enrichPublicBarbers(tenancy.tenantId, [result.barber], branchCode);
+    return finalizePublicBookingJson(req, gate, { ...result, barber: barber ?? result.barber }, {
+      cacheControl: publicProfilesReadEnabled() ? 'no-store' : 'private, max-age=60, stale-while-revalidate=30',
     });
   } catch (err) {
     if (err instanceof PublicBookingBarberError) {

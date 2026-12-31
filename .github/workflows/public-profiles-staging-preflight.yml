@@ -1,0 +1,72 @@
+name: Public Profiles Staging Preflight — Read Only
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'scripts/drvo/public-profiles-staging-preflight.ts'
+      - 'db/pending-drvo-migrations/public-profiles/**'
+      - 'scripts/drvo/migrations/**'
+      - '.github/workflows/public-profiles-staging-preflight.yml'
+permissions:
+  contents: read
+concurrency:
+  group: public-profiles-staging-preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  metadata-only:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/issue-557'
+    runs-on: ubuntu-latest
+    environment: drvo-staging
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Refuse ambient business environment
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f"
+          done
+          test -z "${DB_SERVER:-}${DB_DATABASE:-}${DB_NAME:-}${CLOUD_DB_SERVER:-}${CLOUD_DB_NAME:-}${LOCAL_DB_NAME:-}${LOCAL_DB_SERVER:-}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Dedicated staging tunnel and metadata-only diagnostic
+        env:
+          DRVO_STAGING_SSH_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.VPS_HOST }}
+          DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
+          DRVO_STAGING_DB_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
+          DRVO_STAGING_DB_SERVER: 127.0.0.1
+          DRVO_STAGING_DB_PORT: '14330'
+          PUBLIC_PROFILES_STAGING_PLAN_ONLY: '1'
+        run: |
+          set -euo pipefail
+          test -n "$DRVO_STAGING_SSH_HOST"
+          test -n "$DRVO_STAGING_SSH_KEY"
+          test -n "$DRVO_STAGING_DB_PASSWORD"
+          umask 077
+          temp=$(mktemp -d)
+          pid=
+          cleanup() {
+            if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+            rm -rf -- "$temp"
+          }
+          trap cleanup EXIT
+          printf '%s\n' "$DRVO_STAGING_SSH_KEY" > "$temp/key"
+          ssh-keyscan -H "$DRVO_STAGING_SSH_HOST" > "$temp/known_hosts"
+          ssh -i "$temp/key" -o UserKnownHostsFile="$temp/known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ExitOnForwardFailure=yes \
+            -L 127.0.0.1:14330:127.0.0.1:1433 "drvo-tunnel@$DRVO_STAGING_SSH_HOST" -N &
+          pid=$!
+          for i in {1..20}; do
+            kill -0 "$pid"
+            if nc -z 127.0.0.1 14330; then break; fi
+            sleep 1
+          done
+          nc -z 127.0.0.1 14330
+          npx tsx scripts/drvo/public-profiles-staging-preflight.ts
+          echo 'Read-only diagnostic only; NOT an E2E or migration approval.' >> "$GITHUB_STEP_SUMMARY"
