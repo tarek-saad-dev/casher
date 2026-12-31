@@ -360,21 +360,22 @@ function PartnersOverridesPageContent() {
   ).length;
 
   return (
-    <div className="p-3 sm:p-6 space-y-6 max-w-[1500px] mx-auto" dir="rtl">
+    <div className="mx-auto w-full min-w-0 max-w-[1500px] space-y-4 pb-4 sm:p-2 lg:space-y-6 lg:p-4" dir="rtl">
       <PageHeader
         title="تعديل"
-        description="طبقة وسط بين أرقام النظام وتقرير الشركاء — ثبّت الرقم أو خصم/أضف نسبة أو مبلغ، والحسابات هناك تتبع النتيجة"
+        description="عدّل أرقام تقرير الشركاء أو اتركها من النظام مباشرة."
       >
-        <Link href={`/admin/reports/partners?year=${year}&month=${month}`}>
-          <Button variant="outline" className="border-border text-foreground hover:bg-muted gap-2">
-            <ExternalLink className="w-4 h-4" />
-            عرض تقرير الشركاء
-          </Button>
+        <Link
+          href={`/admin/reports/partners?year=${year}&month=${month}`}
+          className={buttonVariants({ variant: 'outline', className: 'w-full min-w-0 sm:w-auto border-border text-foreground hover:bg-muted gap-2' })}
+        >
+          <ExternalLink className="w-4 h-4" aria-hidden="true" />
+          عرض تقرير الشركاء
         </Link>
         {canSeePage('/admin/reports/partners-real') && (
           <Link
             href={`/admin/reports/partners-real?year=${year}&month=${month}`}
-            className={buttonVariants({ variant: 'outline', className: 'border-border text-foreground hover:bg-muted gap-2' })}
+            className={buttonVariants({ variant: 'outline', className: 'w-full min-w-0 sm:w-auto border-border text-foreground hover:bg-muted gap-2' })}
           >
             <ExternalLink className="w-4 h-4" aria-hidden="true" />
             عرض تقرير الشهر الحقيقي
@@ -382,7 +383,7 @@ function PartnersOverridesPageContent() {
         )}
       </PageHeader>
 
-      <div className="rounded-xl border border-warning/20 bg-warning-soft p-4 text-sm text-foreground space-y-1">
+      <div className="rounded-xl border border-warning/20 bg-warning-soft p-3 text-sm leading-relaxed text-foreground space-y-1 sm:p-4">
         <p>
           مثال: ديناميك 10,000 + خصم نسبة 10% = 9,000 · أو خصم مبلغ 3,000 = 7,000 · أو رقم ثابت 8,500.
         </p>
@@ -392,11 +393,11 @@ function PartnersOverridesPageContent() {
         </p>
       </div>
 
-      <div className="bg-card/50 border border-border/50 rounded-xl p-4 flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1.5">
+      <div className="grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border border-border/50 bg-card/50 p-3 md:flex md:flex-wrap md:p-4">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <label className="text-xs text-muted-foreground">الشهر</label>
-          <Select disabled={saving} value={String(month)} onValueChange={(v) => applyPeriod(year, parseInt(v, 10))}>
-            <SelectTrigger className="w-40 bg-muted border-border text-foreground">
+          <Select dir="rtl" disabled={saving} value={String(month)} onValueChange={(v) => applyPeriod(year, parseInt(v, 10))}>
+            <SelectTrigger aria-label="الشهر" className="w-full md:w-40 bg-muted border-border text-foreground">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-card border-border">
@@ -409,10 +410,10 @@ function PartnersOverridesPageContent() {
           </Select>
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <label className="text-xs text-muted-foreground">السنة</label>
-          <Select disabled={saving} value={String(year)} onValueChange={(v) => applyPeriod(parseInt(v, 10), month)}>
-            <SelectTrigger className="w-28 bg-muted border-border text-foreground">
+          <Select dir="rtl" disabled={saving} value={String(year)} onValueChange={(v) => applyPeriod(parseInt(v, 10), month)}>
+            <SelectTrigger aria-label="السنة" className="w-full md:w-28 bg-muted border-border text-foreground">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-card border-border">
@@ -428,42 +429,42 @@ function PartnersOverridesPageContent() {
         <Button
           onClick={handleSave}
           disabled={saving || loading || !snapshot || snapshot.year !== year || snapshot.month !== month}
-          className="bg-warning hover:bg-warning/90 text-warning-foreground font-bold gap-2"
+          className="col-span-2 w-full md:w-auto bg-warning hover:bg-warning/90 text-warning-foreground font-bold gap-2"
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           حفظ وتطبيق على التقرير
         </Button>
 
         {!loading && (
-          <span className="text-xs text-muted-foreground">
+          <span className="col-span-2 text-xs text-muted-foreground" role="status">
             {overriddenCount > 0 ? `${overriddenCount} موظف بتعديل` : 'كل الأرقام من النظام'}
           </span>
         )}
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive-soft p-4 text-destructive text-sm">
+        <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive-soft p-4 text-destructive text-sm break-words" role="alert">
           <AlertCircle className="w-4 h-4 shrink-0" />
           {error}
         </div>
       )}
 
       {success && (
-        <div className="rounded-xl border border-success/30 bg-success-soft p-4 text-success text-sm">
+        <div className="rounded-xl border border-success/30 bg-success-soft p-4 text-success text-sm break-words" role="status">
           {success}
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex min-w-0 flex-wrap gap-2">
         {presets.map((preset) => (
           <Button
             key={preset.employeeId}
             type="button"
             variant="outline"
             size="sm"
-            disabled={rows.some((row) => row.employeeId === preset.employeeId)}
+            disabled={saving || loading || rows.some((row) => row.employeeId === preset.employeeId)}
             onClick={() => addEmployee(preset.employeeId)}
-            className="border-border text-foreground"
+            className="max-w-full min-w-0 whitespace-normal border-border text-foreground"
           >
             <Plus className="w-3.5 h-3.5 ml-1" />
             إضافة {preset.label}
@@ -476,23 +477,24 @@ function PartnersOverridesPageContent() {
           <AdminTableSkeleton rows={7} label="جاري تحميل تقرير الشركاء…" />
         </div>
       ) : (
-        <div className="bg-card/50 border border-border/50 rounded-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[1100px]">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="text-right p-3 font-medium">الموظف</th>
-                  <th className="text-right p-3 font-medium">دخل للمحل</th>
-                  <th className="text-right p-3 font-medium">استلم راتب (راتب + تارجت)</th>
-                  <th className="text-right p-3 font-medium">سلف</th>
-                  <th className="text-right p-3 font-medium">ملاحظة داخلية</th>
-                  <th className="text-center p-3 font-medium w-16">إعادة</th>
+        <div className="w-full min-w-0 xl:rounded-xl xl:border xl:border-border/50 xl:bg-card/50">
+          <div className="w-full min-w-0 xl:overflow-x-auto">
+            {/* One form DOM: the table reflows into labeled employee cards on smaller screens. */}
+            <table role="table" className="block w-full min-w-0 text-sm xl:table xl:min-w-[1100px]">
+              <thead role="rowgroup" className="max-xl:sr-only">
+                <tr role="row" className="border-b border-border text-muted-foreground">
+                  <th role="columnheader" scope="col" className="text-right p-3 font-medium">الموظف</th>
+                  <th role="columnheader" scope="col" className="text-right p-3 font-medium">دخل للمحل</th>
+                  <th role="columnheader" scope="col" className="text-right p-3 font-medium">استلم راتب (راتب + تارجت)</th>
+                  <th role="columnheader" scope="col" className="text-right p-3 font-medium">سلف</th>
+                  <th role="columnheader" scope="col" className="text-right p-3 font-medium">ملاحظة داخلية</th>
+                  <th role="columnheader" scope="col" className="text-center p-3 font-medium w-16">إعادة</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup" className="grid min-w-0 gap-3 xl:table-row-group">
                 {rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="p-10 text-center text-muted-foreground">
+                  <tr role="row" className="block xl:table-row">
+                    <td role="cell" colSpan={6} className="block rounded-xl border border-border/50 bg-card/50 p-5 text-center text-muted-foreground xl:table-cell xl:rounded-none xl:border-0 xl:bg-transparent xl:p-10">
                       لا يوجد موظفون في هذا الشهر — أضف موظفاً للبدء
                     </td>
                   </tr>
@@ -505,52 +507,65 @@ function PartnersOverridesPageContent() {
                     return (
                       <tr
                         key={row.employeeId}
-                        className={`border-b border-border/60 ${isOver ? 'bg-warning-soft' : ''}`}
+                        role="row"
+                        className={`grid min-w-0 grid-cols-1 rounded-xl border border-border/60 sm:grid-cols-2 xl:table-row xl:rounded-none xl:border-0 xl:border-b ${isOver ? 'bg-warning-soft' : 'bg-card/50 xl:bg-transparent'}`}
                       >
-                        <td className="p-3 text-foreground font-medium whitespace-nowrap align-top">
-                          <div className="flex items-center gap-2 pt-1">
-                            {row.employeeName}
+                        <td role="cell" className="block min-w-0 border-b border-border/60 p-3 text-foreground font-semibold align-top sm:col-span-2 xl:table-cell xl:border-0">
+                          <div className="flex min-w-0 items-center justify-between gap-2 xl:justify-start">
+                            <span className="min-w-0 break-words">{row.employeeName}</span>
                             {isOver && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-warning-soft text-warning">
+                              <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-warning-soft text-warning">
                                 معدّل
                               </span>
                             )}
                           </div>
                         </td>
                         <FieldAdjustCell
+                          label="دخل للمحل"
+                          disabled={loading || saving}
                           state={row.shopRevenue}
                           live={row.live.shopRevenue}
                           onChange={(patch) => updateField(row.employeeId, 'shopRevenue', patch)}
                         />
                         <FieldAdjustCell
+                          label="استلم راتب (راتب + تارجت)"
+                          disabled={loading || saving}
                           state={row.salaryAndTarget}
                           live={row.live.salaryAndTarget}
                           hint={`راتب ${formatPartnersCurrency(row.live.ledgerSalary)} + تارجت ${formatPartnersCurrency(row.live.ledgerTarget)}`}
                           onChange={(patch) => updateField(row.employeeId, 'salaryAndTarget', patch)}
                         />
                         <FieldAdjustCell
+                          label="سلف"
+                          disabled={loading || saving}
                           state={row.advanceExcess}
                           live={row.live.advanceExcess}
                           onChange={(patch) => updateField(row.employeeId, 'advanceExcess', patch)}
                         />
-                        <td className="p-3 align-top">
+                        <td role="cell" className="block min-w-0 space-y-2 p-3 align-top xl:table-cell">
+                          <p className="text-xs font-medium text-foreground xl:hidden">ملاحظة داخلية</p>
                           <Input
+                            aria-label="ملاحظة داخلية"
+                            disabled={loading || saving}
                             value={row.note}
                             onChange={(e) => updateRow(row.employeeId, { note: e.target.value })}
                             placeholder="اختياري — لا تظهر للشركاء"
-                            className="bg-muted border-border text-foreground h-9"
+                            className="bg-muted border-border text-foreground h-11 xl:h-9"
                           />
                         </td>
-                        <td className="p-3 text-center align-top">
-                          <button
+                        <td role="cell" className="block min-w-0 border-t border-border/60 p-3 text-center align-top sm:col-span-2 xl:table-cell xl:border-0">
+                          <Button
                             type="button"
+                            variant="ghost"
                             onClick={() => resetRow(row.employeeId)}
-                            disabled={!isOver}
-                            className="p-2 rounded-lg text-muted-foreground hover:text-warning hover:bg-warning/20 disabled:opacity-30 disabled:hover:bg-transparent"
+                            disabled={!isOver || loading || saving}
+                            className="w-full text-muted-foreground hover:text-warning hover:bg-warning/20 xl:w-9 xl:px-0"
                             title="إعادة لأرقام النظام"
+                            aria-label="إعادة لأرقام النظام"
                           >
-                            <RotateCcw className="w-4 h-4" />
-                          </button>
+                            <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                            <span className="xl:sr-only">إعادة لأرقام النظام</span>
+                          </Button>
                         </td>
                       </tr>
                     );
@@ -562,11 +577,11 @@ function PartnersOverridesPageContent() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-end gap-3 bg-card/30 border border-border/50 rounded-xl p-4">
-        <div className="flex flex-col gap-1.5 flex-1 min-w-[220px]">
+      <div className="flex min-w-0 flex-col items-stretch gap-3 rounded-xl border border-border/50 bg-card/30 p-3 sm:flex-row sm:items-end sm:p-4">
+        <div className="flex flex-1 min-w-0 flex-col gap-1.5">
           <label className="text-xs text-muted-foreground">إضافة موظف غير ظاهر في الشهر</label>
-          <Select value={addEmpId} onValueChange={setAddEmpId}>
-            <SelectTrigger className="bg-muted border-border text-foreground">
+          <Select dir="rtl" value={addEmpId} onValueChange={setAddEmpId} disabled={loading || saving}>
+            <SelectTrigger aria-label="إضافة موظف غير ظاهر في الشهر" className="bg-muted border-border text-foreground">
               <SelectValue placeholder="اختر موظفاً" />
             </SelectTrigger>
             <SelectContent className="bg-card border-border max-h-64">
@@ -582,7 +597,7 @@ function PartnersOverridesPageContent() {
           type="button"
           variant="outline"
           onClick={addSelectedEmployee}
-          disabled={!addEmpId}
+          disabled={!addEmpId || loading || saving}
           className="border-border text-foreground"
         >
           <Plus className="w-4 h-4 ml-1" />
@@ -594,11 +609,15 @@ function PartnersOverridesPageContent() {
 }
 
 function FieldAdjustCell({
+  label,
+  disabled,
   state,
   live,
   hint,
   onChange,
 }: {
+  label: string;
+  disabled: boolean;
   state: FieldFormState;
   live: number | null;
   hint?: string;
@@ -609,14 +628,18 @@ function FieldAdjustCell({
   const formula = describeFieldAdjust(live, formToAdjust(state));
 
   return (
-    <td className="p-3 align-top min-w-[220px]">
-      <div className="space-y-2">
+    <td role="cell" className="block min-w-0 p-3 align-top xl:table-cell xl:min-w-[220px]">
+      <div className="min-w-0 space-y-2">
+        <p className="text-xs font-medium text-foreground xl:hidden">{label}</p>
         <Select
+          dir="rtl"
+          disabled={disabled}
           value={state.mode}
           onValueChange={(v) => onChange({ mode: v as PartnersFieldAdjustMode })}
         >
           <SelectTrigger
-            className={`h-9 text-xs bg-muted border-border text-foreground ${
+            aria-label={label}
+            className={`min-h-11 h-auto text-sm bg-muted border-border text-foreground max-xl:[&>span]:line-clamp-none max-xl:[&>span]:text-start xl:min-h-0 xl:h-9 xl:text-xs ${
               active ? 'border-warning/40' : ''
             }`}
           >
@@ -633,13 +656,15 @@ function FieldAdjustCell({
 
         {state.mode !== 'live' && (
           <Input
-            type="number" inputMode="decimal"
+            type="number" inputMode="decimal" dir="ltr"
+            aria-label={`قيمة ${label}`}
+            disabled={disabled}
             step="0.01"
             min="0"
             value={state.value}
             onChange={(e) => onChange({ value: e.target.value })}
             placeholder={valuePlaceholder(state.mode)}
-            className={`h-9 text-foreground ${
+            className={`h-11 text-right text-foreground xl:h-9 ${
               active
                 ? 'bg-warning-soft border-warning/40'
                 : 'bg-muted border-border'
@@ -647,12 +672,12 @@ function FieldAdjustCell({
           />
         )}
 
-        <p className="text-[11px] text-muted-foreground leading-relaxed">
+        <p className="break-words text-xs text-muted-foreground leading-relaxed">
           من النظام: {live == null ? '—' : formatPartnersCurrency(live)}
           {hint ? ` · ${hint}` : ''}
         </p>
         {active && state.value.trim() !== '' && (
-          <p className="text-[11px] text-warning leading-relaxed">
+          <p className="break-words text-xs text-warning leading-relaxed">
             النتيجة: {formatPartnersCurrency(preview)}
             {formula ? ` · ${formula}` : ''}
           </p>

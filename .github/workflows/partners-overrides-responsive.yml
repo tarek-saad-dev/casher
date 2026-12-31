@@ -1,0 +1,88 @@
+name: Partner Adjustments — Responsive and scoped accounting QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/app/admin/reports/partners-overrides/**'
+      - 'src/lib/services/partnersReportService.ts'
+      - 'src/lib/reports/partnersEmployeeOverrides*'
+      - 'src/app/api/admin/reports/partners-overrides/**'
+      - 'src/lib/__tests__/partnersCampDynamic.test.ts'
+      - 'scripts/qa-partners-overrides-responsive.cjs'
+      - '.github/workflows/partners-overrides-responsive.yml'
+permissions:
+  contents: read
+jobs:
+  responsive-and-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      INCLUDE_DB_INTEGRATION_TESTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Scoped partner report, overrides and accessible form regressions
+        run: >-
+          npx vitest run
+          src/lib/__tests__/partnersCampDynamic.test.ts
+          src/lib/__tests__/partnersEmployeeOverrides.test.ts
+          src/lib/__tests__/partnersEmployeeOverridesRoute.test.ts
+          src/lib/__tests__/partnersEmployeeOverridesStore.test.ts
+          src/lib/__tests__/partnersReportInactiveEmployees.test.ts
+          src/lib/__tests__/partnersSettlementCoverage.test.ts
+          src/lib/__tests__/partnersReport.test.ts
+          src/lib/__tests__/consolidatedPartnerCentsRegression.test.ts
+          src/lib/reports/__tests__/unifiedPartnerActualMapperDraft.test.ts
+          src/app/admin/reports/partners-overrides/__tests__/PartnersOverridesPage.test.tsx
+      - name: Prepare runner-only fixture (no database or real users)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do test ! -e "$f"; done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_PASSWORD; do test -z "${!k:-}"; done
+          cat > src/app/start/page.tsx <<'TSX'
+          'use client';
+          import PartnersOverridesPage from '@/app/admin/reports/partners-overrides/page';
+          import { SessionContext } from '@/components/session/SessionProvider';
+          import { PermissionsProvider } from '@/components/providers/PermissionsProvider';
+          import { useSession } from '@/hooks/useSession';
+          export default function Fixture() {
+            const session = useSession();
+            const access = { userID: 1, userName: 'Fixture', userLevel: 'admin', roles: ['admin'], isSuperAdmin: true, isPartnerOnly: false,
+              defaultLandingPath: '/start', allowedPagePaths: [], allowedPageKeys: [] };
+            return <SessionContext.Provider value={{ ...session, access }}><PermissionsProvider>
+              <main dir="rtl" data-fixture="partners-overrides" className="min-h-0 flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden bg-background">
+                <div className="box-border flex h-full min-h-0 min-w-0 flex-col p-3 md:p-6"><PartnersOverridesPage/></div>
+              </main>
+            </PermissionsProvider></SessionContext.Provider>;
+          }
+          TSX
+      - run: npm run build
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/partner-overrides-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/partner-overrides-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5507 > "$RUNNER_TEMP/partner-overrides-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/partner-overrides-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5507/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/partner-overrides-next.log"
+          exit 1
+      - name: Verify 320, 375, 390, tablet and desktop viewport; exact reset/save payload
+        run: NODE_PATH="$RUNNER_TEMP/partner-overrides-browser/node_modules" node scripts/qa-partners-overrides-responsive.cjs
+      - name: Stop loopback fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/partner-overrides-next.pid"; then kill "$(cat "$RUNNER_TEMP/partner-overrides-next.pid")" || true; fi
