@@ -20,6 +20,9 @@ export interface FlowBoardBarber {
   branchName?: string;
   branchShortName?: string | null;
   nextAvailableAt: string | null;
+  /** Today's shift start/end as instants (Cairo wall clock), when the barber works today. */
+  shiftStartAt?: string | null;
+  shiftEndAt?: string | null;
   waitingCount: number;
   bookingsCount: number;
   inServiceCount: number;

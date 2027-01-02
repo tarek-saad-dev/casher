@@ -522,9 +522,8 @@ export async function loadFlowBoardForBranch(opts: {
     if (timeline.length > 0) {
       nextAvailableAt = timeline[timeline.length - 1].endTime;
     } else if (workStart) {
-      // Anchor to Cairo wall clock so overnight HH:MM (01:05) formats as AM, not shifted local time.
-      const hhmm = workStart.length === 5 ? `${workStart}:00` : workStart;
-      nextAvailableAt = new Date(`${dateStr}T${hhmm}+03:00`).toISOString();
+      // Cairo wall clock with the real offset (+02:00 in winter, +03:00 in summer).
+      nextAvailableAt = createCairoDateTime(dateStr, workStart).toISOString();
     }
 
     const effectiveWaitingCount = timeline.filter(
@@ -543,6 +542,8 @@ export async function loadFlowBoardForBranch(opts: {
       isOvernightShift: isOvernight,
       isEmergencyTransfer: transferBadge,
       nextAvailableAt,
+      shiftStartAt: Number.isFinite(shiftStartMs) ? new Date(shiftStartMs).toISOString() : null,
+      shiftEndAt: Number.isFinite(shiftEndMs) ? new Date(shiftEndMs).toISOString() : null,
       waitingCount: effectiveWaitingCount,
       bookingsCount: displayedBookingsCount,
       inServiceCount,

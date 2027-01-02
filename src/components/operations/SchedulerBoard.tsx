@@ -36,6 +36,8 @@ interface Barber {
   workEnd: string | null;
   isOvernightShift: boolean;
   nextAvailableAt: string | null;
+  shiftStartAt?: string | null;
+  shiftEndAt?: string | null;
   waitingCount: number;
   bookingsCount: number;
   inServiceCount: number;

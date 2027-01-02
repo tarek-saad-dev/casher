@@ -24,6 +24,7 @@ import { OPS_LAYOUT } from './operationsLayout.constants';
 import type { ActiveDragState } from './useBookingDragReschedule';
 import { BarberHeaderQueueButton } from './BarberHeaderQueueButton';
 import { getBarberQueueButtonState } from '@/lib/barberQueueButton';
+import { getLaneAvailability } from '@/lib/operations/barberLaneAvailability';
 import { cn } from '@/lib/utils';
 
 const OPERATIONAL_HOURS = generateOperationalHours();
@@ -36,6 +37,8 @@ interface Barber {
   workEnd: string | null;
   isOvernightShift: boolean;
   nextAvailableAt: string | null;
+  shiftStartAt?: string | null;
+  shiftEndAt?: string | null;
   waitingCount: number;
   bookingsCount: number;
   inServiceCount: number;
@@ -135,6 +138,16 @@ export function BarberLane({
   const laneHeight = hours.length * HOUR_CELL_HEIGHT;
 
   const scheduledItems = barber.timeline.filter((item) => SCHEDULED_TYPES.has(item.type));
+  // Re-read on every board refresh; the board reloads every few seconds.
+  const laneAvailability = getLaneAvailability({
+    nowMs: Date.now(),
+    shiftStartAt: barber.shiftStartAt,
+    shiftEndAt: barber.shiftEndAt,
+    nextAvailableAt: barber.nextAvailableAt,
+    waitingCount: barber.waitingCount,
+    inServiceCount: barber.inServiceCount,
+    timeline: barber.timeline,
+  });
 
   const [moreItemsModalOpen, setMoreItemsModalOpen] = useState(false);
   const [selectedCellItems, setSelectedCellItems] = useState<TimelineItem[]>([]);
@@ -243,8 +256,12 @@ export function BarberLane({
                 <span className="text-primary">{barber.inServiceCount} خدمة</span>
               </div>
             )}
-            {barber.nextAvailableAt && barber.waitingCount === 0 && barber.inServiceCount === 0 && (
-              <span className="text-success">متاح الآن</span>
+            {laneAvailability && (
+              <span
+                className={laneAvailability.kind === 'free_now' ? 'text-success' : 'text-muted-foreground'}
+              >
+                {laneAvailability.label}
+              </span>
             )}
           </div>
         </div>
