@@ -419,7 +419,7 @@ export function BarberQueueWorkspaceModal({
                   lines={[
                     formatDateLabel(operationalDate),
                     selectedServices.map((s) => s.ProName).join(' + '),
-                    `الوقت المطلوب: ${totalDuration} دقيقة · ${totalPrice} ج.م`,
+                    `الوقت المطلوب: ${plan?.totalDurationMinutes ?? totalDuration} دقيقة · ${totalPrice} ج.م`,
                   ]}
                   footer={<OpsWalkInHint />}
                 />
@@ -472,9 +472,16 @@ export function BarberQueueWorkspaceModal({
                     )}
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground py-6 text-center">
-                    {plan?.message ?? error ?? 'لا يوجد موعد متاح'}
-                  </p>
+                  <div className="py-6 text-center space-y-2">
+                    <p className="text-sm font-semibold text-foreground">
+                      {plan?.message ?? error ?? 'لا يوجد موعد متاح'}
+                    </p>
+                    {plan && !plan.available && (
+                      <p className="text-xs text-muted-foreground">
+                        اقفل الشاشة دي واستخدم «إيجاد أقرب دور» عشان تلاقي أقرب حلاق فاضي.
+                      </p>
+                    )}
+                  </div>
                 )}
 
                 {selectedSlot && (
@@ -521,7 +528,7 @@ export function BarberQueueWorkspaceModal({
               {step === 1 && !selectedServices.length && (
                 <p className="text-xs text-muted-foreground">اختر خدمة واحدة على الأقل</p>
               )}
-              {step === 2 && !selectedSlot && !planLoading && (
+              {step === 2 && !selectedSlot && !planLoading && plan?.available !== false && (
                 <p className="text-xs text-muted-foreground">اختر وقتًا متاحًا</p>
               )}
               {step === 1 ? (

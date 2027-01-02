@@ -46,8 +46,9 @@ export async function POST(req: NextRequest) {
         ? date
         : getCairoBusinessDate();
 
+    let targetBranchId: number;
     try {
-      await resolveOpsWriteBranch({
+      const target = await resolveOpsWriteBranch({
         tenantId: sessionBranch.tenantId,
         userId: sessionBranch.userId,
         sessionBranchId: sessionBranch.branchId,
@@ -55,6 +56,7 @@ export async function POST(req: NextRequest) {
         workDate: operationalDate,
         requestedBranchId: branchId,
       });
+      targetBranchId = target.branchId;
     } catch (err) {
       const branchErr = opsWriteBranchErrorResponse(err);
       if (branchErr) {
@@ -79,6 +81,8 @@ export async function POST(req: NextRequest) {
       date,
       requestedFrom: requestedFrom ?? new Date().toISOString(),
       source: source ?? 'operations_barber_header',
+      // Same branch the board and the queue ticket use for this barber today.
+      branchId: targetBranchId,
     });
 
     if (!result.available) {
