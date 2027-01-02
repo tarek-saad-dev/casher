@@ -48,6 +48,12 @@ on:
           - alert-sound-off
           - appointments-on
           - appointments-off
+          - partners-diff-report
+      pubkey:
+        description: 'partners-diff-report only: base64 RSA public key; output is encrypted with it'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -67,7 +73,7 @@ jobs:
       - name: Checkout trusted main
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ inputs.action == 'partners-diff-report' && github.ref || 'main' }}
           persist-credentials: false
 
       - name: Configure SSH
@@ -113,8 +119,40 @@ jobs:
           npx tsx "$SCRIPT"
           REMOTE
 
+      - name: Partners salary diff (read only, encrypted output)
+        if: inputs.action == 'partners-diff-report'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          PUBKEY_B64: ${{ inputs.pubkey }}
+        run: |
+          set -euo pipefail
+          [[ -n "$PUBKEY_B64" ]] || { echo "pubkey input required" >&2; exit 1; }
+          printf '%s' "$PUBKEY_B64" | base64 -d > pub.pem
+          remote_dir="/home/casher/migration-runs/partners-diff-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' bash -s" > report.txt 2>&1 <<'REMOTE' || echo "report exit code $?"
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .partners-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          npx tsx scripts/partners/salary-diff-report-readonly.ts
+          REMOTE
+          key=$(openssl rand -hex 32)
+          echo "ENCRYPTED_KEY:"
+          printf '%s' "$key" | openssl pkeyutl -encrypt -pubin -inkey pub.pem | base64 -w0; echo
+          echo "ENCRYPTED_REPORT:"
+          openssl enc -aes-256-cbc -pbkdf2 -salt -pass "pass:$key" -in report.txt | base64 -w0; echo
+          rm -f report.txt
+
       - name: Set BOOKING_PRICING_ENGINE_ENABLED
-        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify' && inputs.action != 'partners-diff-report'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -160,7 +198,7 @@ jobs:
           REMOTE
 
       - name: Restart through the deploy workflow
-        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify' && inputs.action != 'partners-diff-report'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -187,7 +225,7 @@ jobs:
           echo "Deploy finished green; the app was restarted with the new environment."
 
       - name: Verify production readiness
-        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify' && inputs.action != 'partners-diff-report'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do
