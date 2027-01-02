@@ -41,6 +41,9 @@ interface Props {
   onEditServices: () => void;
   onEditTime: () => void;
   packageName?: string | null;
+  onBookWithoutData?: () => void;
+  canBookWithoutData?: boolean;
+  submitting?: boolean;
 }
 
 /**
@@ -73,6 +76,9 @@ export function BookingStepConfirm({
   onEditServices,
   onEditTime,
   packageName,
+  onBookWithoutData,
+  canBookWithoutData,
+  submitting,
 }: Props) {
   const customerDisplay = selectedClient?.Name || customerName.trim();
   const barberDisplay =
@@ -150,6 +156,9 @@ export function BookingStepConfirm({
         onSelectClient={onSelectClient}
         onClearClient={onClearClient}
         onShowClients={onShowClients}
+        onBookWithoutData={onBookWithoutData}
+        canBookWithoutData={canBookWithoutData}
+        submitting={submitting}
       />
 
       {error && <OpsFlowErrorBanner message={error} />}
