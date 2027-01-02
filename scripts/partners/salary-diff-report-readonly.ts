@@ -12,10 +12,25 @@ import dotenv from 'dotenv';
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env.local'), override: true });
 process.env.CASHER_PARTNERS_OVERRIDES_FILE ||= '/home/casher/.local/state/casher/partners-employee-overrides.json';
-const moduleWithLoad = Module as unknown as { _load: (request: string, parent: unknown, isMain: boolean) => unknown };
+// The report reads the signed-in caller's session for its tenant check. This script has no
+// request, so it answers with a read-only stand-in for the branch being read (UserID 1).
+const reportScope: { tenantId: string | null } = { tenantId: null };
+const sessionStub = {
+  getSession: async () => (reportScope.tenantId ? { UserID: 1, UserName: 'report', UserLevel: 'admin', TenantId: reportScope.tenantId } : null),
+  getSessionPayload: async () => null,
+};
+const moduleWithLoad = Module as unknown as {
+  _load: (request: string, parent: unknown, isMain: boolean) => unknown;
+  _resolveFilename: (request: string, parent: unknown, isMain: boolean) => string;
+};
 const originalModuleLoad = moduleWithLoad._load;
 moduleWithLoad._load = function patchedLoad(request: string, parent: unknown, isMain: boolean) {
   if (request === 'server-only') return {};
+  if (request === '@/lib/session') return sessionStub;
+  try {
+    const file = moduleWithLoad._resolveFilename(request, parent, isMain);
+    if (/[\\/]src[\\/]lib[\\/]session\.ts$/.test(file)) return sessionStub;
+  } catch { /* fall through */ }
   return originalModuleLoad.call(moduleWithLoad, request, parent, isMain);
 };
 
@@ -32,6 +47,7 @@ async function main() {
   try {
     await getPool();
     for (const branchId of [1, 3]) {
+      reportScope.tenantId = await resolveLegacyBranchTenantId(branchId);
       const report = await buildPartnersMonthlyReport(year, month, branchId);
       const t = report.employeeSummaryTotals;
       const tenantId = await resolveLegacyBranchTenantId(branchId);
