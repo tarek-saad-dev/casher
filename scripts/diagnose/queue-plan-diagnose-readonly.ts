@@ -33,9 +33,20 @@ async function main() {
       console.log(`Switch ${n}: ${process.env[n] ?? '(unset)'}`);
     }
     const svc = await pool.request().query(`
-      SELECT TOP 5 ProID, ProName FROM dbo.TblPro WHERE ProName LIKE N'%شعر ودقن%' ORDER BY ProID`);
+      SELECT TOP 10 ProID, ProName FROM dbo.TblPro WHERE ProName LIKE N'%دقن%' OR ProName LIKE N'%Beard%' ORDER BY ProID`);
     console.log('Services like شعر ودقن:', JSON.stringify(svc.recordset));
-    const serviceId = Number(svc.recordset[0]?.ProID);
+    const pick = (svc.recordset as Array<{ ProID: number; ProName: string }>).find((r) => /شعر\s*و\s*دقن|Haircut\s*&\s*Beard/i.test(r.ProName)) ?? svc.recordset[0];
+    const serviceId = Number(process.env.DIAG_SERVICE_ID || pick?.ProID);
+    console.log('Using service', serviceId);
+    const focus = [18, 12];
+    const q = await pool.request().input('day', today).query(`
+      SELECT QueueTicketID, EmpID, BranchID, Status, CreatedTime, EstimatedStartTime, ServiceStartedAt, QueueDate
+      FROM dbo.QueueTickets WHERE QueueDate = @day AND EmpID IN (${focus.join(',')}) ORDER BY EmpID, QueueTicketID`);
+    console.log('Queue tickets today (focus):', JSON.stringify(q.recordset));
+    const bk = await pool.request().input('day', today).query(`
+      SELECT BookingID, AssignedEmpID, BranchID, Status, StartTime, EndTime FROM dbo.Bookings
+      WHERE BookingDate = @day AND AssignedEmpID IN (${focus.join(',')}) ORDER BY AssignedEmpID, StartTime`);
+    console.log('Bookings today (focus):', JSON.stringify(bk.recordset));
 
     const dow = new Date(`${today}T12:00:00Z`).getDay();
     const emps = await pool.request().input('day', today).query(`
@@ -87,6 +98,7 @@ async function main() {
         try {
           const r = await listAvailableBookingSlots({ date: today, serviceIds: [serviceId], mode: 'specific', empId: id, source: 'operations', branchId: b ?? null });
           const future = r.availableSlots.filter((x) => new Date(x.startAt).getTime() >= now.getTime());
+          if (id === 18) { const { availableSlots, ...rest } = r as unknown as Record<string, unknown> & { availableSlots: unknown[] }; console.log('  engine raw (no slots):', JSON.stringify(rest).slice(0, 3000)); }
           console.log(`  engine branch=${b ?? 'none'}: slots=${r.availableSlots.length} future=${future.length} first=${future[0]?.startAt ?? '-'} last=${future[future.length - 1]?.startAt ?? '-'} reason=${(r as { noSlotsReason?: string }).noSlotsReason ?? ''}`);
         } catch (err) { console.log(`  engine branch=${b ?? 'none'} error: ${(err as Error).message}`); }
       }
