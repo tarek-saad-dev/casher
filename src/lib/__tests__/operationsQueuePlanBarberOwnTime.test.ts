@@ -72,7 +72,7 @@ describe('planQueueForBarber uses the barber own service time', () => {
     });
     const r = await planQueueForBarber({ empId: 18, serviceIds: [20], date: '2027-01-02', requestedFrom: NOW, branchId: 3 });
     expect(r.available).toBe(false);
-    expect(r.message).toBe('احمد مش شغال النهارده في الفرع ده');
+    expect(r.message).toBe('احمد النهارده إجازة أو مش في الفرع ده');
     expect(r.totalDurationMinutes).toBe(60);
   });
 });
@@ -80,14 +80,14 @@ describe('planQueueForBarber uses the barber own service time', () => {
 describe('explainNoQueueSlot', () => {
   const base = { empName: 'احمد', durationMinutes: 60, reasonCode: null, requestedFromMs: new Date(NOW).getTime() };
   it('absent', () => {
-    expect(explainNoQueueSlot({ ...base, reasonCode: 'EMPLOYEE_ABSENT', slots: [] })).toBe('احمد غايب النهارده');
+    expect(explainNoQueueSlot({ ...base, reasonCode: 'EMPLOYEE_ABSENT', slots: [] })).toBe('احمد مسجّل غياب النهارده');
   });
   it('day over', () => {
     expect(explainNoQueueSlot({ ...base, slots: [slot('2027-01-02T10:00:00.000Z', 60, false)] }))
-      .toBe('مواعيد احمد خلصت النهارده');
+      .toBe('مفيش وقت كفاية مع احمد قبل آخر مواعيد النهارده (الخدمة 60 دقيقة)');
   });
   it('fully busy', () => {
     expect(explainNoQueueSlot({ ...base, slots: [slot('2027-01-02T18:00:00.000Z', 60, false)] }))
-      .toBe('احمد مشغول لحد آخر مواعيده النهارده، مفيش 60 دقيقة فاضية');
+      .toBe('جدول احمد مليان لحد آخر مواعيد النهارده، مفيش 60 دقيقة فاضية ورا بعض');
   });
 });

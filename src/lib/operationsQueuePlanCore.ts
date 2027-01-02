@@ -141,10 +141,10 @@ export function explainNoQueueSlot(args: {
 }): string {
   const { empName, durationMinutes, reasonCode, slots, requestedFromMs } = args;
   if (!slots.length) {
-    if (reasonCode === 'EMPLOYEE_ABSENT') return `${empName} غايب النهارده`;
-    return `${empName} مش شغال النهارده في الفرع ده`;
+    if (reasonCode === 'EMPLOYEE_ABSENT') return `${empName} مسجّل غياب النهارده`;
+    return `${empName} النهارده إجازة أو مش في الفرع ده`;
   }
   const upcoming = slots.filter((s) => new Date(s.startAt).getTime() >= requestedFromMs);
-  if (!upcoming.length) return `مواعيد ${empName} خلصت النهارده`;
-  return `${empName} مشغول لحد آخر مواعيده النهارده، مفيش ${durationMinutes} دقيقة فاضية`;
+  if (!upcoming.length) return `مفيش وقت كفاية مع ${empName} قبل آخر مواعيد النهارده (الخدمة ${durationMinutes} دقيقة)`;
+  return `جدول ${empName} مليان لحد آخر مواعيد النهارده، مفيش ${durationMinutes} دقيقة فاضية ورا بعض`;
 }
