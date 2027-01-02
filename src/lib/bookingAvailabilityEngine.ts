@@ -240,6 +240,13 @@ async function buildBarberContexts(args: {
   servicePlan?: ServicePlanDuration;
   /** Branch scoping: restricts visible barbers to branch-eligible employees. */
   branchId?: number | null;
+  /**
+   * Specific mode + branchId only: the caller already proved this barber works at
+   * branchId today (Operations walk-in: resolveOpsWriteBranch). Skip the online-booking
+   * eligibility gate (CanReceiveBookings) but keep the branch's hours, daily changes
+   * and transfers.
+   */
+  branchEligibilityVerified?: boolean;
 }): Promise<{
   contexts: BarberCtx[];
   totalDuration: number;
@@ -256,7 +263,10 @@ async function buildBarberContexts(args: {
   candidateEmpIds: number[];
 }> {
   const timer = createStageTimer();
-  const { date, serviceIds, mode, empId, source = 'public', durationOverride, servicePlan, branchId } = args;
+  const {
+    date, serviceIds, mode, empId, source = 'public', durationOverride, servicePlan, branchId,
+    branchEligibilityVerified,
+  } = args;
   const settings = branchId != null ? await getPublicSettings(branchId) : await getGlobalTimingDefaults();
   timer.mark('settingsMs');
   const db = await getPool();
@@ -296,7 +306,9 @@ async function buildBarberContexts(args: {
   let barberIds: number[];
   if (mode === 'specific' && empId) {
     // Specific: do NOT load the full branch roster — one cheap eligibility check.
-    if (branchId != null) {
+    if (branchId != null && branchEligibilityVerified && source !== 'public') {
+      barberIds = [empId];
+    } else if (branchId != null) {
       const ok = await isEmployeeBookableAtBranch(empId, branchId, date, {
         publicOnly: source === 'public',
       });
@@ -782,6 +794,8 @@ export async function listAvailableBookingSlots(args: {
   source?: 'public' | 'operations' | 'admin';
   /** Branch scoping: restricts visible barbers to branch-eligible employees. */
   branchId?: number | null;
+  /** See buildBarberContexts: caller already proved the barber works at branchId today. */
+  branchEligibilityVerified?: boolean;
   /**
    * When set, every barber uses this duration (Phase 4 public catalog sum).
    * Skips emp-override / system-default duration resolution.
@@ -808,6 +822,7 @@ export async function listAvailableBookingSlots(args: {
     durationOverride,
     collectAllCandidates,
     maxAvailableSlots,
+    branchEligibilityVerified,
   } = args;
   const today = new Date();
   const todayBusinessDate = getCairoBusinessDate(today);
@@ -831,6 +846,7 @@ export async function listAvailableBookingSlots(args: {
     source,
     branchId,
     durationOverride,
+    branchEligibilityVerified,
   });
 
   if (isPast) {

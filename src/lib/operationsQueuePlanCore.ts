@@ -25,8 +25,15 @@ export async function planQueueForBarber(args: {
   date?: string;
   requestedFrom?: string;
   source?: string;
+  /**
+   * The barber's operational branch for this date, already checked by the caller
+   * (resolveOpsWriteBranch). Hours, daily changes and transfers are read for this
+   * branch, exactly like the Operations board.
+   */
+  branchId?: number | null;
 }): Promise<QueuePlanForBarberResult> {
   const { empId, serviceIds } = args;
+  const branchId = typeof args.branchId === 'number' && args.branchId > 0 ? args.branchId : null;
   const requestedFrom = args.requestedFrom ?? new Date().toISOString();
   const date = args.date ?? getCairoBusinessDate(new Date(requestedFrom));
 
@@ -62,24 +69,33 @@ export async function planQueueForBarber(args: {
     mode: 'specific',
     empId,
     source: 'operations',
+    ...(branchId != null ? { branchId, branchEligibilityVerified: true } : {}),
   });
 
+  // The engine plans with this barber's own service time (e.g. 60 min where the
+  // catalog says 45); the queue ticket is created with the same time, so use it.
+  const barberDuration = slotsResult.durationMinutes || servicePlan.totalDurationMinutes;
+  const requestedFromMs = new Date(requestedFrom).getTime();
   const matching = slotsResult.availableSlots.filter(
-    (s) =>
-      s.durationMinutes === servicePlan.totalDurationMinutes
-      && new Date(s.startAt).getTime() >= new Date(requestedFrom).getTime(),
+    (s) => new Date(s.startAt).getTime() >= requestedFromMs,
   );
 
   if (!matching.length) {
-    const barberLabel = empName;
     return {
       available: false,
       code: 'NO_AVAILABLE_INTERVAL',
-      message: `لا توجد فترة متصلة مدتها ${servicePlan.totalDurationMinutes} دقيقة مع ${barberLabel} اليوم`,
+      message: explainNoQueueSlot({
+        empName,
+        durationMinutes: barberDuration,
+        reasonCode: slotsResult.reasonCode ?? null,
+        slots: slotsResult.slots,
+        requestedFromMs,
+      }),
       empId,
       empName,
       serviceIds,
-      totalDurationMinutes: servicePlan.totalDurationMinutes,
+      totalDurationMinutes: barberDuration,
+      totalPrice: servicePlan.totalPrice,
     };
   }
 
@@ -95,6 +111,7 @@ export async function planQueueForBarber(args: {
     empId,
     serviceIds,
     requestedAt: requestedFrom,
+    ...(branchId != null ? { branchId } : {}),
   });
 
   return {
@@ -102,11 +119,32 @@ export async function planQueueForBarber(args: {
     empId,
     empName,
     serviceIds,
-    totalDurationMinutes: servicePlan.totalDurationMinutes,
+    totalDurationMinutes: barberDuration,
     totalPrice: servicePlan.totalPrice,
     expectedStartAt: primary.startAt,
     expectedEndAt: primary.endAt,
     waitingCountAtCreation: simulation.ok ? simulation.peopleBefore : 0,
     alternatives,
   };
+}
+
+/**
+ * Plain reason for the cashier when a barber has no free time left today.
+ * Exported for tests.
+ */
+export function explainNoQueueSlot(args: {
+  empName: string;
+  durationMinutes: number;
+  reasonCode: string | null;
+  slots: Array<{ startAt: string; available: boolean; reasonCode?: string | null }>;
+  requestedFromMs: number;
+}): string {
+  const { empName, durationMinutes, reasonCode, slots, requestedFromMs } = args;
+  if (!slots.length) {
+    if (reasonCode === 'EMPLOYEE_ABSENT') return `${empName} غايب النهارده`;
+    return `${empName} مش شغال النهارده في الفرع ده`;
+  }
+  const upcoming = slots.filter((s) => new Date(s.startAt).getTime() >= requestedFromMs);
+  if (!upcoming.length) return `مواعيد ${empName} خلصت النهارده`;
+  return `${empName} مشغول لحد آخر مواعيده النهارده، مفيش ${durationMinutes} دقيقة فاضية`;
 }
