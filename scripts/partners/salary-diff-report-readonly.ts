@@ -73,6 +73,16 @@ async function main() {
         ].join(' | '));
       }
       console.log(`sum deductions=${r2(sumDed)} sum advanceExcess=${t.totalAdvanceExcess}`);
+      console.log(`classified cleanNetProfit=${(report as { classifiedPartnerSplit?: { cleanNetProfit?: number } }).classifiedPartnerSplit?.cleanNetProfit} manual=${report.employeeSummary.some((row) => row.hasSpecialAccounting) ? 1 : 0}`);
+      const pool = await getPool();
+      const ded = await pool.request()
+        .input('branchId', branchId).input('pm', ledgerMonth)
+        .query(`SELECT l.ID, l.EmpID, CONVERT(varchar(10), l.EntryDate, 23) AS d, l.PayrollMonth, l.Amount, l.RefType, l.CashMoveID, l.Notes
+          FROM dbo.TblEmpLedgerEntry l
+          WHERE l.BranchID=@branchId AND l.IsVoided=0 AND l.EntryDirection=N'debit' AND l.EntryReason=N'deduction'
+            AND (l.PayrollMonth=@pm OR (l.PayrollMonth IS NULL AND l.EntryDate>='2026-12-01' AND l.EntryDate<'2027-01-01'))
+          ORDER BY l.EmpID, l.EntryDate`);
+      for (const d of ded.recordset) console.log(`ded emp ${d.EmpID} ${d.d} pm=${d.PayrollMonth} ${d.Amount} ref=${d.RefType} cash=${d.CashMoveID ?? '-'} | ${String(d.Notes ?? '').slice(0, 120)}`);
     }
   } finally {
     await closePool().catch(() => undefined);
