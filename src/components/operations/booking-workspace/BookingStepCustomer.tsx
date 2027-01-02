@@ -1,7 +1,7 @@
 'use client';
 
-import { Search, X } from 'lucide-react';
-import { BORDER, SURFACE, type BookingClient } from './types';
+import { Search, UserX, X } from 'lucide-react';
+import { BORDER, GOLD, GOLD_BG, SURFACE, type BookingClient } from './types';
 import { BookingPhoneStatus } from './BookingPhoneStatus';
 
 interface Props {
@@ -19,6 +19,10 @@ interface Props {
   onSelectClient: (c: BookingClient) => void;
   onClearClient: () => void;
   onShowClients: (v: boolean) => void;
+  /** «بدون بيانات»: confirm at once with no name or phone. */
+  onBookWithoutData?: () => void;
+  canBookWithoutData?: boolean;
+  submitting?: boolean;
 }
 
 export function BookingStepCustomer({
@@ -36,6 +40,9 @@ export function BookingStepCustomer({
   onSelectClient,
   onClearClient,
   onShowClients,
+  onBookWithoutData,
+  canBookWithoutData = false,
+  submitting = false,
 }: Props) {
   return (
     <div className="space-y-5 max-w-xl">
@@ -87,6 +94,23 @@ export function BookingStepCustomer({
           </>
         )}
       </div>
+
+      {onBookWithoutData && (
+        <button
+          type="button"
+          onClick={onBookWithoutData}
+          disabled={!canBookWithoutData || submitting}
+          className="w-full flex items-center justify-center gap-2 min-h-[52px] rounded-xl border-2 px-4 text-sm font-bold text-foreground transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+          style={{ borderColor: GOLD, background: GOLD_BG }}
+          data-testid="ops-booking-without-data"
+        >
+          <UserX size={18} style={{ color: GOLD }} className="shrink-0" />
+          <span>{submitting ? 'جاري الحجز...' : 'بدون بيانات'}</span>
+          {!submitting && (
+            <span className="text-xs font-semibold text-muted-foreground">احجز على طول</span>
+          )}
+        </button>
+      )}
 
       <div className="space-y-3">
         <label className="block">

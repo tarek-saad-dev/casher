@@ -52,6 +52,37 @@ export function opsBookingCanSubmit(args: {
   return args.canLeaveTime && args.hasCustomer;
 }
 
+/**
+ * «بدون بيانات» (owner request 2027-01-02): one press books with no name or phone.
+ * The server creates a fresh phone-less client row (same as any staff booking with
+ * a blank phone), so the POS can still open the invoice and no WhatsApp/CUT CLUB
+ * message reaches anyone. The cashier can attach the real customer at the POS.
+ */
+export const OPS_BOOKING_NO_DATA_CUSTOMER_NAME = 'عميل بدون بيانات';
+
+/** The quick button only needs a valid slot; customer fields are ignored. */
+export function opsBookingCanSubmitWithoutData(args: {
+  canLeaveTime: boolean;
+}): boolean {
+  return args.canLeaveTime;
+}
+
+/** Customer block sent to /api/public/booking/create. */
+export function opsBookingCustomerPayload(args: {
+  withoutData: boolean;
+  selectedClient: { Name: string; Mobile?: string | null } | null;
+  customerName: string;
+  customerPhone: string;
+}): { name: string; phone: string } {
+  if (args.withoutData) {
+    return { name: OPS_BOOKING_NO_DATA_CUSTOMER_NAME, phone: '' };
+  }
+  return {
+    name: args.selectedClient?.Name || args.customerName,
+    phone: args.customerPhone.trim() || args.selectedClient?.Mobile || '',
+  };
+}
+
 /** Visible fields must match selected client for submit (create uses name/phone). */
 export function hydrateCustomerFieldsFromClient(client: {
   Name: string;

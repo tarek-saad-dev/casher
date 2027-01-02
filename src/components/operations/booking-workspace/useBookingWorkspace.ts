@@ -51,6 +51,8 @@ import {
   opsBookingCanLeaveServices,
   opsBookingCanLeaveTime,
   opsBookingCanSubmit,
+  opsBookingCanSubmitWithoutData,
+  opsBookingCustomerPayload,
   opsBookingHasCustomer,
 } from '@/lib/operations/bookingWorkspaceFlow';
 import type { OpsBookablePackage } from '@/lib/operations/opsBookablePackagesTypes';
@@ -823,7 +825,8 @@ export function useBookingWorkspace({
     branchId: targetBranchId,
   });
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (opts?: { withoutData?: boolean }) => {
+    const withoutData = opts?.withoutData === true;
     if (!selectedSlot || !selectedServices.length) return;
     if (!acquireSubmitGuard(submittingRef)) return;
     if (selectedSlot.durationMinutes !== totalDuration) {
@@ -858,10 +861,12 @@ export function useBookingWorkspace({
         };
       }
       const payload = {
-        customer: {
-          name: selectedClient?.Name || customerName,
-          phone: customerPhone.trim() || selectedClient?.Mobile || '',
-        },
+        customer: opsBookingCustomerPayload({
+          withoutData,
+          selectedClient,
+          customerName,
+          customerPhone,
+        }),
         ...(packageFields ?? { serviceIds }),
         date: bookingDate,
         time: selectedSlot.time,
@@ -987,6 +992,8 @@ export function useBookingWorkspace({
   });
   const hasCustomer = opsBookingHasCustomer({ customerName, selectedClient });
   const canSubmit = opsBookingCanSubmit({ canLeaveTime: canGoStep3, hasCustomer });
+  const canSubmitWithoutData = opsBookingCanSubmitWithoutData({ canLeaveTime: canGoStep3 });
+  const handleSubmitWithoutData = () => handleSubmit({ withoutData: true });
 
   const stepHint = useMemo(() => {
     if (step === 1 && !canGoStep2) {
@@ -1171,6 +1178,7 @@ export function useBookingWorkspace({
     canGoStep2,
     canGoStep3,
     canSubmit,
+    canSubmitWithoutData,
     stepHint,
     handleDateChange,
     handleBranchChange,
@@ -1180,6 +1188,7 @@ export function useBookingWorkspace({
     handleToggleAddon,
     removeService,
     handleSubmit,
+    handleSubmitWithoutData,
     goNext,
     goBack,
     goToStep,

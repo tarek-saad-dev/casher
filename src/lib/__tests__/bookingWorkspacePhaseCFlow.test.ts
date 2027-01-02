@@ -12,6 +12,9 @@ import {
   opsBookingCanLeaveServices,
   opsBookingCanLeaveTime,
   opsBookingCanSubmit,
+  opsBookingCanSubmitWithoutData,
+  opsBookingCustomerPayload,
+  OPS_BOOKING_NO_DATA_CUSTOMER_NAME,
   opsBookingHasCustomer,
   opsBookingInvalidationForChange,
 } from '@/lib/operations/bookingWorkspaceFlow';
@@ -162,5 +165,61 @@ describe('Phase C — booking workspace flow architecture', () => {
     expect(appt).toContain('أقرب موعد');
     expect(appt).toContain('موصى به');
     expect(appt).toContain('onClick={() => onSelectSlot(nearest)}');
+  });
+});
+
+describe('«بدون بيانات» quick confirm (owner request 2027-01-02)', () => {
+  it('needs only a valid slot, never a name or phone', () => {
+    expect(opsBookingCanSubmitWithoutData({ canLeaveTime: true })).toBe(true);
+    expect(opsBookingCanSubmitWithoutData({ canLeaveTime: false })).toBe(false);
+  });
+
+  it('sends a fixed name and a blank phone, ignoring anything typed or picked', () => {
+    expect(
+      opsBookingCustomerPayload({
+        withoutData: true,
+        selectedClient: { Name: 'زياد', Mobile: '01012126899' },
+        customerName: 'زياد',
+        customerPhone: '01012126899',
+      }),
+    ).toEqual({ name: OPS_BOOKING_NO_DATA_CUSTOMER_NAME, phone: '' });
+    // Server rule: staff name must be 2+ chars.
+    expect(OPS_BOOKING_NO_DATA_CUSTOMER_NAME.trim().length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('normal confirm keeps today\'s payload', () => {
+    expect(
+      opsBookingCustomerPayload({
+        withoutData: false,
+        selectedClient: { Name: 'زياد', Mobile: '01012126899' },
+        customerName: '',
+        customerPhone: ' ',
+      }),
+    ).toEqual({ name: 'زياد', phone: '01012126899' });
+    expect(
+      opsBookingCustomerPayload({
+        withoutData: false,
+        selectedClient: null,
+        customerName: 'أحمد',
+        customerPhone: ' 01111111111 ',
+      }),
+    ).toEqual({ name: 'أحمد', phone: '01111111111' });
+  });
+
+  it('the fixed name is not a smoke/test name (the create guard would reject it)', async () => {
+    const { isTestOrSmokeCustomerName, shouldPersistSubmittedCustomerName, classifyBookingPhoneKind } =
+      await import('@/lib/booking/customerIdentityGuard');
+    expect(isTestOrSmokeCustomerName(OPS_BOOKING_NO_DATA_CUSTOMER_NAME)).toBe(false);
+    expect(shouldPersistSubmittedCustomerName(OPS_BOOKING_NO_DATA_CUSTOMER_NAME)).toBe(true);
+    expect(classifyBookingPhoneKind('')).toBe('empty');
+  });
+
+  it('the customer step shows the button wired to the quick submit', () => {
+    const step = read('src/components/operations/booking-workspace/BookingStepCustomer.tsx');
+    expect(step).toContain('بدون بيانات');
+    expect(step).toContain('onClick={onBookWithoutData}');
+    const modal = read('src/components/operations/booking-workspace/BookingWorkspaceModal.tsx');
+    expect(modal).toContain('ws.handleSubmitWithoutData()');
+    expect(modal).toContain('canBookWithoutData={ws.canSubmitWithoutData}');
   });
 });

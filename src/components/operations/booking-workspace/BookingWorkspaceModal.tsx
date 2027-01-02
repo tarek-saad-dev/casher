@@ -205,6 +205,9 @@ export function BookingWorkspaceModal(props: BookingWorkspaceModalProps) {
                 onEditServices={() => ws.goToStep(1)}
                 onEditTime={() => ws.goToStep(2)}
                 packageName={packageName}
+                onBookWithoutData={() => { void ws.handleSubmitWithoutData(); }}
+                canBookWithoutData={ws.canSubmitWithoutData}
+                submitting={ws.submitting}
               />
             )}
           </main>
